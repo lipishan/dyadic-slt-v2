@@ -52,13 +52,13 @@ def conversations(turns, names, inventory, host_min, long_words):
     pid = {}
     for r in names:                              # (video-specific ids like 'VID:Woman' included)
         pid.setdefault(r["name"], {})
-        for v in r["videos"].split():
+        for v in (r.get("videos") or "").split() or ["*"]:
             pid[r["name"]][v] = r["person_id"]
     kind = {r["video"]: r["kind"] for r in inventory}
 
     def person(video, name):
         m = pid.get(name, {})
-        return m.get(video) or (next(iter(m.values())) if m else f"{video}:{name}")
+        return m.get(video) or m.get("*") or (next(iter(m.values())) if m else f"{video}:{name}")
 
     conv = defaultdict(lambda: dict(units=0, targets=0, turns=set(), long=0, hours=0.0, people=set()))
     for r in turns:
@@ -205,7 +205,9 @@ def main():
     ap.add_argument("--report_only", action="store_true")
     a = ap.parse_args()
 
-    conv, hosts = conversations(read_csv(a.turns), read_csv(a.names), read_csv(a.inventory),
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from signer_names import read_names
+    conv, hosts = conversations(read_csv(a.turns), read_names(a.names), read_csv(a.inventory),
                                 a.host_min, a.long_words)
     meta_path = os.path.splitext(a.out)[0] + ".meta.json"
     if a.report_only:

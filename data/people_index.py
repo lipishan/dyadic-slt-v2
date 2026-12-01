@@ -68,7 +68,7 @@ def pick_units(turns, names, per_person):
     """person_id -> list of (video, mid_time, name), longest clean units, different videos."""
     pid = defaultdict(dict)
     for r in names:
-        for v in r["videos"].split():
+        for v in (r.get("videos") or "").split():
             pid[r["name"]][v] = r["person_id"]
     cand = defaultdict(list)
     for r in turns:
@@ -95,7 +95,7 @@ def build_page(names, picks, images):
     people = defaultdict(lambda: dict(names=set(), videos=set(), status=set(), notes=set()))
     for r in names:
         x = people[r["person_id"]]
-        x["names"].add(r["name"]); x["videos"].update(r["videos"].split())
+        x["names"].add(r["name"]); x["videos"].update((r.get("videos") or "").split())
         x["status"].add(r["status"]); x["notes"].discard("")
         if r["note"]:
             x["notes"].add(r["note"])
@@ -150,8 +150,9 @@ def main():
                  "(or conda install -c conda-forge ffmpeg), or give --ffmpeg /path/to/ffmpeg.")
     with open(a.turns, newline="", encoding="utf-8") as f:
         turns = list(csv.DictReader(f))
-    with open(a.names, newline="", encoding="utf-8") as f:
-        names = list(csv.DictReader(f))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from signer_names import read_names
+    names = read_names(a.names)
     picks = pick_units(turns, names, a.per_person)
     images, missing = {}, set()
     with tempfile.TemporaryDirectory() as tmp:

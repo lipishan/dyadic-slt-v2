@@ -37,3 +37,16 @@ def test_groupings():
     interp = [r["person_id"] for r in rows if r["name"] == "Interpreter"]
     assert sorted(interp) == ["v11:Interpreter", "v12:Interpreter"]       # kept apart per video
     assert by["DAILY MOTH"]["note"] == "show label without a person's name"
+
+
+def test_read_names_handles_short_rows(tmp_path, capsys):
+    p = tmp_path / "names.csv"
+    p.write_text("person_id,name,status,note,n_videos,n_units,videos\n"
+                 "Alex,Alex,auto,,2,10,V1 V2\n"
+                 "Shayna Unger,Woman\n"                      # hand-edited, short row
+                 ",Nobody,auto,,1,1,V3\n", encoding="utf-8")  # no person_id
+    rows = sn.read_names(str(p))
+    assert [r["name"] for r in rows] == ["Alex", "Woman"]
+    assert rows[1]["videos"] == ""
+    out = capsys.readouterr().out
+    assert "2 row(s)" in out and "line 3: 'Woman' -> 'Shayna Unger'" in out

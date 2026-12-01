@@ -34,6 +34,22 @@ GENERIC = re.compile(r"\b(interpreter|woman|man|unverified|unknown|speaker|guest
 SEVERAL = re.compile(r"\b(and|all|both)\b|[;/&+]", re.I)
 
 
+def read_names(path, warn=True):
+    """Read signer_names.csv forgivingly: missing cells become "" (a hand-edited row may be short),
+    and rows missing a name, person_id or videos are reported so they can be fixed."""
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        rows = [{k: (v or "").strip() for k, v in r.items() if k is not None} for r in csv.DictReader(f)]
+    bad = [(i + 2, r) for i, r in enumerate(rows)
+           if not r.get("name") or not r.get("person_id") or not r.get("videos")]
+    if warn and bad:
+        print(f"warning: {len(bad)} row(s) in {os.path.basename(path)} miss a name, person_id or videos "
+              f"(line: name -> person_id):")
+        for line, r in bad[:20]:
+            print(f"  line {line}: {r.get('name', '')!r} -> {r.get('person_id', '')!r} "
+                  f"videos={r.get('videos', '')!r}")
+    return [r for r in rows if r.get("name") and r.get("person_id")]
+
+
 def find(parent, x):
     while parent[x] != x:
         parent[x] = parent[parent[x]]

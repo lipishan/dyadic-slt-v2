@@ -57,7 +57,7 @@ def name_cards(turns, names):
     cards = []
     for r in names:
         pid = r["person_id"]
-        vids = r["videos"].split()
+        vids = (r.get("videos") or "").split()
         if not (len(vids) == 1 and pid.startswith(vids[0] + ":")):
             continue
         v, name = vids[0], r["name"]
@@ -178,7 +178,7 @@ def pictures(cards, turns, names, videos_dir, ffmpeg_path=None):
     nvid = Counter()
     for r in names:
         if ":" not in r["person_id"]:
-            nvid[r["person_id"]] += len(r["videos"].split())
+            nvid[r["person_id"]] += len((r.get("videos") or "").split())
     recurring = sorted(p for p, n in nvid.items() if n >= 2)
     alias = defaultdict(set)
     for r in names:
@@ -357,7 +357,8 @@ def main():
     ap.add_argument("--no_disputed", action="store_true")
     ap.add_argument("--out", default="review.html")
     a = ap.parse_args()
-    turns, inventory, names = read(a.turns), read(a.inventory), read(a.names)
+    from signer_names import read_names
+    turns, inventory, names = read(a.turns), read(a.inventory), read_names(a.names)
     cards = make_cards(turns, inventory, names, a.transcript_dir, not a.no_disputed)
     shots, gallery = pictures(cards, turns, names, a.videos_dir, a.ffmpeg)
     people = sorted({r["person_id"] for r in names if ":" not in r["person_id"]})
