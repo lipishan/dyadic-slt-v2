@@ -10,7 +10,8 @@ Rules (agreed 2026-11-25):
   Every turn gets the same automatic checks, a `source` and a `confidence`:
     confirmed  - chosen turn passes all checks AND both sources agree
                  (time overlap >= 0.5 and same signer)
-    plausible  - passes all checks, but only one source has it (or the other disagrees)
+    plausible  - passes all checks, but only one source has it (plausible_kind = single_source)
+                 or both have it and disagree (plausible_kind = disputed)
     suspicious - fails a check -> we spot-check it; otherwise history text only
   (A pose check of hand movement can later raise single-source turns to confirmed.)
 
@@ -54,7 +55,8 @@ def base_id(vid):
             return vid[:-len(suf)]
     return vid
 
-FIELDS = ["video", "line", "lines", "turn_id", "start", "end", "duration", "signer", "source", "confidence", "reasons",
+FIELDS = ["video", "line", "lines", "turn_id", "start", "end", "duration", "signer", "source", "confidence",
+          "plausible_kind", "reasons",
           "words", "wps", "overlaps_partner", "likely_backchannel", "text",
           "a2_start", "a2_end", "a2_signer", "tool_start", "tool_end", "tool_signer", "iou"]
 
@@ -117,6 +119,9 @@ def merge_video(vid, ann2_path, tool_path, tr_path):
             x["reasons"].append("fails: " + ",".join(h))
         else:
             x["confidence"] = "confirmed" if x["agree"] else "plausible"
+        # plausible has two kinds: only one source has it, or both have it and disagree
+        x["plausible_kind"] = ("" if x["confidence"] != "plausible" else
+                               "disputed" if x["a2"] and x["tool"] else "single_source")
 
     done = {i for x in out for i in x["line_list"]}
     nobody = [i for i, tt in enumerate(tr or [], 1) if i not in done and not unsignable(tt.get("text"))]
@@ -172,7 +177,8 @@ def to_row(x):
     return dict(video=x["video"], line=x["line"], lines=f"{ll[0]}-{ll[-1]}" if len(ll) > 1 else str(ll[0]),
                 turn_id=x["turn_id"], start=x["start"], end=x["end"],
                 duration=x["duration"], signer=x["signer"], source=x["source"],
-                confidence=x["confidence"], reasons="; ".join(x["reasons"]), words=x["words"],
+                confidence=x["confidence"], plausible_kind=x["plausible_kind"],
+                reasons="; ".join(x["reasons"]), words=x["words"],
                 wps=x["wps"], overlaps_partner=x["overlaps_partner"],
                 likely_backchannel=x["likely_backchannel"], text=x["text_clean"],
                 a2_start=a.get("start", ""), a2_end=a.get("end", ""), a2_signer=a.get("signer", ""),
@@ -255,7 +261,9 @@ def main():
          f"  tool used because annotator 2 skipped the line: {filled}",
          f"  tool used because annotator 2's turn failed a check: {switched}",
          f"Confidence: confirmed {c['confirmed']}, plausible {c['plausible']}, "
-         f"suspicious {c['suspicious']}",
+         f"suspicious {c['suspicious']} "
+         f"(plausible: single source {sum(r['plausible_kind'] == 'single_source' for r in rows)}, "
+         f"disputed {sum(r['plausible_kind'] == 'disputed' for r in rows)})",
          f"Signed transcript lines that nobody annotated: {nob}"]
     if notes:
         L += ["", "Notes:"] + [f"  {n}" for n in notes]

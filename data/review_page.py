@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Review page: one HTML page with every data-curation question that needs a human look.
+
+Each card = one question, with a YouTube link that jumps to the right second, pictures
+where they help (names), and answer buttons. Answers are kept in the browser while you
+work and saved with the "Download answers" button as review_answers.csv, which a script
+then applies to the data.
+
+Sections:
+  A  Names         labels that are not a person ("DAILY MOTH"), generic roles ("Woman"),
+                   several-people labels. Unknown faces are shown next to recurring people.
+  B  Missing lines signed transcript lines nobody annotated, with the time window to look in
+  C  Suspicious    units that fail a check: does the person start/stop signing about here?
+  D  Disputed      both annotators have the line but disagree: which version is right?
+  E  One person    videos with only one annotated signer
+
+  python data/review_page.py --turns merged/turns_merged.csv --inventory merged/inventory.csv \
+      --names signer_names.csv --transcript_dir TR_DIR --videos_dir VIDEOS --out review.html
+
+--videos_dir is only needed for the pictures in section A (needs ffmpeg; see people_index.py).
+"""
+import argparse
+import base64
+import csv
+import html
+import json
+import os
+import re
+import sys
+import tempfile
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_annotations import TR_PATTERN, unsignable  # noqa: E402
+
+SEVERAL = re.compile(r"\b(and|all|both)\b|[;/&+]", re.I)
+KNOWN_ANSWERS = {("lFYahVTltg0", "Woman"): "Shayna Unger"}       # given by the user, 2026-12-01
+
+
+def yt(video, t):
+    return f"https://www.youtube.com/watch?v={video}&t={max(0, int(float(t)) - 2)}s"
+
+
+def lines_of(u):
+    a, _, b = str(u["lines"]).partition("-")
+    return list(range(int(a), int(b or a) + 1))
+
+
+def read(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+# ---------------------------------------------------------------- questions
+def name_cards(turns, names):
+    """One card per (video, label) whose person id is video-specific (not a real name yet)."""
+    cards = []
+    for r in names:
+        pid = r["person_id"]
+        vids = r["videos"].split()
+        if not (len(vids) == 1 and pid.startswith(vids[0] + ":")):
+            continue
+        v, name = vids[0], r["name"]
+        units = sorted((u for u in turns if u["video"] == v and u["signer"] == name),
+                       key=lambda u: float(u["start"]) - float(u["end"]))
+        if not units:
+            continue
+        u = units[0]
+        kind = ("several" if SEVERAL.search(name) else
+                "label" if "moth" in name.lower() else "generic")
+        q = {"several": f'"{name}" is one label for several people. Does one of them actually sign '
+                        f'these units? If yes, who? If they truly sign together, choose "several".',
+             "label": f'"{name}" is the show, not a person. Which host is signing (Alex, Renca, Callie, '
+                      f'someone else)?',
+             "generic": f'"{name}" has no name. Is this the same face as someone in the gallery? '
+                        f'If not, choose "no match".'}[kind]
+        cards.append(dict(id=f"A|{v}|{name}", section="A", video=v, lines=u["lines"], kind=kind,
+                          title=f"{v}: {name}", question=q, start=u["start"], end=u["end"],
+                          text=u["text"], prefill=KNOWN_ANSWERS.get((v, name), ""),
+                          units=len(units)))
+    return cards
+
+
+def missing_cards(turns, inventory, transcript_dir):
+    """Blocks of consecutive signed lines nobody annotated, with the window to look in."""
+    by = defaultdict(list)
+    for u in turns:
+        by[u["video"]].append(u)
+    cards = []
+    for inv in inventory:
+        v, miss = inv["video"], inv["signed_lines_nobody_annotated"].strip()
+        if not miss:
+            continue
+        if miss == "all" or not by.get(v):
+            cards.append(dict(id=f"B|{v}|all", section="B", video=v, lines="all", title=f"{v}: whole video",
+                              question="No usable annotation for this video. Keep it (to annotate later) "
+                                       "or drop it?", start=0, end="", rows=[]))
+            continue
+        tr = []
+        p = os.path.join(transcript_dir or "", TR_PATTERN.format(vid=v))
+        if transcript_dir and os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                tr = json.load(f)["turns"]
+        times = {}
+        for u in by[v]:
+            for i in lines_of(u):
+                times[i] = (float(u["start"]), float(u["end"]))
+        nums = sorted(int(x) for x in miss.split())
+        blocks, cur = [], [nums[0]]
+        for n in nums[1:]:
+            if n - cur[-1] <= 2 and not any(cur[-1] < k < n for k in times):
+                cur.append(n)
+            else:
+                blocks.append(cur); cur = [n]
+        blocks.append(cur)
+        for b in blocks:
+            before = [times[k][1] for k in times if k < b[0]]
+            after = [times[k][0] for k in times if k > b[-1]]
+            s, e = (max(before) if before else 0.0), (min(after) if after else None)
+            rows = [dict(line=n, text=(tr[n - 1].get("text", "") if 0 < n <= len(tr) else ""),
+                         speaker=(tr[n - 1].get("speaker") or "" if 0 < n <= len(tr) else ""))
+                    for n in b]
+            lines = f"{b[0]}-{b[-1]}" if len(b) > 1 else str(b[0])
+            win = f"from {s:.1f} s to {e:.1f} s" if e is not None else f"from {s:.1f} s to the end"
+            cards.append(dict(id=f"B|{v}|{lines}", section="B", video=v, lines=lines,
+                              title=f"{v}: {'lines' if len(b) > 1 else 'line'} {lines}", start=s, end=e if e is not None else "",
+                              question=f"Nobody annotated {'these lines' if len(b) > 1 else 'this line'}. Look {win}. For each line: "
+                                       f"is it signed? If yes, give start and end.", rows=rows))
+    return cards
+
+
+def unit_card(u, section, question, extra=None):
+    c = dict(id=f"{section}|{u['video']}|{u['lines']}", section=section, video=u["video"], lines=u["lines"],
+             title=f"{u['video']}: line {u['lines']} — {u['signer']}", question=question,
+             start=u["start"], end=u["end"], text=u["text"], signer=u["signer"], words=u["words"],
+             wps=u["wps"], reasons=u["reasons"])
+    c.update(extra or {})
+    return c
+
+
+def suspicious_cards(turns):
+    bad = Counter(u["video"] for u in turns if u["confidence"] == "suspicious")
+    us = sorted((u for u in turns if u["confidence"] == "suspicious"),
+                key=lambda u: (-bad[u["video"]], u["video"], float(u["start"])))
+    return [unit_card(u, "C", f"Does {u['signer']} start signing about {float(u['start']):.1f} s and stop "
+                                f"about {float(u['end']):.1f} s? ({u['words']} words, {u['wps']} words/s)")
+            for u in us]
+
+
+def disputed_cards(turns):
+    us = [u for u in turns if u.get("plausible_kind") == "disputed"]
+    us.sort(key=lambda u: (u["video"], float(u["start"])))
+    return [unit_card(u, "D", "The two annotators disagree. Which version is right?",
+                      dict(a2=f"{u['a2_start']}–{u['a2_end']} s, {u['a2_signer']}",
+                           tool=f"{u['tool_start']}–{u['tool_end']} s, {u['tool_signer']}",
+                           a2_start=u["a2_start"] or u["start"], tool_start=u["tool_start"] or u["start"]))
+            for u in us]
+
+
+def one_person_cards(turns):
+    people = defaultdict(set)
+    for u in turns:
+        people[u["video"]].add(u["signer"])
+    return [dict(id=f"E|{v}|-", section="E", video=v, lines="", title=f"{v}: only {sorted(p)[0]} annotated",
+                 question="Only one signer is annotated in this video. Does anyone else sign? Who, and "
+                          "roughly when?", start=0, end="")
+            for v, p in sorted(people.items()) if len(p) == 1]
+
+
+# ---------------------------------------------------------------- pictures
+def pictures(cards, turns, names, videos_dir, ffmpeg_path=None):
+    """Stills for section A cards and a gallery of people seen in 2+ videos."""
+    import people_index as pi
+    ff = pi.find_ffmpeg(ffmpeg_path)
+    if not (videos_dir and ff):
+        return {}, []
+    pi.FFMPEG = ff
+    nvid = Counter()
+    for r in names:
+        if ":" not in r["person_id"]:
+            nvid[r["person_id"]] += len(r["videos"].split())
+    recurring = sorted(p for p, n in nvid.items() if n >= 2)
+    alias = defaultdict(set)
+    for r in names:
+        if r["person_id"] in recurring:
+            alias[r["person_id"]].add(r["name"])
+    shots = {}
+
+    def grab(key, video, t):
+        path = pi.find_video(videos_dir, video)
+        if not path:
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            jpg = os.path.join(tmp, "x.jpg")
+            if pi.ffmpeg_grab(path, float(t), jpg):
+                with open(jpg, "rb") as f:
+                    shots[key] = base64.b64encode(f.read()).decode()
+
+    for c in cards:
+        if c["section"] == "A":
+            grab(c["id"], c["video"], (float(c["start"]) + float(c["end"])) / 2)
+    gallery = []
+    for p in recurring:
+        us = sorted((u for u in turns if u["signer"] in alias[p] and u["confidence"] != "suspicious"),
+                    key=lambda u: float(u["start"]) - float(u["end"]))
+        if us:
+            u = us[0]
+            grab(f"G|{p}", u["video"], (float(u["start"]) + float(u["end"])) / 2)
+            gallery.append(dict(person=p, video=u["video"], key=f"G|{p}"))
+    return shots, gallery
+
+
+# ---------------------------------------------------------------- page
+CSS = """body{font-family:system-ui,sans-serif;margin:0;background:#f6f6f4;color:#222}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #ddd;padding:10px 20px;z-index:2;
+display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}main{padding:16px 20px;max-width:1100px}
+h2{font-size:17px;margin:28px 0 6px}.intro{font-size:13px;color:#555;margin:0 0 10px}
+.card{background:#fff;border:1px solid #ddd;border-left:5px solid #d9822b;border-radius:6px;padding:12px;margin:10px 0}
+.card.done{border-left-color:#3a8f4b;opacity:.75}.card h3{font-size:14px;margin:0 0 4px}
+.q{font-size:14px;margin:4px 0 8px}.meta{font-size:12px;color:#555}.txt{font-size:13px;background:#fafafa;
+padding:6px;border-radius:4px;margin:6px 0}.opts label{display:inline-block;margin:3px 10px 3px 0;font-size:13px}
+input[type=text],input[type=number]{font-size:13px;padding:3px 5px}input.t{width:70px}input.n{width:260px}
+img{max-width:300px;border-radius:4px;display:block;margin:6px 0}.gal{display:flex;flex-wrap:wrap;gap:8px}
+.gal figure{margin:0;width:150px;font-size:11px}.gal img{width:150px}a{color:#0b62b5}
+button{font-size:14px;padding:6px 12px;cursor:pointer}table{border-collapse:collapse;font-size:13px}
+td{border-top:1px solid #eee;padding:4px 6px;vertical-align:top}.prog{font-size:14px}"""
+
+OPTIONS = {"A": [("is_person", "this person (type name below)"), ("no_match", "no match: new person"),
+                 ("several", "several sign at once"), ("unsure", "unsure")],
+           "B": [], "C": [("ok", "ok"), ("start_off", "start off"), ("end_off", "end off"),
+                          ("wrong_person", "wrong person"), ("nobody", "nobody signs"), ("unsure", "unsure")],
+           "D": [("annotator2", "annotator 2 right"), ("tool", "tool right"),
+                 ("both_wrong", "both wrong (give times)"), ("unsure", "unsure")],
+           "E": [("only_one", "really only one"), ("others", "others sign too (note who/when)"),
+                 ("unsure", "unsure")]}
+INTRO = {
+    "A": "Names that are not a real person yet. Compare the picture with the gallery of people who appear "
+         "in several videos. You do not need to know who they are: 'no match' is a fine answer.",
+    "B": "Transcript lines that should be signed but nobody annotated. Watch the window, then say per line "
+         "whether it is signed, and give times if you can (seconds, e.g. 61.5).",
+    "C": "Units that failed an automatic check. Watch the hands only: does the named person start and stop "
+         "signing about at these times? If not, type better times. Worst videos first.",
+    "D": "Both annotators have this line but disagree on time or signer. Open both links and pick the one "
+         "that fits the signing.",
+    "E": "Videos where only one signer is annotated."}
+TITLES = {"A": "A. Names", "B": "B. Missing lines", "C": "C. Suspicious units", "D": "D. Disputed lines (optional, do last)",
+          "E": "E. One-person videos"}
+
+
+def esc(x):
+    return html.escape(str(x if x is not None else ""))
+
+
+def card_html(c, shots, people):
+    links = f'<a href="{yt(c["video"], c["start"] or 0)}" target="_blank">open video at {float(c["start"] or 0):.1f} s</a>'
+    if c["section"] == "D":
+        links = (f'<a href="{yt(c["video"], c["a2_start"])}" target="_blank">annotator 2: {esc(c["a2"])}</a> &nbsp;·&nbsp; '
+                 f'<a href="{yt(c["video"], c["tool_start"])}" target="_blank">tool: {esc(c["tool"])}</a>')
+    body = ""
+    if c.get("text"):
+        body += f'<div class="txt">{esc(c["text"])}</div>'
+    if c.get("reasons"):
+        body += f'<div class="meta">flagged because: {esc(c["reasons"])}</div>'
+    if c["id"] in shots:
+        body += f'<img src="data:image/jpeg;base64,{shots[c["id"]]}" alt="still from {esc(c["video"])}">'
+    if c["section"] == "B" and c["rows"]:
+        trs = "".join(
+            f'<tr><td>line {r["line"]}</td><td>{esc(r["speaker"])}</td><td>{esc(r["text"][:160])}</td>'
+            f'<td><select data-k="l{r["line"]}"><option value="">—</option><option>signed</option>'
+            f'<option>not signed</option><option>unsure</option></select>'
+            f' <input class="t" data-k="s{r["line"]}" placeholder="start"> <input class="t" data-k="e{r["line"]}" placeholder="end"></td></tr>'
+            for r in c["rows"])
+        body += f"<table>{trs}</table>"
+    elif c["section"] == "B":
+        body += ('<div class="opts"><label><input type="radio" name="{0}" value="keep"> keep</label>'
+                 '<label><input type="radio" name="{0}" value="drop"> drop</label></div>').format(esc(c["id"]))
+    opts = "".join(f'<label><input type="radio" name="{esc(c["id"])}" value="{v}"> {esc(t)}</label>'
+                   for v, t in OPTIONS[c["section"]])
+    extra = ""
+    if c["section"] == "A":
+        extra = (f'<input type="text" class="n" data-k="person" list="people" placeholder="person (e.g. Alex)" '
+                 f'value="{esc(c.get("prefill", ""))}">')
+    elif c["section"] in "CD":
+        extra = ('better times: <input class="t" data-k="start" placeholder="start"> '
+                 '<input class="t" data-k="end" placeholder="end">')
+    return (f'<div class="card" data-id="{esc(c["id"])}" data-section="{c["section"]}" data-video="{esc(c["video"])}" '
+            f'data-lines="{esc(c["lines"])}"><h3>{esc(c["title"])}</h3><div class="q">{esc(c["question"])}</div>'
+            f'<div class="meta">{links}</div>{body}<div class="opts">{opts}</div>{extra} '
+            f'<input type="text" class="n" data-k="note" placeholder="note (optional)"></div>')
+
+
+JS = r"""
+const KEY='review_answers_v1';let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
+function collect(card){const a={};card.querySelectorAll('input[type=radio]:checked').forEach(r=>a.answer=r.value);
+ card.querySelectorAll('[data-k]').forEach(el=>{if(el.value)a[el.dataset.k]=el.value});return a}
+function restore(card){const a=saved[card.dataset.id];if(!a)return;
+ card.querySelectorAll('input[type=radio]').forEach(r=>{if(r.value===a.answer)r.checked=true});
+ card.querySelectorAll('[data-k]').forEach(el=>{if(a[el.dataset.k]!==undefined)el.value=a[el.dataset.k]})}
+function isDone(a){return Object.keys(a).some(k=>k!=='note'&&a[k])}
+function update(){let n=0,t=0;document.querySelectorAll('.card').forEach(c=>{t++;const a=collect(c);
+ saved[c.dataset.id]=a;c.classList.toggle('done',isDone(a));if(isDone(a))n++});
+ document.getElementById('prog').textContent=n+' of '+t+' answered';try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}}
+document.querySelectorAll('.card').forEach(c=>{restore(c);c.addEventListener('input',update);c.addEventListener('change',update)});
+update();
+function q(s){s=String(s??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
+document.getElementById('dl').onclick=()=>{const rows=[['card_id','section','video','lines','answer','start','end','person','note','per_line']];
+ document.querySelectorAll('.card').forEach(c=>{const a=collect(c);if(!isDone(a)&&!a.note)return;
+  const per=Object.keys(a).filter(k=>/^[lse]\d+$/.test(k)).map(k=>k+'='+a[k]).join(';');
+  rows.push([c.dataset.id,c.dataset.section,c.dataset.video,c.dataset.lines,a.answer||'',a.start||'',a.end||'',a.person||'',a.note||'',per])});
+ const blob=new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'});
+ const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='review_answers.csv';l.click()};
+document.getElementById('hide').onchange=e=>document.querySelectorAll('.card.done').forEach(c=>c.style.display=e.target.checked?'none':'');
+"""
+
+
+def build_page(cards, shots, gallery, people):
+    sec = defaultdict(list)
+    for c in cards:
+        sec[c["section"]].append(c)
+    parts = []
+    for s in "ABCED":
+        if not sec[s]:
+            continue
+        parts.append(f'<h2 id="{s}">{TITLES[s]} ({len(sec[s])})</h2><p class="intro">{esc(INTRO[s])}</p>')
+        if s == "A" and gallery:
+            figs = "".join(f'<figure><img src="data:image/jpeg;base64,{shots[g["key"]]}"><b>{esc(g["person"])}</b> '
+                           f'({esc(g["video"])})</figure>' for g in gallery if g["key"] in shots)
+            parts.append(f'<details open><summary>Gallery: people seen in 2+ videos</summary><div class="gal">{figs}</div></details>')
+        parts.extend(card_html(c, shots, people) for c in sec[s])
+    nav = " ".join(f'<a href="#{s}">{s} ({len(sec[s])})</a>' for s in "ABCED" if sec[s])
+    dl = "".join(f'<option value="{esc(p)}">' for p in people)
+    return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>DyadASL review</title><style>{CSS}</style>"
+            f"</head><body><header><h1>DyadASL review</h1><span class='prog' id='prog'></span>{nav}"
+            f"<label><input type='checkbox' id='hide'> hide answered</label>"
+            f"<button id='dl'>Download answers</button></header><main>"
+            f"<p class='intro'>Answers are kept in this browser while you work. When done (or to stop for today), "
+            f"click <b>Download answers</b> and send review_answers.csv.</p>{''.join(parts)}"
+            f"<datalist id='people'>{dl}</datalist></main><script>{JS}</script></body></html>")
+
+
+def make_cards(turns, inventory, names, transcript_dir, with_disputed=True):
+    cards = (name_cards(turns, names) + missing_cards(turns, inventory, transcript_dir)
+             + suspicious_cards(turns) + (disputed_cards(turns) if with_disputed else [])
+             + one_person_cards(turns))
+    return cards
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--turns", required=True)
+    ap.add_argument("--inventory", required=True)
+    ap.add_argument("--names", required=True)
+    ap.add_argument("--transcript_dir")
+    ap.add_argument("--videos_dir")
+    ap.add_argument("--ffmpeg")
+    ap.add_argument("--no_disputed", action="store_true")
+    ap.add_argument("--out", default="review.html")
+    a = ap.parse_args()
+    turns, inventory, names = read(a.turns), read(a.inventory), read(a.names)
+    cards = make_cards(turns, inventory, names, a.transcript_dir, not a.no_disputed)
+    shots, gallery = pictures(cards, turns, names, a.videos_dir, a.ffmpeg)
+    people = sorted({r["person_id"] for r in names if ":" not in r["person_id"]})
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write(build_page(cards, shots, gallery, people))
+    n = Counter(c["section"] for c in cards)
+    print(f"Wrote {a.out}: " + ", ".join(f"{TITLES[s]} {n[s]}" for s in "ABCDE")
+          + (f"; {len(shots)} pictures" if shots else "; no pictures (give --videos_dir for section A)"))
+
+
+if __name__ == "__main__":
+    main()

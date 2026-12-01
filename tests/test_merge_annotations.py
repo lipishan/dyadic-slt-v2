@@ -74,6 +74,8 @@ def test_rules_on_shared_video(tmp_path):
     assert "annotator2 failed: speed_implausible" in t[3]["reasons"]
     assert t[3]["start"] == "3.0" and t[3]["a2_start"] == "3.5"          # both versions kept
     assert (t[4]["source"], t[4]["confidence"]) == ("annotator2", "plausible")
+    assert t[4]["plausible_kind"] == "disputed" and t[5]["plausible_kind"] == "single_source"
+    assert t[2]["plausible_kind"] == ""
     assert "sources disagree" in t[4]["reasons"]
     assert (t[5]["source"], t[5]["confidence"]) == ("tool", "plausible")
     assert "annotator2 skipped this line" in t[5]["reasons"]
