@@ -323,6 +323,11 @@ def build_page(cards, shots, gallery, people):
         if not sec[s]:
             continue
         parts.append(f'<h2 id="{s}">{TITLES[s]} ({len(sec[s])})</h2><p class="intro">{esc(INTRO[s])}</p>')
+        if s == "A" and not gallery:
+            parts.append('<p class="intro" style="color:#a35a00"><b>No pictures on this page.</b> The gallery '
+                         'of people seen in 2+ videos and the stills on these cards are made only when the page '
+                         'is built with <code>--videos_dir /path/to/videos</code>. Rebuild it with that option '
+                         'before answering this section.</p>')
         if s == "A" and gallery:
             figs = "".join(f'<figure><img src="data:image/jpeg;base64,{shots[g["key"]]}"><b>{esc(g["person"])}</b> '
                            f'({esc(g["video"])})</figure>' for g in gallery if g["key"] in shots)

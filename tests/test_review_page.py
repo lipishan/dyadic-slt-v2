@@ -55,3 +55,8 @@ def test_page_and_prefill():
     assert page.startswith("<!DOCTYPE html>") and "Download answers" in page
     assert 'value="Shayna Unger"' in page and '<option value="Alex">' in page
     assert "watch?v=V1&amp;t=29s" in page or "watch?v=V1&t=29s" in page     # 2 s before line 7
+
+
+def test_missing_gallery_is_explained():
+    page = rp.build_page(rp.make_cards(TURNS, INV, NAMES, None), {}, [], ["Alex"])
+    assert "No pictures on this page" in page
