@@ -42,7 +42,7 @@ def test_cards(tmp_path):
     assert [r["text"] for r in b["rows"]] == ["Three", "Four"]
     assert "B|V9|all" in by
     assert "C|V1|7" in by and "D|V1|8" in by
-    assert by["D|V1|8"]["tool"].startswith("38–41")
+    assert by["D|V1|8"]["tool"].startswith("0:38.0–0:41.0")
     assert "E|V2|-" in by and "E|V1|-" not in by
 
 
@@ -60,3 +60,10 @@ def test_page_and_prefill():
 def test_missing_gallery_is_explained():
     page = rp.build_page(rp.make_cards(TURNS, INV, NAMES, None), {}, [], ["Alex"])
     assert "No pictures on this page" in page
+
+
+def test_time_formats():
+    assert rp.mmss(62.5) == "1:02.5" and rp.mmss(5) == "0:05.0" and rp.mmss(3725) == "1:02:05.0"
+    assert rp.parse_time("1:02.5") == 62.5 and rp.parse_time("1:02:05") == 3725.0
+    assert rp.parse_time("62") == 62.0 and rp.parse_time("1,5") == 1.5
+    assert rp.parse_time("abc") is None and rp.parse_time("1:2:3:4") is None and rp.parse_time("") is None

@@ -37,6 +37,36 @@ SEVERAL = re.compile(r"\b(and|all|both)\b|[;/&+]", re.I)
 KNOWN_ANSWERS = {("lFYahVTltg0", "Woman"): "Shayna Unger"}       # given by the user, 2026-12-01
 
 
+def mmss(t):
+    """Seconds -> 'm:ss.s' like the YouTube player (h:mm:ss.s past one hour). 62.5 -> '1:02.5'."""
+    t = float(t)
+    h, rest = divmod(t, 3600)
+    m, sec = divmod(rest, 60)
+    return (f"{int(h)}:{int(m):02d}:{sec:04.1f}" if h else f"{int(m)}:{sec:04.1f}")
+
+
+def when(t):
+    """'1:02.5 (62.5 s)' for showing a time on a card."""
+    return f"{mmss(t)} ({float(t):.1f} s)"
+
+
+def parse_time(x):
+    """'1:02.5', '1:02:15', '62.5' -> seconds (float); None if it cannot be read."""
+    x = str(x or "").strip().replace(",", ".")
+    if not x:
+        return None
+    try:
+        parts = [float(p) for p in x.split(":")]
+    except ValueError:
+        return None
+    if len(parts) > 3 or any(p < 0 for p in parts):
+        return None
+    sec = 0.0
+    for p in parts:
+        sec = sec * 60 + p
+    return round(sec, 2)
+
+
 def yt(video, t):
     return f"https://www.youtube.com/watch?v={video}&t={max(0, int(float(t)) - 2)}s"
 
@@ -121,7 +151,7 @@ def missing_cards(turns, inventory, transcript_dir):
                          speaker=(tr[n - 1].get("speaker") or "" if 0 < n <= len(tr) else ""))
                     for n in b]
             lines = f"{b[0]}-{b[-1]}" if len(b) > 1 else str(b[0])
-            win = f"from {s:.1f} s to {e:.1f} s" if e is not None else f"from {s:.1f} s to the end"
+            win = f"from {when(s)} to {when(e)}" if e is not None else f"from {when(s)} to the end"
             cards.append(dict(id=f"B|{v}|{lines}", section="B", video=v, lines=lines,
                               title=f"{v}: {'lines' if len(b) > 1 else 'line'} {lines}", start=s, end=e if e is not None else "",
                               question=f"Nobody annotated {'these lines' if len(b) > 1 else 'this line'}. Look {win}. For each line: "
@@ -142,8 +172,8 @@ def suspicious_cards(turns):
     bad = Counter(u["video"] for u in turns if u["confidence"] == "suspicious")
     us = sorted((u for u in turns if u["confidence"] == "suspicious"),
                 key=lambda u: (-bad[u["video"]], u["video"], float(u["start"])))
-    return [unit_card(u, "C", f"Does {u['signer']} start signing about {float(u['start']):.1f} s and stop "
-                                f"about {float(u['end']):.1f} s? ({u['words']} words, {u['wps']} words/s)")
+    return [unit_card(u, "C", f"Does {u['signer']} start signing about {when(u['start'])} and stop "
+                                f"about {when(u['end'])}? ({u['words']} words, {u['wps']} words/s)")
             for u in us]
 
 
@@ -151,8 +181,8 @@ def disputed_cards(turns):
     us = [u for u in turns if u.get("plausible_kind") == "disputed"]
     us.sort(key=lambda u: (u["video"], float(u["start"])))
     return [unit_card(u, "D", "The two annotators disagree. Which version is right?",
-                      dict(a2=f"{u['a2_start']}–{u['a2_end']} s, {u['a2_signer']}",
-                           tool=f"{u['tool_start']}–{u['tool_end']} s, {u['tool_signer']}",
+                      dict(a2=f"{mmss(u['a2_start'] or 0)}–{mmss(u['a2_end'] or 0)}, {u['a2_signer']}",
+                           tool=f"{mmss(u['tool_start'] or 0)}–{mmss(u['tool_end'] or 0)}, {u['tool_signer']}",
                            a2_start=u["a2_start"] or u["start"], tool_start=u["tool_start"] or u["start"]))
             for u in us]
 
@@ -220,7 +250,7 @@ h2{font-size:17px;margin:28px 0 6px}.intro{font-size:13px;color:#555;margin:0 0 
 .card.done{border-left-color:#3a8f4b;opacity:.75}.card h3{font-size:14px;margin:0 0 4px}
 .q{font-size:14px;margin:4px 0 8px}.meta{font-size:12px;color:#555}.txt{font-size:13px;background:#fafafa;
 padding:6px;border-radius:4px;margin:6px 0}.opts label{display:inline-block;margin:3px 10px 3px 0;font-size:13px}
-input[type=text],input[type=number]{font-size:13px;padding:3px 5px}input.t{width:70px}input.n{width:260px}
+input[type=text],input[type=number]{font-size:13px;padding:3px 5px}input.t{width:70px}.tv{font-size:12px}input.n{width:260px}
 img{max-width:300px;border-radius:4px;display:block;margin:6px 0}.gal{display:flex;flex-wrap:wrap;gap:8px}
 .gal figure{margin:0;width:150px;font-size:11px}.gal img{width:150px}a{color:#0b62b5}
 button{font-size:14px;padding:6px 12px;cursor:pointer}table{border-collapse:collapse;font-size:13px}
@@ -238,9 +268,10 @@ INTRO = {
     "A": "Names that are not a real person yet. Compare the picture with the gallery of people who appear "
          "in several videos. You do not need to know who they are: 'no match' is a fine answer.",
     "B": "Transcript lines that should be signed but nobody annotated. Watch the window, then say per line "
-         "whether it is signed, and give times if you can (seconds, e.g. 61.5).",
+         "whether it is signed, and give times as the YouTube player shows them (m:ss, e.g. 1:01 or 1:01.5).",
     "C": "Units that failed an automatic check. Watch the hands only: does the named person start and stop "
-         "signing about at these times? If not, type better times. Worst videos first.",
+         "signing about at these times? If not, type better times as the YouTube player shows them (m:ss). "
+         "Worst videos first.",
     "D": "Both annotators have this line but disagree on time or signer. Open both links and pick the one "
          "that fits the signing.",
     "E": "Videos where only one signer is annotated."}
@@ -253,7 +284,8 @@ def esc(x):
 
 
 def card_html(c, shots, people):
-    links = f'<a href="{yt(c["video"], c["start"] or 0)}" target="_blank">open video at {float(c["start"] or 0):.1f} s</a>'
+    links = (f'<a href="{yt(c["video"], c["start"] or 0)}" target="_blank">open video '
+             f'(starts ~2 s before {mmss(c["start"] or 0)})</a>')
     if c["section"] == "D":
         links = (f'<a href="{yt(c["video"], c["a2_start"])}" target="_blank">annotator 2: {esc(c["a2"])}</a> &nbsp;·&nbsp; '
                  f'<a href="{yt(c["video"], c["tool_start"])}" target="_blank">tool: {esc(c["tool"])}</a>')
@@ -269,7 +301,7 @@ def card_html(c, shots, people):
             f'<tr><td>line {r["line"]}</td><td>{esc(r["speaker"])}</td><td>{esc(r["text"][:160])}</td>'
             f'<td><select data-k="l{r["line"]}"><option value="">—</option><option>signed</option>'
             f'<option>not signed</option><option>unsure</option></select>'
-            f' <input class="t" data-k="s{r["line"]}" placeholder="start"> <input class="t" data-k="e{r["line"]}" placeholder="end"></td></tr>'
+            f' <input class="t" data-k="s{r["line"]}" placeholder="m:ss"> <input class="t" data-k="e{r["line"]}" placeholder="m:ss"></td></tr>'
             for r in c["rows"])
         body += f"<table>{trs}</table>"
     elif c["section"] == "B":
@@ -282,8 +314,8 @@ def card_html(c, shots, people):
         extra = (f'<input type="text" class="n" data-k="person" list="people" placeholder="person (e.g. Alex)" '
                  f'value="{esc(c.get("prefill", ""))}">')
     elif c["section"] in "CD":
-        extra = ('better times: <input class="t" data-k="start" placeholder="start"> '
-                 '<input class="t" data-k="end" placeholder="end">')
+        extra = ('better times: start <input class="t" data-k="start" placeholder="m:ss"> '
+                 'end <input class="t" data-k="end" placeholder="m:ss">')
     return (f'<div class="card" data-id="{esc(c["id"])}" data-section="{c["section"]}" data-video="{esc(c["video"])}" '
             f'data-lines="{esc(c["lines"])}"><h3>{esc(c["title"])}</h3><div class="q">{esc(c["question"])}</div>'
             f'<div class="meta">{links}</div>{body}<div class="opts">{opts}</div>{extra} '
@@ -291,6 +323,11 @@ def card_html(c, shots, people):
 
 
 JS = r"""
+function secs(x){x=String(x||'').trim().replace(',','.');if(!x)return null;const p=x.split(':');
+ if(p.length>3)return null;let s=0;for(const v of p){if(!/^\d+(\.\d+)?$/.test(v))return null;s=s*60+parseFloat(v)}return Math.round(s*100)/100}
+function showTime(el){let o=el.nextElementSibling;if(!o||!o.classList||!o.classList.contains('tv')){o=document.createElement('span');
+ o.className='tv';el.after(o)}if(!el.value){o.textContent='';return}const v=secs(el.value);
+ o.textContent=v===null?' ✗ use m:ss':' = '+v+' s ';o.style.color=v===null?'#c00':'#3a8f4b'}
 const KEY='review_answers_v1';let saved={};try{saved=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
 function collect(card){const a={};card.querySelectorAll('input[type=radio]:checked').forEach(r=>a.answer=r.value);
  card.querySelectorAll('[data-k]').forEach(el=>{if(el.value)a[el.dataset.k]=el.value});return a}
@@ -301,13 +338,16 @@ function isDone(a){return Object.keys(a).some(k=>k!=='note'&&a[k])}
 function update(){let n=0,t=0;document.querySelectorAll('.card').forEach(c=>{t++;const a=collect(c);
  saved[c.dataset.id]=a;c.classList.toggle('done',isDone(a));if(isDone(a))n++});
  document.getElementById('prog').textContent=n+' of '+t+' answered';try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}}
-document.querySelectorAll('.card').forEach(c=>{restore(c);c.addEventListener('input',update);c.addEventListener('change',update)});
+document.querySelectorAll('.card').forEach(c=>{restore(c);c.addEventListener('input',e=>{if(e.target.classList.contains('t'))showTime(e.target);update()});
+ c.addEventListener('change',update);c.querySelectorAll('input.t').forEach(showTime)});
 update();
 function q(s){s=String(s??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
 document.getElementById('dl').onclick=()=>{const rows=[['card_id','section','video','lines','answer','start','end','person','note','per_line']];
  document.querySelectorAll('.card').forEach(c=>{const a=collect(c);if(!isDone(a)&&!a.note)return;
-  const per=Object.keys(a).filter(k=>/^[lse]\d+$/.test(k)).map(k=>k+'='+a[k]).join(';');
-  rows.push([c.dataset.id,c.dataset.section,c.dataset.video,c.dataset.lines,a.answer||'',a.start||'',a.end||'',a.person||'',a.note||'',per])});
+  const conv=(k,v)=>/^[se]\d+$/.test(k)?(secs(v)??('?'+v)):v;
+  const per=Object.keys(a).filter(k=>/^[lse]\d+$/.test(k)).map(k=>k+'='+conv(k,a[k])).join(';');
+  const t=v=>v?(secs(v)??('?'+v)):'';
+  rows.push([c.dataset.id,c.dataset.section,c.dataset.video,c.dataset.lines,a.answer||'',t(a.start),t(a.end),a.person||'',a.note||'',per])});
  const blob=new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'});
  const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='review_answers.csv';l.click()};
 document.getElementById('hide').onchange=e=>document.querySelectorAll('.card.done').forEach(c=>c.style.display=e.target.checked?'none':'');
