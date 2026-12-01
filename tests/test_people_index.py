@@ -38,3 +38,10 @@ def test_page_has_cards_pictures_and_checks():
     assert "Alex, Alex Abenchuchan" in page and "data:image/jpeg;base64," in page
     assert "no picture (V2 @ 7s" in page
     assert page.count('class="card check"') == 2                            # both have a 'check' row
+
+
+def test_find_ffmpeg_explicit_path(tmp_path):
+    fake = tmp_path / "ffmpeg"
+    fake.write_text("")
+    assert pi.find_ffmpeg(str(fake)) == str(fake)
+    assert pi.find_ffmpeg(str(tmp_path / "missing")) is None

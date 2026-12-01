@@ -12,7 +12,8 @@ Cropped faces come later with the person-box step.
   python data/people_index.py --turns merged/turns_merged.csv --names signer_names.csv \
       --videos_dir /path/to/videos --out people_index.html
 
-Needs ffmpeg. Videos are found as VIDEO_ID.<mp4|mkv|webm|mov> in --videos_dir (or one folder
+Needs ffmpeg: found on PATH, or via `pip install imageio-ffmpeg` (no admin rights needed),
+or given with --ffmpeg. Videos are found as VIDEO_ID.<mp4|mkv|webm|mov> in --videos_dir (or one folder
 below it). The page is a single file with the pictures inside, so it can be opened or sent as is.
 """
 import argparse
@@ -39,9 +40,26 @@ def find_video(videos_dir, vid):
     return None
 
 
+def find_ffmpeg(explicit=None):
+    """ffmpeg program to use: --ffmpeg path, then 'ffmpeg' on PATH, then the copy that comes with
+    the pip package imageio-ffmpeg (pip install imageio-ffmpeg; no admin rights needed)."""
+    if explicit:
+        return explicit if os.path.exists(explicit) else None
+    if shutil.which("ffmpeg"):
+        return shutil.which("ffmpeg")
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+FFMPEG = "ffmpeg"
+
+
 def ffmpeg_grab(video, t, out_jpg):
     """One frame at time t (seconds), 360 px wide. Returns True on success."""
-    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", video,
+    cmd = [FFMPEG, "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", video,
            "-frames:v", "1", "-vf", "scale=360:-2", out_jpg]
     return subprocess.run(cmd, capture_output=True).returncode == 0 and os.path.exists(out_jpg)
 
@@ -123,10 +141,13 @@ def main():
     ap.add_argument("--videos_dir", required=True)
     ap.add_argument("--per_person", type=int, default=2)
     ap.add_argument("--out", default="people_index.html")
+    ap.add_argument("--ffmpeg", help="path to an ffmpeg program, if it is not found automatically")
     a = ap.parse_args()
-    if not shutil.which("ffmpeg"):
-        sys.exit("ffmpeg not found. Install it in your user environment (e.g. conda install ffmpeg) "
-                 "or run this on a machine that has it.")
+    global FFMPEG
+    FFMPEG = find_ffmpeg(a.ffmpeg)
+    if not FFMPEG:
+        sys.exit("ffmpeg not found. Without admin rights: pip install imageio-ffmpeg "
+                 "(or conda install -c conda-forge ffmpeg), or give --ffmpeg /path/to/ffmpeg.")
     with open(a.turns, newline="", encoding="utf-8") as f:
         turns = list(csv.DictReader(f))
     with open(a.names, newline="", encoding="utf-8") as f:
