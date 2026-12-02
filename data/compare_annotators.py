@@ -101,6 +101,61 @@ def load_transcript(path):
     return [dict(speaker=t.get("speaker"), text=t.get("text", "")) for t in d["turns"]]
 
 
+PAIR_MAX_APART_S = 60.0     # paired lines further apart than this are not the same signing
+
+
+def word_list(s):
+    return re.findall(r"[a-z0-9']+", norm_text(s))
+
+
+def pair_lines(a2, a1):
+    """Pair the two annotators' lines by their WORDS IN ORDER, not by line number (2026-12-02).
+    a2, a1: {line: {start, end, text, ...}}. Returns {a2 line: [a1 lines]}.
+
+    All words of each annotator are laid out in line order and lined up with difflib. A tool line
+    belongs to the annotator-2 line where most of its matched words fall, so several short tool
+    lines (caption pieces) can share one long annotator-2 line. A tool line that holds most of an
+    annotator-2 line's words is also paired with it (one tool line covering two annotator-2 lines).
+    Guard: lines more than PAIR_MAX_APART_S apart in time are never paired.
+    Example: annotator 2 line 3 "Absolutely, it's a big change ... warm and welcoming." pairs with
+    tool lines 6 "Absolutely, it's a big change, but a wonderful change." and 7 "The RIT/NTID ...". """
+    from difflib import SequenceMatcher
+    aw, aw_line, tw, tw_line = [], [], [], []
+    for i in sorted(a2):
+        ws = word_list(a2[i]["text"]); aw += ws; aw_line += [i] * len(ws)
+    for j in sorted(a1):
+        ws = word_list(a1[j]["text"]); tw += ws; tw_line += [j] * len(ws)
+    votes = {}
+    for blk in SequenceMatcher(None, aw, tw, autojunk=False).get_matching_blocks():
+        for k in range(blk.size):
+            c = votes.setdefault(tw_line[blk.b + k], {})
+            c[aw_line[blk.a + k]] = c.get(aw_line[blk.a + k], 0) + 1
+
+    def near(i, j):
+        x, y = a2[i], a1[j]
+        return max(x["start"], y["start"]) - min(x["end"], y["end"]) <= PAIR_MAX_APART_S
+
+    pairs = {}
+    for j, c in votes.items():
+        n_t = len(word_list(a1[j]["text"]))
+        for i, n in c.items():
+            best = n == max(c.values()) and n >= max(1, 0.5 * n_t)
+            holds_a2 = n >= max(1, 0.5 * len(word_list(a2[i]["text"])))
+            if (best or holds_a2) and near(i, j):
+                pairs.setdefault(i, []).append(j)
+    return {i: sorted(js) for i, js in pairs.items()}
+
+
+def combine(rows):
+    """Several tool lines -> one span: first start, last end, signer of most words, joined text."""
+    rows = sorted(rows, key=lambda r: r["start"])
+    w = {}
+    for r in rows:
+        w[r["signer"]] = w.get(r["signer"], 0) + len(word_list(r["text"]))
+    return dict(start=min(r["start"] for r in rows), end=max(r["end"] for r in rows),
+                signer=max(w, key=w.get), text=" ".join(r["text"] for r in rows))
+
+
 def iou(a, b):
     inter = max(0.0, min(a["end"], b["end"]) - max(a["start"], b["start"]))
     union = max(a["end"], b["end"]) - min(a["start"], b["start"])
@@ -121,16 +176,26 @@ def within_checks(ann):
 
 def compare_video(vid, a1_path, a2_path, tr_path):
     a1, a2, tr = load_a1(a1_path), load_a2(a2_path), load_transcript(tr_path)
-    idxs = sorted(set(a1) | set(a2) | (set(range(1, len(tr) + 1)) if tr else set()))
+    pairs = pair_lines(a2, a1)                       # by words, not by line number
+    paired_a1 = {j for js in pairs.values() for j in js}
+    partner = {i: combine([a1[j] for j in js]) for i, js in pairs.items()}
+    unpaired = {j: a1[j] for j in a1 if j not in paired_a1}
+    # transcript line numbers ('neither') only mean something for old tool files that follow them
+    items = [(i, partner.get(i), a2.get(i))
+             for i in sorted(set(a2) | (set(range(1, len(tr) + 1)) if tr else set()))]
+    items = [(i, x if (y or i not in unpaired) else unpaired[i], y) for i, x, y in items]
+    seen = {i for i, x, y in items if x is not None and y is None}
+    items += [(j, unpaired[j], None) for j in sorted(unpaired) if j not in seen]
     rows, text_mismatch = [], []
-    for i in idxs:
-        x, y = a1.get(i), a2.get(i)
+    for i, x, y in items:
         t = tr[i - 1] if tr and 1 <= i <= len(tr) else None
         ttext = t["text"] if t else (x or y or {}).get("text", "")
         for who, ann in (("a1", x), ("a2", y)):
             if ann and t and norm_text(ann["text"]) != norm_text(t["text"]):
                 text_mismatch.append((i, who))
-        r = dict(video=vid, line=i, transcript_speaker=(t or {}).get("speaker"),
+        r = dict(video=vid, line=i, a1_lines=" ".join(map(str, pairs.get(i, []))) if y else
+                 (str(i) if x is not None else ""),
+                 transcript_speaker=(t or {}).get("speaker"),
                  words=n_words(ttext), unsignable=looks_unsignable(ttext),
                  in_a1=x is not None, in_a2=y is not None,
                  a1_start=x and x["start"], a1_end=x and x["end"], a1_signer=x and x["signer"],
@@ -156,7 +221,7 @@ def compare_video(vid, a1_path, a2_path, tr_path):
         video=vid,
         transcript_lines=len(tr) if tr else None,
         transcript_unsignable=sum(r["unsignable"] for r in rows) if tr else None,
-        a1_signed=len(a1), a2_signed=len(a2), both=len(both),
+        a1_signed=len(a1), a2_signed=len(a2), both=len(both), a1_lines_paired=len(paired_a1),
         only_a1=[r["line"] for r in rows if r["in_a1"] and not r["in_a2"]],
         only_a2=[r["line"] for r in rows if r["in_a2"] and not r["in_a1"]],
         neither=[r["line"] for r in rows if not r["in_a1"] and not r["in_a2"]],
@@ -184,10 +249,11 @@ def plain_report(summs, pooled):
         if s["transcript_lines"] is not None:
             L.append(f"Transcript lines: {s['transcript_lines']} "
                      f"({s['transcript_unsignable']} are clearly not signing: links, images, clips, ads, speaker labels)")
-        L.append(f"Lines marked as signing: annotator 1 = {s['a1_signed']}, annotator 2 = {s['a2_signed']}, "
-                 f"both = {s['both']}")
+        L.append(f"Lines marked as signing: annotator 1 = {s['a1_signed']}, annotator 2 = {s['a2_signed']}; "
+                 f"annotator-2 lines with a partner (paired by words) = {s['both']}, "
+                 f"using {s['a1_lines_paired']} annotator-1 lines")
         if s["only_a1"]:
-            L.append(f"  Only annotator 1 marked lines: {s['only_a1']}")
+            L.append(f"  Only annotator 1 marked lines (annotator 1's numbers): {s['only_a1']}")
         if s["only_a2"]:
             L.append(f"  Only annotator 2 marked lines: {s['only_a2']}")
         if s["both"]:

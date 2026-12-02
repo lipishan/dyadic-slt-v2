@@ -179,7 +179,9 @@ def order_and_overlap(rows):
                 x["overlaps_partner"] = True
         x["likely_backchannel"] = x["overlaps_partner"] and (
             x["duration"] <= SHORT_S or x["words"] <= SHORT_WORDS)
-        if i and x["line"] < rows[i - 1]["line"]:
+        # line numbers are only comparable within one numbering (annotator 2's or the tool's own)
+        prev = next((y for y in reversed(rows[:i]) if y.get("numbering") == x.get("numbering")), None)
+        if prev and x["line"] < prev["line"]:
             x["flags"].append("line_order_differs_from_time_order")
         if i and x["signer"] == rows[i - 1]["signer"] and x["start"] < rows[i - 1]["end"]:
             x["flags"].append("overlaps_same_signer")

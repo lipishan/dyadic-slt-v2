@@ -6,6 +6,10 @@ Rules (agreed 2026-11-25):
     - use annotator 2's turn by default;
     - annotator 2 skipped a signed line but the tool has it        -> use the tool's turn;
     - annotator 2's turn fails a check but the tool's passes       -> use the tool's turn.
+  Lines are paired by their words in order, not by line number (2026-12-02, see
+  compare_annotators.pair_lines): the tool may cut one annotator-2 line into several pieces.
+  A tool line with no annotator-2 partner in a shared video gets plausible_kind = tool_only:
+  annotator 2 was told to leave out non-signing, so it goes to review before it is used.
   Videos only one source annotated: use that source.
   Every turn gets the same automatic checks, a `source` and a `confidence`:
     confirmed  - chosen turn passes all checks AND both sources agree
@@ -38,7 +42,7 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_annotations import (ANN_PATTERN, TOOL_PATTERN, WPS_MAX, WPS_MIN,  # noqa: E402
                                check_turns, order_and_overlap, read_ann2, same_person)
-from compare_annotators import A1_COLS, iou, load_a1  # noqa: E402
+from compare_annotators import A1_COLS, combine, iou, load_a1, pair_lines  # noqa: E402
 
 # A turn "fails a check" if it has one of these flags. Name mismatches are NOT here on purpose:
 # names are not yet unified across spellings (that is the signer-name table, a later step).
@@ -56,7 +60,7 @@ def base_id(vid):
             return vid[:-len(suf)]
     return vid
 
-FIELDS = ["video", "line", "lines", "turn_id", "start", "end", "duration", "signer", "source", "confidence",
+FIELDS = ["video", "line", "lines", "tool_lines", "turn_id", "start", "end", "duration", "signer", "source", "confidence",
           "plausible_kind", "reasons",
           "words", "wps", "overlaps_partner", "likely_backchannel", "text",
           "a2_start", "a2_end", "a2_signer", "tool_start", "tool_end", "tool_signer", "iou"]
@@ -88,12 +92,31 @@ def fill_signer_from_tool(A, T):
 
 def merge_video(vid, ann2_path, tool_path):
     """Annotation-first (2026-12-02): only annotator 2 and the tool are read; no transcript."""
-    A = {r["line"]: r for r in check_turns(vid, read_ann2(ann2_path), None)} if ann2_path else {}
-    T = {r["line"]: r for r in check_turns(vid, read_tool(tool_path), None)} if tool_path else {}
+    raw_a = read_ann2(ann2_path) if ann2_path else []
+    raw_t = read_tool(tool_path) if tool_path else []
+    A = {r["line"]: r for r in check_turns(vid, raw_a, None)} if raw_a else {}
+    tool_lines, extra = {}, []
+    if raw_a and raw_t:                         # shared video: pair by words, not by line number
+        tool_by_line = {r["line"]: r for r in raw_t}
+        pairs = pair_lines({r["line"]: r for r in raw_a}, tool_by_line)
+        partners = [dict(combine([tool_by_line[j] for j in js]), line=i, sign_id=None)
+                    for i, js in pairs.items()]
+        T = {r["line"]: r for r in check_turns(vid, partners, None)} if partners else {}
+        tool_lines = {i: js for i, js in pairs.items()}
+        used = {j for js in pairs.values() for j in js}
+        extra = check_turns(vid, [r for r in raw_t if r["line"] not in used], None)
+    else:
+        T = {r["line"]: r for r in check_turns(vid, raw_t, None)} if raw_t else {}
+        tool_lines = {i: [i] for i in T}
     fill_signer_from_tool(A, T)
-    kind = "both" if A and T else ("ann2_only" if A else "tool_only")
+    kind = "both" if A and T or A and extra else ("ann2_only" if A else "tool_only")
 
     out = []
+    for t in extra:                             # only the tool has it, in a video annotator 2 did
+        out.append(dict(t, source="tool", agree=False, a2=None, tool=t, iou="", numbering="tool",
+                        tool_line_list=[t["line"]],
+                        reasons=["annotator2 skipped this line (only the tool has it: check whether "
+                                 "someone signs here)"]))
     for line in sorted(set(A) | set(T)):
         a, t = A.get(line), T.get(line)
         agree = bool(a and t and iou(a, t) >= AGREE_IOU and
@@ -118,7 +141,8 @@ def merge_video(vid, ann2_path, tool_path):
         if "signer_filled_from_tool" in chosen["flags"]:
             reasons.append("signer filled from tool")
         out.append(dict(chosen, source=source, agree=agree, reasons=reasons,
-                        a2=a, tool=t, iou=round(iou(a, t), 3) if a and t else ""))
+                        a2=a, tool=t, iou=round(iou(a, t), 3) if a and t else "",
+                        numbering="ann2" if a else "tool", tool_line_list=tool_lines.get(line, [])))
 
     for x in out:
         x["line_list"] = [x["line"]]
@@ -126,6 +150,7 @@ def merge_video(vid, ann2_path, tool_path):
     order_and_overlap(out)                      # mixing sources can create new order problems
     add_turn_ids(out)
     for x in out:
+        x["in_shared"] = kind == "both"
         h = hard(x)
         if h:
             x["confidence"] = "suspicious"
@@ -134,7 +159,8 @@ def merge_video(vid, ann2_path, tool_path):
             x["confidence"] = "confirmed" if x["agree"] else "plausible"
         # plausible has two kinds: only one source has it, or both have it and disagree
         x["plausible_kind"] = ("" if x["confidence"] != "plausible" else
-                               "disputed" if x["a2"] and x["tool"] else "single_source")
+                               "disputed" if x["a2"] and x["tool"] else
+                               "tool_only" if kind == "both" and not x["a2"] else "single_source")
     return out, kind
 
 
@@ -151,6 +177,7 @@ def join_pieces(units):
     for x in units:
         p = out[-1] if out else None
         if (p and x["signer"] == p["signer"] and x["source"] == p["source"]
+                and x.get("numbering") == p.get("numbering")
                 and x["line"] == p["line_list"][-1] + 1
                 and x["start"] - p["end"] <= JOIN_GAP_S
                 and not SENTENCE_END.search(p["text_clean"])):
@@ -160,6 +187,7 @@ def join_pieces(units):
             p["words"] += x["words"]
             p["wps"] = round(p["words"] / p["duration"], 2) if p["duration"] > 0 else float("inf")
             p["line_list"].append(x["line"])
+            p["tool_line_list"] = p.get("tool_line_list", []) + x.get("tool_line_list", [])
             p["agree"] = p["agree"] and x["agree"]
             p["reasons"] += [r for r in x["reasons"] if r not in p["reasons"]]
             p["flags"] = sorted((set(p["flags"]) | set(x["flags"])) - {"speed_implausible"})
@@ -184,7 +212,13 @@ def add_turn_ids(units):
 def to_row(x):
     a, t = x["a2"] or {}, x["tool"] or {}
     ll = x["line_list"]
-    return dict(video=x["video"], line=x["line"], lines=f"{ll[0]}-{ll[-1]}" if len(ll) > 1 else str(ll[0]),
+    lines = f"{ll[0]}-{ll[-1]}" if len(ll) > 1 else str(ll[0])
+    if x.get("numbering") == "tool" and x["a2"] is None and x["source"] == "tool" and x.get("in_shared"):
+        lines = "tool " + lines                  # the tool's own numbers, not annotator 2's
+    tl = x.get("tool_line_list") or []
+    return dict(video=x["video"], line=x["line"], lines=lines,
+                tool_lines=(f"{tl[0]}-{tl[-1]}" if len(tl) > 1 and tl == list(range(tl[0], tl[-1] + 1))
+                            else " ".join(map(str, tl))),
                 turn_id=x["turn_id"], start=x["start"], end=x["end"],
                 duration=x["duration"], signer=x["signer"], source=x["source"],
                 confidence=x["confidence"], plausible_kind=x["plausible_kind"],
@@ -269,7 +303,8 @@ def main():
          f"Confidence: confirmed {c['confirmed']}, plausible {c['plausible']}, "
          f"suspicious {c['suspicious']} "
          f"(plausible: single source {sum(r['plausible_kind'] == 'single_source' for r in rows)}, "
-         f"disputed {sum(r['plausible_kind'] == 'disputed' for r in rows)})",
+         f"disputed {sum(r['plausible_kind'] == 'disputed' for r in rows)}, "
+         f"tool only in a shared video, to review {sum(r['plausible_kind'] == 'tool_only' for r in rows)})",
          f"  annotator-2 blank signer filled from the tool: "
          f"{sum('signer filled from tool' in r['reasons'] for r in rows)}"]
     if notes:

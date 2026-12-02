@@ -5,7 +5,7 @@ Video BOTH (transcript lines 1-6):
   2 Alex  both agree            -> annotator2, confirmed
   3 Sam   annotator 2 too fast  -> tool (annotator 2 failed a check), plausible
   4 Alex  sources disagree      -> annotator2, plausible, reason "sources disagree"
-  5 Sam   annotator 2 skipped   -> tool, plausible, reason "annotator2 skipped this line"
+  5 Sam   annotator 2 skipped   -> tool, plausible (tool_only: to review), "annotator2 skipped this line"
   6 Alex  nobody annotated      -> not reported (annotation-first, 2026-12-02)
 Video TOOLONLY: tool only -> source tool. Video A2ONLY: annotator 2 only.
 Video EMPTYTOOL: tool file whose rows are not 'signed' -> note, skipped.
@@ -74,7 +74,7 @@ def test_rules_on_shared_video(tmp_path):
     assert "annotator2 failed: speed_implausible" in t[3]["reasons"]
     assert t[3]["start"] == "3.0" and t[3]["a2_start"] == "3.5"          # both versions kept
     assert (t[4]["source"], t[4]["confidence"]) == ("annotator2", "plausible")
-    assert t[4]["plausible_kind"] == "disputed" and t[5]["plausible_kind"] == "single_source"
+    assert t[4]["plausible_kind"] == "disputed" and t[5]["plausible_kind"] == "tool_only"   # goes to review
     assert t[2]["plausible_kind"] == ""
     assert "sources disagree" in t[4]["reasons"]
     assert (t[5]["source"], t[5]["confidence"]) == ("tool", "plausible")
@@ -225,3 +225,33 @@ def test_annotation_first_no_transcript_and_signer_from_tool(tmp_path):
     assert t[3]["signer"] == "Sam" and "signer filled from tool" in t[3]["reasons"]
     assert t[3]["confidence"] == "confirmed"
     assert "blank signer filled from the tool: 1" in res.stdout
+
+
+def test_tool_pieces_pair_by_words_no_double_counting(tmp_path):
+    """Like 1HLIHVfPiWE: annotator 2 has 2 long lines, the tool cut them into 4 pieces with its own
+    numbers and has one extra short line ("No."). Nothing may be counted twice."""
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [
+        ["v1", "V", "12.0", "21.0", "Bo", "1",
+         "Absolutely, it's a big change, but a wonderful change. The community is very warm and welcoming."],
+        ["v2", "V", "30.0", "36.0", "Ann", "2", "Did you expect to get that far in the process?"]])
+    w(d["tool"] / "V_asl_turn_alignment_updated.csv", TOOL_HEAD, [
+        ["6", "12600", "15700", "NTID President", "signed", "Absolutely, it's a big change, but a wonderful change."],
+        ["7", "15700", "21200", "NTID President", "signed", "The community is very warm and welcoming."],
+        ["8", "30100", "33000", "Ann", "signed", "Did you expect to get"],
+        ["9", "33000", "36100", "Ann", "signed", "that far in the process?"],
+        ["10", "37000", "37800", "NTID President", "signed", "No."]])
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"])], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    rows = list(csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8")))
+    by = {r["lines"]: r for r in rows}
+    assert sorted(by) == ["1", "2", "tool 10"]                     # 3 units, not 7
+    assert by["1"]["tool_lines"] == "6-7" and by["1"]["source"] == "annotator2"
+    assert (by["1"]["tool_start"], by["1"]["tool_end"]) == ("12.6", "21.2")
+    assert by["1"]["plausible_kind"] == "disputed"                 # "Bo" vs "NTID President": names to map
+    assert by["2"]["tool_lines"] == "8-9" and by["2"]["confidence"] == "confirmed"
+    assert by["tool 10"]["plausible_kind"] == "tool_only" and by["tool 10"]["text"] == "No."
+    assert "line_order_differs_from_time_order" not in " ".join(r["reasons"] for r in rows)

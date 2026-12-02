@@ -117,7 +117,7 @@ def test_cli_folder_mode(tmp_path):
                           "--transcript_dir", str(dt), "--out_dir", str(out)],
                          capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
-    assert "Only annotator 1 marked lines: [4]" in res.stdout
+    assert "Only annotator 1 marked lines (annotator 1's numbers): [4]" in res.stdout
     for name in ("per_turn.csv", "per_video.csv", "summary.json", "report.txt"):
         assert (out / name).exists()
     assert json.load(open(out / "summary.json"))["pooled"]["lines_both"] == 2
@@ -130,3 +130,24 @@ def test_cli_no_shared_videos(tmp_path):
     res = subprocess.run([sys.executable, SCRIPT, "--a1_dir", str(d1), "--a2_dir", str(d2),
                           "--out_dir", str(tmp_path / "out")], capture_output=True, text=True)
     assert res.returncode != 0 and "no videos found" in res.stderr
+
+
+def test_pairing_by_words_not_line_numbers(tmp_path):
+    """The tool cut annotator 2's one line into two pieces and numbers its lines its own way."""
+    a1 = [["1", "0", "1000", "Ann", "signed", "Hi!"],
+          ["2", "12600", "15700", "Bo", "signed", "Absolutely, it's a big change, but a wonderful change."],
+          ["3", "15700", "21200", "Bo", "signed", "The community is very warm and welcoming."],
+          ["4", "21500", "22000", "Ann", "signed", "No."]]
+    a2 = [["s1", "VID", "12.0", "21.0", "Bo", "3",
+           "Absolutely, it's a big change, but a wonderful change. The community is very warm and welcoming."]]
+    rows, s = cmp.compare_video("VID", *write_video(tmp_path, tmp_path, tmp_path, a1=a1, a2=a2))
+    r = {x["line"]: x for x in rows if x["in_a2"]}[3]
+    assert r["a1_lines"] == "2 3" and r["a1_start"] == 12.6 and r["a1_end"] == 21.2
+    assert r["signer_agree"] and s["both"] == 1 and s["a1_lines_paired"] == 2
+    assert s["only_a1"] == [1, 4]                      # "Hi!" and "No." have no partner
+
+
+def test_pairing_ignores_far_apart_repeats():
+    a2 = {1: dict(start=0, end=2, text="Thank you so much")}
+    a1 = {1: dict(start=300, end=302, text="Thank you so much")}
+    assert cmp.pair_lines(a2, a1) == {}
