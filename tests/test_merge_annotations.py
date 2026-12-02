@@ -255,3 +255,32 @@ def test_tool_pieces_pair_by_words_no_double_counting(tmp_path):
     assert by["2"]["tool_lines"] == "8-9" and by["2"]["confidence"] == "confirmed"
     assert by["tool 10"]["plausible_kind"] == "tool_only" and by["tool 10"]["text"] == "No."
     assert "line_order_differs_from_time_order" not in " ".join(r["reasons"] for r in rows)
+
+
+def test_decision_use_tool_only(tmp_path):
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [["v1", "V", "0.0", "3.0", "Alex", "1", "Wrong text here."]])
+    w(d["tool"] / "V_asl_turn_alignment.csv", TOOL_HEAD,
+      [["1", "0", "3000", "Interviewer", "signed", "Hello there my good friend."]])
+    dec = tmp_path / "dec.csv"
+    dec.write_text("video,decision,date,reason\nV,use_tool_only,2026-12-02,test\n", encoding="utf-8")
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"]), "--decisions", str(dec)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    rows = list(csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8")))
+    assert [(r["source"], r["text"]) for r in rows] == [("tool", "Hello there my good friend.")]
+    inv = list(csv.DictReader(open(d["out"] / "inventory.csv", encoding="utf-8")))
+    assert (inv[0]["kind"], inv[0]["decision"]) == ("tool_only", "use_tool_only")
+    assert "decision use_tool_only" in res.stdout
+    dec.write_text("video,decision,date,reason\nV,drop_it,2026-12-02,typo\n", encoding="utf-8")
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"]), "--decisions", str(dec)], capture_output=True, text=True)
+    assert res.returncode != 0 and "unknown decision" in res.stderr
+
+
+def test_repo_decisions_file_is_valid():
+    sys.path.insert(0, os.path.join(ROOT, "data"))
+    import merge_annotations as m
+    assert m.read_decisions(m.DECISIONS)["1HLIHVfPiWE"] == "use_tool_only"

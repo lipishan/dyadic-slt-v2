@@ -1,0 +1,2 @@
+video,decision,date,reason
+1HLIHVfPiWE,use_tool_only,2026-12-02,"Annotator 2's times follow the turns, but from 1:11 on his text is the wrong transcript line (e.g. 2:23 'What was the moment...' is really 'Wow. You didn't expect to get that far?') and one paragraph is copied into 2-3 rows. The tool is aligned to the timed captions. User spot-checks a few tool lines on the review page."

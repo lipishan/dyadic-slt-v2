@@ -250,12 +250,31 @@ def video_ids(folder, pattern):
     return out
 
 
+DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "decisions", "video_decisions.csv")
+KNOWN_DECISIONS = {"use_tool_only"}
+
+
+def read_decisions(path):
+    """Per-video decisions made with the user (decisions/video_decisions.csv), e.g.
+    use_tool_only = annotator 2's file is set aside for this video."""
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = {r["video"].strip(): r["decision"].strip() for r in csv.DictReader(f) if r.get("video")}
+    bad = {v: d for v, d in rows.items() if d not in KNOWN_DECISIONS}
+    if bad:
+        sys.exit(f"unknown decision(s) in {path}: {bad}")
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ann2_dir", required=True)
     ap.add_argument("--tool_dir")
     ap.add_argument("--transcript_dir", help="ignored: annotation-first, transcripts are not used")
     ap.add_argument("--out_dir", default="merged")
+    ap.add_argument("--decisions", default=DECISIONS, help="per-video decisions (default: the repo's file)")
     a = ap.parse_args()
     if a.transcript_dir:
         print("note: --transcript_dir is ignored (annotation-first: only the annotations are used)")
@@ -263,6 +282,7 @@ def main():
     if not (A or T):
         sys.exit("no annotation files found")
     os.makedirs(a.out_dir, exist_ok=True)
+    decisions = read_decisions(a.decisions)
 
     rows, inv, notes = [], [], []
     for vid in sorted(set(A) | set(T)):
@@ -273,9 +293,13 @@ def main():
         if vid not in A and not tool_path:              # keep it visible instead of dropping it
             inv.append(dict(video=vid, kind="no_usable_annotation", has_ann2=False, has_tool=True,
                             turns=0, confirmed=0, plausible=0, suspicious=0,
-                            from_annotator2=0, from_tool=0))
+                            from_annotator2=0, from_tool=0, decision=decisions.get(vid, "")))
             continue
-        out, kind = merge_video(vid, A.get(vid), tool_path)
+        ann2_path = A.get(vid)
+        if decisions.get(vid) == "use_tool_only" and tool_path:
+            ann2_path = None
+            notes.append(f"{vid}: decision use_tool_only -> annotator 2's file set aside")
+        out, kind = merge_video(vid, ann2_path, tool_path)
         if not out:
             notes.append(f"{vid}: tool rows are marked 'signed' but have no start/end times -> 0 turns")
         rows += [to_row(x) for x in out]
@@ -284,7 +308,7 @@ def main():
         inv.append(dict(video=vid, kind=kind, has_ann2=vid in A, has_tool=vid in T,
                         turns=len(out), confirmed=c["confirmed"],
                         plausible=c["plausible"], suspicious=c["suspicious"],
-                        from_annotator2=s["annotator2"], from_tool=s["tool"]))
+                        from_annotator2=s["annotator2"], from_tool=s["tool"], decision=decisions.get(vid, "")))
 
     with open(os.path.join(a.out_dir, "turns_merged.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
