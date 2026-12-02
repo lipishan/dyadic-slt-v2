@@ -60,7 +60,8 @@ def base_id(vid):
             return vid[:-len(suf)]
     return vid
 
-FIELDS = ["video", "line", "lines", "tool_lines", "turn_id", "start", "end", "duration", "signer", "source", "confidence",
+FIELDS = ["video", "line", "lines", "tool_lines", "turn_id", "start", "end", "duration", "signer", "signer_role",
+          "source", "confidence",
           "plausible_kind", "reasons",
           "words", "wps", "overlaps_partner", "likely_backchannel", "text",
           "a2_start", "a2_end", "a2_signer", "tool_start", "tool_end", "tool_signer", "iou"]
@@ -90,10 +91,20 @@ def fill_signer_from_tool(A, T):
             a["flags"] = [f for f in a["flags"] if f != "no_signer"] + ["signer_filled_from_tool"]
 
 
-def merge_video(vid, ann2_path, tool_path):
+def map_labels(vid, raw, label_map):
+    """Replace a label by the person the user named for it in this video (decisions/signer_map.csv)."""
+    for r in raw:
+        hit = label_map.get((vid, (r["signer"] or "").strip()))
+        if hit:
+            r["signer"] = hit[0]
+    return raw
+
+
+def merge_video(vid, ann2_path, tool_path, label_map=None):
     """Annotation-first (2026-12-02): only annotator 2 and the tool are read; no transcript."""
-    raw_a = read_ann2(ann2_path) if ann2_path else []
-    raw_t = read_tool(tool_path) if tool_path else []
+    label_map = label_map or {}
+    raw_a = map_labels(vid, read_ann2(ann2_path), label_map) if ann2_path else []
+    raw_t = map_labels(vid, read_tool(tool_path), label_map) if tool_path else []
     A = {r["line"]: r for r in check_turns(vid, raw_a, None)} if raw_a else {}
     tool_lines, extra = {}, []
     if raw_a and raw_t:                         # shared video: pair by words, not by line number
@@ -253,6 +264,28 @@ def video_ids(folder, pattern):
 DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "decisions", "video_decisions.csv")
 KNOWN_DECISIONS = {"use_tool_only"}
+SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
+ROLES = {"person", "several", "interpreter_for", "unnamed_interpreter", "context_clip"}
+
+
+def read_signer_map(path):
+    """Names from review section A. Returns ({(video, label): (person, role)} for whole labels,
+    {(video, lines): (person, role)} for single-unit fixes, {(video, person): role})."""
+    labels, lines, roles = {}, {}, {}
+    if not path or not os.path.exists(path):
+        return labels, lines, roles
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            v, role = r["video"].strip(), (r.get("role") or "person").strip()
+            if role not in ROLES:
+                sys.exit(f"unknown role {role!r} in {path} ({v}, {r['label']})")
+            hit = (r["person"].strip(), role)
+            if (r.get("lines") or "").strip():
+                lines[(v, r["lines"].strip())] = hit
+            else:
+                labels[(v, r["label"].strip())] = hit
+            roles[(v, hit[0])] = role
+    return labels, lines, roles
 
 
 def read_decisions(path):
@@ -275,6 +308,7 @@ def main():
     ap.add_argument("--transcript_dir", help="ignored: annotation-first, transcripts are not used")
     ap.add_argument("--out_dir", default="merged")
     ap.add_argument("--decisions", default=DECISIONS, help="per-video decisions (default: the repo's file)")
+    ap.add_argument("--signer_map", default=SIGNER_MAP, help="names from review section A (default: the repo's file)")
     a = ap.parse_args()
     if a.transcript_dir:
         print("note: --transcript_dir is ignored (annotation-first: only the annotations are used)")
@@ -283,6 +317,7 @@ def main():
         sys.exit("no annotation files found")
     os.makedirs(a.out_dir, exist_ok=True)
     decisions = read_decisions(a.decisions)
+    label_map, line_map, roles = read_signer_map(a.signer_map)
 
     rows, inv, notes = [], [], []
     for vid in sorted(set(A) | set(T)):
@@ -299,10 +334,17 @@ def main():
         if decisions.get(vid) == "use_tool_only" and tool_path:
             ann2_path = None
             notes.append(f"{vid}: decision use_tool_only -> annotator 2's file set aside")
-        out, kind = merge_video(vid, ann2_path, tool_path)
+        out, kind = merge_video(vid, ann2_path, tool_path, label_map)
         if not out:
             notes.append(f"{vid}: tool rows are marked 'signed' but have no start/end times -> 0 turns")
-        rows += [to_row(x) for x in out]
+        new = [to_row(x) for x in out]
+        for r in new:
+            fix = line_map.get((vid, r["lines"]))
+            if fix:
+                r["signer"] = fix[0]
+                r["reasons"] = "; ".join(filter(None, [r["reasons"], "signer fixed in review"]))
+            r["signer_role"] = roles.get((vid, r["signer"]), "")
+        rows += new
         c = Counter(x["confidence"] for x in out)
         s = Counter(x["source"] for x in out)
         inv.append(dict(video=vid, kind=kind, has_ann2=vid in A, has_tool=vid in T,
@@ -329,6 +371,8 @@ def main():
          f"(plausible: single source {sum(r['plausible_kind'] == 'single_source' for r in rows)}, "
          f"disputed {sum(r['plausible_kind'] == 'disputed' for r in rows)}, "
          f"tool only in a shared video, to review {sum(r['plausible_kind'] == 'tool_only' for r in rows)})",
+         f"Signer roles from review A: " + ", ".join(f"{k} {v}" for k, v in sorted(
+             Counter(r["signer_role"] for r in rows if r["signer_role"]).items())),
          f"  annotator-2 blank signer filled from the tool: "
          f"{sum('signer filled from tool' in r['reasons'] for r in rows)}"]
     if notes:

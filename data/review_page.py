@@ -113,7 +113,7 @@ def name_cards(turns, names):
     return cards
 
 
-def new_label_cards(turns, names):
+def new_label_cards(turns, names, answered=()):
     """Labels in the merged table that the name table does not know yet (e.g. the tool's new role
     labels "Interviewer", "NTID President"). A row covers a label if it has the same name and is either
     a real person id or this video's own id ("VID:label")."""
@@ -121,7 +121,10 @@ def new_label_cards(turns, names):
     real = {r["name"] for r in names if ":" not in r["person_id"]}
     by = defaultdict(list)
     for u in turns:
-        if u["signer"] and u["signer"] not in real and (u["signer"], f'{u["video"]}:{u["signer"]}') not in covered:
+        if ((u["video"], u["signer"]) in answered or not u["signer"] or u["signer"] in real
+                or (u["signer"], f'{u["video"]}:{u["signer"]}') in covered):
+            continue
+        if True:
             by[(u["video"], u["signer"])].append(u)
     cards = []
     for (v, name), us in sorted(by.items()):
@@ -382,8 +385,10 @@ def build_page(cards, shots, gallery, people):
 ORDER = "ACFGED"
 
 
-def make_cards(turns, names, with_disputed=True, spot_videos=()):
-    cards = (name_cards(turns, names) + new_label_cards(turns, names) + suspicious_cards(turns)
+def make_cards(turns, names, with_disputed=True, spot_videos=(), answered=()):
+    """answered: {(video, person)} already named in review A (decisions/signer_map.csv)."""
+    named = [c for c in name_cards(turns, names) if (c["video"], c["title"].split(": ", 1)[1]) not in answered]
+    cards = (named + new_label_cards(turns, names, answered) + suspicious_cards(turns)
              + tool_only_cards(turns) + spot_check_cards(turns, spot_videos)
              + (disputed_cards(turns) if with_disputed else []) + one_person_cards(turns))
     return cards
@@ -402,10 +407,11 @@ def main():
     ap.add_argument("--decisions", help="per-video decisions (default: the repo's file)")
     a = ap.parse_args()
     from signer_names import read_names
-    from merge_annotations import DECISIONS, read_decisions
+    from merge_annotations import DECISIONS, SIGNER_MAP, read_decisions, read_signer_map
     turns, names = read(a.turns), read_names(a.names)
     spot = [v for v, d in read_decisions(a.decisions or DECISIONS).items() if d == "use_tool_only"]
-    cards = make_cards(turns, names, not a.no_disputed, spot)
+    answered = set(read_signer_map(SIGNER_MAP)[2])
+    cards = make_cards(turns, names, not a.no_disputed, spot, answered)
     shots, gallery = pictures(cards, turns, names, a.videos_dir, a.ffmpeg)
     people = sorted({r["person_id"] for r in names if ":" not in r["person_id"]})
     with open(a.out, "w", encoding="utf-8") as f:

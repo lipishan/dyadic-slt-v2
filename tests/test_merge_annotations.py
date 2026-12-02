@@ -285,3 +285,40 @@ def test_repo_decisions_file_is_valid():
     import merge_annotations as m
     dec = m.read_decisions(m.DECISIONS)
     assert dec["1HLIHVfPiWE"] == dec["OaSmZgZIbeI"] == "use_tool_only"
+
+
+def test_signer_map_resolves_label_disputes(tmp_path):
+    """The tool says "Interviewer", annotator 2 says "Alex": after the map both are Alex -> confirmed.
+    A line-level fix changes only that unit; roles are written out."""
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [
+        ["v1", "V", "0.0", "3.0", "Alex", "1", "Hello there my good friend."],
+        ["v2", "V", "3.5", "6.0", "Amy", "2", "Nice to meet you here today."],
+        ["v3", "V", "7.0", "9.0", "Amy", "3", "I am fine thank you."]])
+    w(d["tool"] / "V_asl_turn_alignment.csv", TOOL_HEAD, [
+        ["1", "0", "3000", "Interviewer", "signed", "Hello there my good friend."],
+        ["2", "3500", "6000", "Amy", "signed", "Nice to meet you here today."],
+        ["3", "7000", "9000", "Amy", "signed", "I am fine thank you."]])
+    m = tmp_path / "map.csv"
+    m.write_text("video,label,lines,person,role,note\nV,Interviewer,,Alex,person,x\n"
+                 "V,Amy,3,Bo,context_clip,only line 3\n", encoding="utf-8")
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"]), "--signer_map", str(m)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    t = {r["lines"]: r for r in csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8"))}
+    assert (t["1"]["signer"], t["1"]["confidence"], t["1"]["tool_signer"]) == ("Alex", "confirmed", "Alex")
+    assert (t["2"]["signer"], t["2"]["signer_role"]) == ("Amy", "")
+    assert (t["3"]["signer"], t["3"]["signer_role"]) == ("Bo", "context_clip")
+    assert "signer fixed in review" in t["3"]["reasons"]
+    assert "context_clip 1" in res.stdout
+
+
+def test_repo_signer_map_is_valid():
+    sys.path.insert(0, os.path.join(ROOT, "data"))
+    import merge_annotations as m
+    labels, lines, roles = m.read_signer_map(m.SIGNER_MAP)
+    assert labels[("1HLIHVfPiWE", "NTID President")] == ("Caroline Solomon", "person")
+    assert lines[("9LlNeZVUZPg", "47")] == ("Renca", "person")
+    assert roles[("hcuEM8FmidM", "Doug Roland")] == "interpreter_for"

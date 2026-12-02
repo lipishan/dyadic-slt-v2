@@ -76,3 +76,9 @@ def test_new_labels_tool_only_and_spot_checks():
     assert [c["lines"] for c in cards if c["section"] == "G"] == ["1", "3", "4"]
     page = rp.build_page(cards, {}, [], ["Alex"])
     assert page.index('id="F"') < page.index('id="G"') < page.index('id="D"')
+
+
+def test_answered_names_are_not_asked_again():
+    turns = [U("1HLIHVfPiWE", 1, "Caroline Solomon", 0, 7), U("V1", 2, "DAILY MOTH", 6, 9)]
+    cards = rp.make_cards(turns, NAMES, answered={("1HLIHVfPiWE", "Caroline Solomon"), ("V1", "DAILY MOTH")})
+    assert not [c for c in cards if c["section"] == "A"]
