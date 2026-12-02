@@ -6,7 +6,7 @@ Video BOTH (transcript lines 1-6):
   3 Sam   annotator 2 too fast  -> tool (annotator 2 failed a check), plausible
   4 Alex  sources disagree      -> annotator2, plausible, reason "sources disagree"
   5 Sam   annotator 2 skipped   -> tool, plausible, reason "annotator2 skipped this line"
-  6 Alex  nobody annotated      -> listed as signed line nobody annotated
+  6 Alex  nobody annotated      -> not reported (annotation-first, 2026-12-02)
 Video TOOLONLY: tool only -> source tool. Video A2ONLY: annotator 2 only.
 Video EMPTYTOOL: tool file whose rows are not 'signed' -> note, skipped.
 """
@@ -80,7 +80,7 @@ def test_rules_on_shared_video(tmp_path):
     assert (t[5]["source"], t[5]["confidence"]) == ("tool", "plausible")
     assert "annotator2 skipped this line" in t[5]["reasons"]
     assert inv["BOTH"]["kind"] == "both"
-    assert inv["BOTH"]["signed_lines_nobody_annotated"] == "6"
+    assert "signed_lines_nobody_annotated" not in inv["BOTH"]      # annotation-first: no transcript lines
     assert inv["BOTH"]["from_tool"] == "2"
 
 
@@ -203,3 +203,25 @@ def test_updated_tool_file_wins(tmp_path):
                          capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
     assert "no 'signed' rows" not in res.stdout                     # the updated file was used
+
+
+def test_annotation_first_no_transcript_and_signer_from_tool(tmp_path):
+    """Runs without --transcript_dir. A blank annotator-2 signer is filled from the text's own
+    'DAILY MOTH (ALEX):' prefix, or else from the tool's signer for the same line."""
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [
+        ["v1", "V", "0.0", "3.0", "Alex", "1", "Hello there my good friend."],
+        ["v2", "V", "3.5", "6.0", "", "2", "DAILY MOTH (ALEX): How are you today?"],
+        ["v3", "V", "6.5", "9.0", "None", "3", "I am fine thank you"]])
+    w(d["tool"] / "V_asl_turn_alignment.csv", TOOL_HEAD,
+      [["3", "6500", "9000", "Sam", "signed", "I am fine thank you"]])
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"])], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    t = {int(r["line"]): r for r in csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8"))}
+    assert t[2]["signer"] == "Alex" and t[2]["text"] == "How are you today?"
+    assert t[3]["signer"] == "Sam" and "signer filled from tool" in t[3]["reasons"]
+    assert t[3]["confidence"] == "confirmed"
+    assert "blank signer filled from the tool: 1" in res.stdout

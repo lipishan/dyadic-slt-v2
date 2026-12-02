@@ -94,8 +94,9 @@ def split_prefix(text, known_speakers):
     if not m:
         return None, text
     name = m.group(1).strip()
+    full = (name + " " + (m.group(2) or "")).strip()          # "DAILY MOTH (ALEX)"
     for sp in known_speakers:
-        if sp and (name == sp or name in sp.split() or name in sp):
+        if sp and (name == sp or name in sp.split() or name in sp or same_person(full, sp)):
             return sp, text[m.end():].strip()
     return None, text
 

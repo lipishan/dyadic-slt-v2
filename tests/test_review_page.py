@@ -26,21 +26,12 @@ NAMES = [dict(person_id="Alex", name="Alex", videos="V1 V3", status="auto", note
          dict(person_id="V1:DAILY MOTH", name="DAILY MOTH", videos="V1", status="check", note="label"),
          dict(person_id="Ann", name="Ann", videos="V1", status="auto", note=""),
          dict(person_id="Solo", name="Solo", videos="V2", status="auto", note="")]
-INV = [dict(video="V1", signed_lines_nobody_annotated="3 4"), dict(video="V2", signed_lines_nobody_annotated=""),
-       dict(video="V9", signed_lines_nobody_annotated="all")]
 
-
-def test_cards(tmp_path):
-    (tmp_path / "V1.transcript.json").write_text(json.dumps({"turns": [
-        {"speaker": "Alex", "text": "a"}, {"speaker": None, "text": "b"}, {"speaker": "Ann", "text": "Three"},
-        {"speaker": "Ann", "text": "Four"}]}), encoding="utf-8")
-    cards = rp.make_cards(TURNS, INV, NAMES, str(tmp_path))
+def test_cards():
+    cards = rp.make_cards(TURNS, NAMES)
     by = {c["id"]: c for c in cards}
     assert by["A|V1|DAILY MOTH"]["kind"] == "label"
-    b = by["B|V1|3-4"]                                   # lines 3+4 in one block
-    assert (b["start"], b["end"]) == (9.0, 20.0)         # between line 2's end and line 5's start
-    assert [r["text"] for r in b["rows"]] == ["Three", "Four"]
-    assert "B|V9|all" in by
+    assert not any(c["section"] == "B" for c in cards)          # annotation-first: no missing-line cards
     assert "C|V1|7" in by and "D|V1|8" in by
     assert by["D|V1|8"]["tool"].startswith("0:38.0–0:41.0")
     assert "E|V2|-" in by and "E|V1|-" not in by
@@ -51,14 +42,14 @@ def test_page_and_prefill():
     cards = rp.name_cards([U("lFYahVTltg0", 9, "Woman", 1, 4)],
                           [dict(person_id="lFYahVTltg0:Woman", name="Woman", videos="lFYahVTltg0")])
     assert cards[0]["prefill"] == "Shayna Unger"
-    page = rp.build_page(rp.make_cards(TURNS, INV, names, None) + cards, {}, [], ["Alex", "Ann"])
+    page = rp.build_page(rp.make_cards(TURNS, names) + cards, {}, [], ["Alex", "Ann"])
     assert page.startswith("<!DOCTYPE html>") and "Download answers" in page
     assert 'value="Shayna Unger"' in page and '<option value="Alex">' in page
     assert "watch?v=V1&amp;t=29s" in page or "watch?v=V1&t=29s" in page     # 2 s before line 7
 
 
 def test_missing_gallery_is_explained():
-    page = rp.build_page(rp.make_cards(TURNS, INV, NAMES, None), {}, [], ["Alex"])
+    page = rp.build_page(rp.make_cards(TURNS, NAMES), {}, [], ["Alex"])
     assert "No pictures on this page" in page
 
 

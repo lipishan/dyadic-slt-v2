@@ -16,13 +16,15 @@ Rules (agreed 2026-11-25):
   (A pose check of hand movement can later raise single-source turns to confirmed.)
 
   python data/merge_annotations.py --ann2_dir ANN2_DIR --tool_dir TOOL_DIR \
-      --transcript_dir TR_DIR --out_dir merged/
+      --out_dir merged/
+(Annotation-first since 2026-12-02: units, times, signers and English come only from the
+annotations. Transcripts are not read; --transcript_dir is accepted and ignored.)
 
 Outputs in out_dir:
   turns_merged.csv  one row per turn: chosen times, signer, source, confidence, reasons,
                     and both sources' times for comparison
   inventory.csv     one row per video: which files exist, kind (both / ann2_only / tool_only),
-                    counts per confidence, signed lines that nobody annotated
+                    counts per confidence
   report.txt        plain-language summary (also printed)
 """
 import argparse
@@ -34,9 +36,8 @@ import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_annotations import (ANN_PATTERN, TOOL_PATTERN, TR_PATTERN, WPS_MAX, WPS_MIN,  # noqa: E402
-                               check_turns,
-                               load_transcript, order_and_overlap, read_ann2, same_person, unsignable)
+from check_annotations import (ANN_PATTERN, TOOL_PATTERN, WPS_MAX, WPS_MIN,  # noqa: E402
+                               check_turns, order_and_overlap, read_ann2, same_person)
 from compare_annotators import A1_COLS, iou, load_a1  # noqa: E402
 
 # A turn "fails a check" if it has one of these flags. Name mismatches are NOT here on purpose:
@@ -76,10 +77,20 @@ def tool_kinds(tool_path):
         return Counter((r.get(A1_COLS["kind"]) or "").strip() for r in csv.DictReader(f))
 
 
-def merge_video(vid, ann2_path, tool_path, tr_path):
-    tr = load_transcript(tr_path)
-    A = {r["line"]: r for r in check_turns(vid, read_ann2(ann2_path), tr)} if ann2_path else {}
-    T = {r["line"]: r for r in check_turns(vid, read_tool(tool_path), tr)} if tool_path else {}
+def fill_signer_from_tool(A, T):
+    """Annotator 2 left the signer blank and the text has no name: use the tool's signer, if any."""
+    for line, a in A.items():
+        t = T.get(line)
+        if "no_signer" in a["flags"] and t and t["signer"]:
+            a["signer"], a["signer_source"] = t["signer"], "tool"
+            a["flags"] = [f for f in a["flags"] if f != "no_signer"] + ["signer_filled_from_tool"]
+
+
+def merge_video(vid, ann2_path, tool_path):
+    """Annotation-first (2026-12-02): only annotator 2 and the tool are read; no transcript."""
+    A = {r["line"]: r for r in check_turns(vid, read_ann2(ann2_path), None)} if ann2_path else {}
+    T = {r["line"]: r for r in check_turns(vid, read_tool(tool_path), None)} if tool_path else {}
+    fill_signer_from_tool(A, T)
     kind = "both" if A and T else ("ann2_only" if A else "tool_only")
 
     out = []
@@ -104,6 +115,8 @@ def merge_video(vid, ann2_path, tool_path, tr_path):
             chosen, source = t, "tool"
             if A:
                 reasons.append("annotator2 skipped this line")
+        if "signer_filled_from_tool" in chosen["flags"]:
+            reasons.append("signer filled from tool")
         out.append(dict(chosen, source=source, agree=agree, reasons=reasons,
                         a2=a, tool=t, iou=round(iou(a, t), 3) if a and t else ""))
 
@@ -122,10 +135,7 @@ def merge_video(vid, ann2_path, tool_path, tr_path):
         # plausible has two kinds: only one source has it, or both have it and disagree
         x["plausible_kind"] = ("" if x["confidence"] != "plausible" else
                                "disputed" if x["a2"] and x["tool"] else "single_source")
-
-    done = {i for x in out for i in x["line_list"]}
-    nobody = [i for i, tt in enumerate(tr or [], 1) if i not in done and not unsignable(tt.get("text"))]
-    return out, kind, nobody
+    return out, kind
 
 
 SENTENCE_END = re.compile(r"[.?!…][\"'”’)\]]*\s*$")
@@ -210,9 +220,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ann2_dir", required=True)
     ap.add_argument("--tool_dir")
-    ap.add_argument("--transcript_dir", required=True)
+    ap.add_argument("--transcript_dir", help="ignored: annotation-first, transcripts are not used")
     ap.add_argument("--out_dir", default="merged")
     a = ap.parse_args()
+    if a.transcript_dir:
+        print("note: --transcript_dir is ignored (annotation-first: only the annotations are used)")
     A, T = video_ids(a.ann2_dir, ANN_PATTERN), video_ids(a.tool_dir, TOOL_PATTERN)
     if not (A or T):
         sys.exit("no annotation files found")
@@ -220,30 +232,25 @@ def main():
 
     rows, inv, notes = [], [], []
     for vid in sorted(set(A) | set(T)):
-        tr = os.path.join(a.transcript_dir, TR_PATTERN.format(vid=vid))
-        has_tr = os.path.exists(tr)
         kinds = tool_kinds(T[vid]) if vid in T else Counter()
         tool_path = T.get(vid) if kinds.get("signed") else None
         if vid in T and not tool_path:
             notes.append(f"{vid}: tool file has no 'signed' rows (annotation_type values: {dict(kinds)})")
         if vid not in A and not tool_path:              # keep it visible instead of dropping it
             inv.append(dict(video=vid, kind="no_usable_annotation", has_ann2=False, has_tool=True,
-                            has_transcript=has_tr, turns=0, confirmed=0, plausible=0, suspicious=0,
-                            from_annotator2=0, from_tool=0, signed_lines_nobody_annotated="all"))
+                            turns=0, confirmed=0, plausible=0, suspicious=0,
+                            from_annotator2=0, from_tool=0))
             continue
-        out, kind, nobody = merge_video(vid, A.get(vid), tool_path, tr if has_tr else None)
+        out, kind = merge_video(vid, A.get(vid), tool_path)
         if not out:
             notes.append(f"{vid}: tool rows are marked 'signed' but have no start/end times -> 0 turns")
         rows += [to_row(x) for x in out]
         c = Counter(x["confidence"] for x in out)
         s = Counter(x["source"] for x in out)
         inv.append(dict(video=vid, kind=kind, has_ann2=vid in A, has_tool=vid in T,
-                        has_transcript=has_tr, turns=len(out), confirmed=c["confirmed"],
+                        turns=len(out), confirmed=c["confirmed"],
                         plausible=c["plausible"], suspicious=c["suspicious"],
-                        from_annotator2=s["annotator2"], from_tool=s["tool"],
-                        signed_lines_nobody_annotated=" ".join(map(str, nobody))))
-        if not has_tr:
-            notes.append(f"{vid}: no transcript, so text/signer checks were skipped")
+                        from_annotator2=s["annotator2"], from_tool=s["tool"]))
 
     with open(os.path.join(a.out_dir, "turns_merged.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
@@ -254,7 +261,6 @@ def main():
         Counter(r["source"] for r in rows)
     switched = sum("annotator2 failed" in r["reasons"] for r in rows)
     filled = sum("annotator2 skipped" in r["reasons"] for r in rows)
-    nob = sum(len(v["signed_lines_nobody_annotated"].split()) for v in inv)
     L = [f"Videos: {len(inv)}  (both: {k['both']}, annotator 2 only: {k['ann2_only']}, "
          f"tool only: {k['tool_only']}, no usable annotation: {k['no_usable_annotation']})",
          f"Turns: {len(rows)}  (from annotator 2: {s['annotator2']}, from tool: {s['tool']})",
@@ -264,7 +270,8 @@ def main():
          f"suspicious {c['suspicious']} "
          f"(plausible: single source {sum(r['plausible_kind'] == 'single_source' for r in rows)}, "
          f"disputed {sum(r['plausible_kind'] == 'disputed' for r in rows)})",
-         f"Signed transcript lines that nobody annotated: {nob}"]
+         f"  annotator-2 blank signer filled from the tool: "
+         f"{sum('signer filled from tool' in r['reasons'] for r in rows)}"]
     if notes:
         L += ["", "Notes:"] + [f"  {n}" for n in notes]
     rep = "\n".join(L)

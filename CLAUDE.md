@@ -20,7 +20,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
    decision to make, and explain the options in plain language before asking.
 9. **Annotation-first.** The annotations (annotator 2 and the tool) are the source of units, times,
    signers and English text. Transcripts are not used to judge or fill in the annotations
-   (decided 2026-12-02; the switch itself awaits the user's sign-off).
+   (approved by the user and switched on 2026-12-02: the merge and the review page no longer
+   read transcripts; review section B "missing lines" is gone).
 
 ## Research questions
 - **RQ1 (method):** Does interaction memory improve dyadic SLT over no memory and short windows,
@@ -59,8 +60,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   tool, 1 s off on average, never marks overlaps). Neither is the answer key by default.
 - **Merge rules** (`data/merge_annotations.py`): shared videos use annotator 2, but the tool fills
   lines annotator 2 skipped and replaces annotator-2 turns that fail a check when the tool's passes.
-  Single-source videos use that source. Every unit gets `source` and `confidence`
-  (confirmed / plausible / suspicious). Caption pieces are joined into sentences; `turn_id` groups
+  Single-source videos use that source. A blank annotator-2 signer is filled from the name at the
+  start of the annotation text, else from the tool's signer for that line. Every unit gets
+  `source`, `confidence` (confirmed / plausible / suspicious) and, for plausible,
+  `plausible_kind` (single_source / disputed). No transcript is read (annotation-first).
+  Tool times (rounded or ~1 s off): refined later by snapping to hand movement at the cropping
+  step (option c, approved 2026-12-02). Caption pieces are joined into sentences; `turn_id` groups
   units into speaking turns (a back-channel keeps the turn it interrupts).
 - **Names:** `data/signer_names.py` -> `signer_names.csv` (person ids; user still checks the
   "DAILY MOTH" labels, generic roles and multi-person labels; not blocking).
