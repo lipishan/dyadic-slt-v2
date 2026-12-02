@@ -28,7 +28,8 @@ A low score for the current transcript against all candidates means it probably 
 belong to this video (version).
 
 If YouTube refuses ("sign in to confirm you're not a bot"), export your browser's YouTube
-cookies to a file and add --cookies cookies.txt.
+cookies to a file and add --cookies cookies.txt. Keep yt-dlp up to date
+(python -m pip install -U yt-dlp): YouTube changes often and old versions stop working.
 """
 import argparse
 import csv
@@ -140,7 +141,10 @@ def fetch_url(url, timeout=30):
 def fetch_youtube(vid, cookies=None, max_comments=30):
     """Video info (description, length, captions, comments) via yt-dlp, without the video."""
     from yt_dlp import YoutubeDL
+    # ignore_no_formats_error: we never download the video, so a missing video format must not
+    # stop us from reading the description, captions and comments.
     opts = dict(skip_download=True, quiet=True, no_warnings=True, getcomments=True,
+                ignore_no_formats_error=True, check_formats=False,
                 extractor_args={"youtube": {"max_comments": [str(max_comments)],
                                             "comment_sort": ["top"]}})
     if cookies:

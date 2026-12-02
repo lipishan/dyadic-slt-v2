@@ -74,3 +74,26 @@ def test_process_keeps_going_on_youtube_error(tmp_path):
         raise RuntimeError("Sign in to confirm you're not a bot")
     row = ft.process("V", str(tmp_path), None, yt=boom)
     assert row["error"].startswith("youtube: Sign in")
+
+
+def test_youtube_options_do_not_need_a_video_format(monkeypatch):
+    seen = {}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            seen.update(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download):
+            seen["download"] = download
+            return {}
+    import yt_dlp
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+    ft.fetch_youtube("V")
+    assert seen["ignore_no_formats_error"] is True and seen["skip_download"] is True
+    assert seen["download"] is False
