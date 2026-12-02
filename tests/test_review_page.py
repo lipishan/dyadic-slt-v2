@@ -58,3 +58,21 @@ def test_time_formats():
     assert rp.parse_time("1:02.5") == 62.5 and rp.parse_time("1:02:05") == 3725.0
     assert rp.parse_time("62") == 62.0 and rp.parse_time("1,5") == 1.5
     assert rp.parse_time("abc") is None and rp.parse_time("1:2:3:4") is None and rp.parse_time("") is None
+
+
+def test_new_labels_tool_only_and_spot_checks():
+    turns = TURNS + [
+        U("V1", "tool 12", "Alex", 50, 52, kind="tool_only"),
+        U("1HLIHVfPiWE", 1, "Interviewer", 0, 7), U("1HLIHVfPiWE", 2, "NTID President", 7, 8),
+        U("1HLIHVfPiWE", 3, "Interviewer", 8, 12), U("1HLIHVfPiWE", 4, "NTID President", 12, 70),
+        U("V3", 1, "Host", 0, 5, kind="disputed", a2_signer="Renca")]
+    cards = rp.make_cards(turns, NAMES, spot_videos=["1HLIHVfPiWE"])
+    by = {c["id"]: c for c in cards}
+    assert by["A|1HLIHVfPiWE|NTID President"]["prefill"] == "Caroline Solomon"
+    assert by["A|1HLIHVfPiWE|NTID President"]["lines"] == "4"           # longest unit shown
+    assert by["A|V3|Host"]["prefill"] == "Renca"                        # guessed from annotator 2's label
+    assert "A|V1|Alex" not in by and "A|V1|Ann" not in by               # known names: no card
+    assert "F|V1|tool 12" in by
+    assert [c["lines"] for c in cards if c["section"] == "G"] == ["1", "3", "4"]
+    page = rp.build_page(cards, {}, [], ["Alex"])
+    assert page.index('id="F"') < page.index('id="G"') < page.index('id="D"')

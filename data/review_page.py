@@ -32,7 +32,11 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 SEVERAL = re.compile(r"\b(and|all|both)\b|[;/&+]", re.I)
-KNOWN_ANSWERS = {("lFYahVTltg0", "Woman"): "Shayna Unger"}       # given by the user, 2026-12-01
+KNOWN_ANSWERS = {("lFYahVTltg0", "Woman"): "Shayna Unger",      # given by the user, 2026-12-01
+                 # suggestions from annotator 2's own labels in the two use_tool_only videos (2026-12-02)
+                 ("1HLIHVfPiWE", "Interviewer"): "Alex",
+                 ("1HLIHVfPiWE", "NTID President"): "Caroline Solomon",
+                 ("OaSmZgZIbeI", "Dr. Ardavan Guity"): "Ardavan Guity"}
 
 
 def mmss(t):
@@ -109,6 +113,29 @@ def name_cards(turns, names):
     return cards
 
 
+def new_label_cards(turns, names):
+    """Labels in the merged table that the name table does not know yet (e.g. the tool's new role
+    labels "Interviewer", "NTID President"). A row covers a label if it has the same name and is either
+    a real person id or this video's own id ("VID:label")."""
+    covered = {(r["name"], r["person_id"]) for r in names}
+    real = {r["name"] for r in names if ":" not in r["person_id"]}
+    by = defaultdict(list)
+    for u in turns:
+        if u["signer"] and u["signer"] not in real and (u["signer"], f'{u["video"]}:{u["signer"]}') not in covered:
+            by[(u["video"], u["signer"])].append(u)
+    cards = []
+    for (v, name), us in sorted(by.items()):
+        guess = Counter(u["a2_signer"] for u in us if u.get("a2_signer")).most_common(1)
+        prefill = KNOWN_ANSWERS.get((v, name)) or (guess[0][0] if guess else "")
+        u = max(us, key=lambda u: float(u["end"]) - float(u["start"]))
+        cards.append(dict(id=f"A|{v}|{name}", section="A", video=v, lines=u["lines"], kind="new",
+                          title=f"{v}: {name}", start=u["start"], end=u["end"], text=u["text"],
+                          prefill=prefill, units=len(us),
+                          question=f'New label from the tool: "{name}". Who is this person?'
+                                   + (" A suggestion from annotator 2 is filled in; check it." if prefill else "")))
+    return cards
+
+
 def unit_card(u, section, question, extra=None):
     c = dict(id=f"{section}|{u['video']}|{u['lines']}", section=section, video=u["video"], lines=u["lines"],
              title=f"{u['video']}: line {u['lines']} — {u['signer']}", question=question,
@@ -135,6 +162,29 @@ def disputed_cards(turns):
                            tool=f"{mmss(u['tool_start'] or 0)}–{mmss(u['tool_end'] or 0)}, {u['tool_signer']}",
                            a2_start=u["a2_start"] or u["start"], tool_start=u["tool_start"] or u["start"]))
             for u in us]
+
+
+def tool_only_cards(turns):
+    """Section F: lines only the tool has, in a video annotator 2 did (plausible_kind tool_only).
+    Annotator 2 was told to leave out non-signing, so these are used only after a yes here."""
+    us = sorted((u for u in turns if u.get("plausible_kind") == "tool_only"),
+                key=lambda u: (u["video"], float(u["start"])))
+    return [unit_card(u, "F", f"Only the tool has this. Does {u['signer']} sign it, about "
+                                f"{when(u['start'])} to {when(u['end'])}?") for u in us]
+
+
+def spot_check_cards(turns, videos, per_video=3):
+    """Section G: a few units (start, middle, end) from videos where one source was set aside."""
+    cards = []
+    for v in sorted(videos):
+        us = sorted((u for u in turns if u["video"] == v), key=lambda u: float(u["start"]))
+        if not us:
+            continue
+        idx = sorted({0, len(us) // 2, len(us) - 1})[:per_video]
+        cards += [unit_card(us[i], "G", f"Spot check ({v} uses one source only): does {us[i]['signer']} "
+                                        f"sign this text, about {when(us[i]['start'])} to {when(us[i]['end'])}?")
+                  for i in idx]
+    return cards
 
 
 def one_person_cards(turns):
@@ -213,7 +263,11 @@ OPTIONS = {"A": [("is_person", "this person (type name below)"), ("no_match", "n
            "D": [("annotator2", "annotator 2 right"), ("tool", "tool right"),
                  ("both_wrong", "both wrong (give times)"), ("unsure", "unsure")],
            "E": [("only_one", "really only one"), ("others", "others sign too (note who/when)"),
-                 ("unsure", "unsure")]}
+                 ("unsure", "unsure")],
+           "F": [("signs", "yes, signs here"), ("times_off", "signs, but times off (give times)"),
+                 ("wrong_person", "wrong person"), ("nobody", "nobody signs (drop it)"), ("unsure", "unsure")],
+           "G": [("ok", "ok"), ("wrong_text", "text does not fit the signing"), ("times_off", "times off"),
+                 ("wrong_person", "wrong person"), ("unsure", "unsure")]}
 INTRO = {
     "A": "Names that are not a real person yet. Compare the picture with the gallery of people who appear "
          "in several videos. You do not need to know who they are: 'no match' is a fine answer.",
@@ -222,9 +276,13 @@ INTRO = {
          "Worst videos first.",
     "D": "Both annotators have this line but disagree on time or signer. Open both links and pick the one "
          "that fits the signing.",
-    "E": "Videos where only one signer is annotated."}
+    "E": "Videos where only one signer is annotated.",
+    "F": "Lines only the tool has, in videos annotator 2 did. Annotator 2 was told to leave out non-signing "
+         "(clips, captions on screen), so each line is used only if you say someone signs it.",
+    "G": "A few units from videos where one annotator was set aside (decisions/video_decisions.csv). "
+         "If these look right, the rest of the video is trusted the same way."}
 TITLES = {"A": "A. Names", "C": "C. Suspicious units", "D": "D. Disputed lines (optional, do last)",
-          "E": "E. One-person videos"}
+          "E": "E. One-person videos", "F": "F. Tool-only lines", "G": "G. Spot checks"}
 
 
 def esc(x):
@@ -250,7 +308,7 @@ def card_html(c, shots, people):
     if c["section"] == "A":
         extra = (f'<input type="text" class="n" data-k="person" list="people" placeholder="person (e.g. Alex)" '
                  f'value="{esc(c.get("prefill", ""))}">')
-    elif c["section"] in "CD":
+    elif c["section"] in "CDFG":
         extra = ('better times: start <input class="t" data-k="start" placeholder="m:ss"> '
                  'end <input class="t" data-k="end" placeholder="m:ss">')
     return (f'<div class="card" data-id="{esc(c["id"])}" data-section="{c["section"]}" data-video="{esc(c["video"])}" '
@@ -296,7 +354,7 @@ def build_page(cards, shots, gallery, people):
     for c in cards:
         sec[c["section"]].append(c)
     parts = []
-    for s in "ACED":
+    for s in ORDER:
         if not sec[s]:
             continue
         parts.append(f'<h2 id="{s}">{TITLES[s]} ({len(sec[s])})</h2><p class="intro">{esc(INTRO[s])}</p>')
@@ -310,7 +368,7 @@ def build_page(cards, shots, gallery, people):
                            f'({esc(g["video"])})</figure>' for g in gallery if g["key"] in shots)
             parts.append(f'<details open><summary>Gallery: people seen in 2+ videos</summary><div class="gal">{figs}</div></details>')
         parts.extend(card_html(c, shots, people) for c in sec[s])
-    nav = " ".join(f'<a href="#{s}">{s} ({len(sec[s])})</a>' for s in "ACED" if sec[s])
+    nav = " ".join(f'<a href="#{s}">{s} ({len(sec[s])})</a>' for s in ORDER if sec[s])
     dl = "".join(f'<option value="{esc(p)}">' for p in people)
     return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>DyadASL review</title><style>{CSS}</style>"
             f"</head><body><header><h1>DyadASL review</h1><span class='prog' id='prog'></span>{nav}"
@@ -321,9 +379,13 @@ def build_page(cards, shots, gallery, people):
             f"<datalist id='people'>{dl}</datalist></main><script>{JS}</script></body></html>")
 
 
-def make_cards(turns, names, with_disputed=True):
-    cards = (name_cards(turns, names) + suspicious_cards(turns) + (disputed_cards(turns) if with_disputed else [])
-             + one_person_cards(turns))
+ORDER = "ACFGED"
+
+
+def make_cards(turns, names, with_disputed=True, spot_videos=()):
+    cards = (name_cards(turns, names) + new_label_cards(turns, names) + suspicious_cards(turns)
+             + tool_only_cards(turns) + spot_check_cards(turns, spot_videos)
+             + (disputed_cards(turns) if with_disputed else []) + one_person_cards(turns))
     return cards
 
 
@@ -337,16 +399,19 @@ def main():
     ap.add_argument("--ffmpeg")
     ap.add_argument("--no_disputed", action="store_true")
     ap.add_argument("--out", default="review.html")
+    ap.add_argument("--decisions", help="per-video decisions (default: the repo's file)")
     a = ap.parse_args()
     from signer_names import read_names
+    from merge_annotations import DECISIONS, read_decisions
     turns, names = read(a.turns), read_names(a.names)
-    cards = make_cards(turns, names, not a.no_disputed)
+    spot = [v for v, d in read_decisions(a.decisions or DECISIONS).items() if d == "use_tool_only"]
+    cards = make_cards(turns, names, not a.no_disputed, spot)
     shots, gallery = pictures(cards, turns, names, a.videos_dir, a.ffmpeg)
     people = sorted({r["person_id"] for r in names if ":" not in r["person_id"]})
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(build_page(cards, shots, gallery, people))
     n = Counter(c["section"] for c in cards)
-    print(f"Wrote {a.out}: " + ", ".join(f"{TITLES[s]} {n[s]}" for s in "ACED")
+    print(f"Wrote {a.out}: " + ", ".join(f"{TITLES[s]} {n[s]}" for s in ORDER)
           + (f"; {len(shots)} pictures" if shots else "; no pictures (give --videos_dir for section A)"))
 
 
