@@ -205,7 +205,18 @@ def pictures(cards, turns, names, videos_dir, ffmpeg_path=None):
     """Stills for section A cards and a gallery of people seen in 2+ videos."""
     import people_index as pi
     ff = pi.find_ffmpeg(ffmpeg_path)
-    if not (videos_dir and ff):
+    if not videos_dir:
+        return {}, []
+    if not ff:
+        print("NO PICTURES: ffmpeg not found. Install it with  pip install imageio-ffmpeg  "
+              "or give --ffmpeg /path/to/ffmpeg")
+        return {}, []
+    vids = sorted({c["video"] for c in cards if c["section"] == "A"} | {u["video"] for u in turns})
+    found = sum(bool(pi.find_video(videos_dir, v)) for v in vids)
+    print(f"pictures: ffmpeg = {ff}; videos found in {videos_dir}: {found} of {len(vids)}")
+    if not found:
+        print("NO PICTURES: no video files found there. Check the folder and that files are named "
+              "after the video id (e.g. 1HLIHVfPiWE.mp4).")
         return {}, []
     pi.FFMPEG = ff
     nvid = Counter()
