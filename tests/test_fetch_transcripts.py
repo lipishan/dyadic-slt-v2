@@ -1,0 +1,76 @@
+"""Tests for data/fetch_transcripts.py without internet (YouTube and the web page are faked)."""
+import csv
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "data"))
+import fetch_transcripts as ft  # noqa: E402
+
+VTT = """WEBVTT
+Kind: captions
+
+00:00:01.000 --> 00:00:03.500
+<c>Here is an interview</c> with Liz.
+
+00:00:03.500 --> 00:00:05.000
+Here is an interview with Liz.
+Josh and I have been together
+
+00:01:05.000 --> 00:01:07.250
+for over 20 years.
+"""
+
+
+def test_parse_vtt_drops_rolling_repeats_and_tags():
+    cues = ft.parse_vtt(VTT)
+    assert [c["text"] for c in cues] == ["Here is an interview with Liz.", "Josh and I have been together",
+                                         "for over 20 years."]
+    assert cues[2]["start"] == 65.0 and cues[2]["end"] == 67.25
+
+
+def test_page_text_and_links_and_similarity():
+    raw = ("<html><nav><p>Menu</p></nav><article><p>Alex: Hello &amp; welcome.</p>"
+           "<p>Liz: Thank you.</p></article><script>x()</script></html>")
+    assert ft.page_text(raw) == "Alex: Hello & welcome.\nLiz: Thank you."
+    assert ft.page_links("Transcript: https://www.dailymoth.com/blog/abc. Shop https://x.com") == \
+        ["https://www.dailymoth.com/blog/abc"]
+    assert ft.similarity("a b c d", "a b c d") == 1.0
+    assert ft.similarity("a b c d", "a b x y") == 0.5
+    assert ft.similarity("", "a") == 0.0
+
+
+def test_pick_captions_prefers_uploaded_english():
+    info = {"subtitles": {"es": [{"ext": "vtt", "url": "es"}], "en-US": [{"ext": "vtt", "url": "up"}]},
+            "automatic_captions": {"en": [{"ext": "vtt", "url": "auto"}]}}
+    assert ft.pick_captions(info) == ("uploaded", "up")
+    assert ft.pick_captions({"automatic_captions": {"en": [{"ext": "json3", "url": "j"},
+                                                          {"ext": "vtt", "url": "a"}]}}) == ("automatic", "a")
+    assert ft.pick_captions({}) == (None, None)
+
+
+def test_process_with_fake_youtube(tmp_path):
+    cur = tmp_path / "cur"
+    cur.mkdir()
+    (cur / "V.transcript.json").write_text(json.dumps({"turns": [
+        {"text": "Here is an interview with Liz."}, {"text": "Josh and I have been together for over 20 years."}]}))
+    info = {"duration": 120, "description": "Full transcript: https://www.dailymoth.com/blog/v",
+            "subtitles": {"en": [{"ext": "vtt", "url": "CAP"}]},
+            "comments": [{"text": "great"}, {"text": "Transcript: something else entirely", "is_pinned": True}]}
+    pages = {"CAP": VTT, "https://www.dailymoth.com/blog/v":
+             "<article><p>Here is an interview with Liz.</p><p>Josh and I have been together for over 20 years.</p></article>"}
+    row = ft.process("V", str(tmp_path / "out"), str(cur), yt=lambda v, c: info, get=lambda u: pages[u])
+    assert row["caption_kind"] == "uploaded" and row["sim_captions"] == 1.0
+    assert row["sim_page"] == 1.0 and row["best_source"] in ("captions", "page")
+    assert row["sim_pinned"] < 0.3
+    assert row["length_s"] == 120 and row["error"] == ""
+    for f in ("description.txt", "captions.json", "captions.txt", "pinned_comment.txt", "page.txt", "info.json"):
+        assert (tmp_path / "out" / "V" / f).exists(), f
+
+
+def test_process_keeps_going_on_youtube_error(tmp_path):
+    def boom(v, c):
+        raise RuntimeError("Sign in to confirm you're not a bot")
+    row = ft.process("V", str(tmp_path), None, yt=boom)
+    assert row["error"].startswith("youtube: Sign in")
