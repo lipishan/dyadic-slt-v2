@@ -1,0 +1,3 @@
+video,split,date,reason
+8OmzW9RmDEk,train,2026-12-02,"Had no usable annotation when v1 was frozen; tool re-run made it usable. User checked: no valid/test guest in it."
+PBeRHoWjfT4,train,2026-12-02,"Had no usable annotation when v1 was frozen; tool re-run with the right transcript made it usable. User checked: no valid/test guest in it."

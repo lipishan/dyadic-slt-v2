@@ -322,3 +322,5 @@ def test_repo_signer_map_is_valid():
     assert labels[("1HLIHVfPiWE", "NTID President")] == ("Caroline Solomon", "person")
     assert lines[("9LlNeZVUZPg", "47")] == ("Renca", "person")
     assert roles[("hcuEM8FmidM", "Doug Roland")] == "interpreter_for"
+    assert roles[("W1U3pIkaLaE", "John Maucere")] == "person"          # the guest, not a clip
+    assert lines[("W1U3pIkaLaE", "19-21")] == ("John Maucere", "context_clip")

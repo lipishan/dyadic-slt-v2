@@ -35,3 +35,13 @@ def test_frozen_counts_match_meta():
     assert c["test"] >= meta["min_test"]
     assert all(x["unseen_guest_test"] == "True" for x in rows() if x["split"] == "test") or \
         "Unseen-guest" in meta["report"][-1]
+
+
+def test_additions_are_train_only_and_new():
+    """Videos added after the freeze go to train only, in a separate file; v1 itself never changes."""
+    import csv as _csv
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    v1 = {r["video"] for r in _csv.DictReader(open(os.path.join(root, "splits", "dyadic_split_v1.csv")))}
+    add = list(_csv.DictReader(open(os.path.join(root, "splits", "dyadic_split_v1_additions.csv"))))
+    assert add and all(r["split"] == "train" for r in add)
+    assert not ({r["video"] for r in add} & v1)

@@ -280,11 +280,11 @@ def read_signer_map(path):
             if role not in ROLES:
                 sys.exit(f"unknown role {role!r} in {path} ({v}, {r['label']})")
             hit = (r["person"].strip(), role)
-            if (r.get("lines") or "").strip():
+            if (r.get("lines") or "").strip():          # one unit only: its role stays with that unit
                 lines[(v, r["lines"].strip())] = hit
             else:
                 labels[(v, r["label"].strip())] = hit
-            roles[(v, hit[0])] = role
+                roles[(v, hit[0])] = role
     return labels, lines, roles
 
 
@@ -343,7 +343,7 @@ def main():
             if fix:
                 r["signer"] = fix[0]
                 r["reasons"] = "; ".join(filter(None, [r["reasons"], "signer fixed in review"]))
-            r["signer_role"] = roles.get((vid, r["signer"]), "")
+            r["signer_role"] = fix[1] if fix else roles.get((vid, r["signer"]), "")
         rows += new
         c = Counter(x["confidence"] for x in out)
         s = Counter(x["source"] for x in out)
