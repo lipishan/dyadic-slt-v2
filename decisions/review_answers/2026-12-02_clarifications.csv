@@ -1,0 +1,4 @@
+card_id,decision,detail,user_words
+F|Uprhsf-071M|tool 3,drop,,"No, I don't think we can use it as context, so dropped."
+F|9WDtyHX4aE0|tool 17,keep_one_person_long_unit,"one signer, 11:29-13:44; split into sentences later (long-unit step)","It is one person, yes"
+F|QuvaIVVtY4w|tool 73-80,split_text,"Alex: text up to '...that it may be unnecessarily' (3:00-3:11); the rest is signed by the interpreter for Zoe Brennan-Krohn (times still needed)","It is signed by the interpreter used for the interviewee who doesn't know how to sign"
