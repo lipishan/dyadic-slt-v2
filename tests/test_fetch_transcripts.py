@@ -65,7 +65,9 @@ def test_process_with_fake_youtube(tmp_path):
     assert row["sim_page"] == 1.0 and row["best_source"] in ("captions", "page")
     assert row["sim_pinned"] < 0.3
     assert row["length_s"] == 120 and row["error"] == ""
-    for f in ("description.txt", "captions.json", "captions.txt", "pinned_comment.txt", "page.txt", "info.json"):
+    assert (tmp_path / "out" / "V" / "captions.srt").read_text().startswith(
+        "1\n00:00:01,000 --> 00:00:03,500\nHere is an interview with Liz.\n")
+    for f in ("description.txt", "captions.json", "captions.srt", "captions.txt", "pinned_comment.txt", "page.txt", "info.json"):
         assert (tmp_path / "out" / "V" / f).exists(), f
 
 
@@ -97,3 +99,7 @@ def test_youtube_options_do_not_need_a_video_format(monkeypatch):
     ft.fetch_youtube("V")
     assert seen["ignore_no_formats_error"] is True and seen["skip_download"] is True
     assert seen["download"] is False
+
+
+def test_to_srt():
+    assert ft.to_srt([dict(start=65, end=3725.25, text="Hi")]) == "1\n00:01:05,000 --> 01:02:05,250\nHi\n\n"

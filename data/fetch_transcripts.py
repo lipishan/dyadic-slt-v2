@@ -16,6 +16,7 @@ and compares each candidate with the current transcript.
 Outputs:
   fetched/VIDEO_ID/description.txt     the video description
   fetched/VIDEO_ID/captions.json       [{start, end, text}] in seconds, if captions exist
+  fetched/VIDEO_ID/captions.srt        the same captions as an .srt subtitle file
   fetched/VIDEO_ID/captions.txt        caption text, one cue per line
   fetched/VIDEO_ID/pinned_comment.txt  if a pinned comment exists
   fetched/VIDEO_ID/page.txt            text of the linked transcript page, if found
@@ -98,6 +99,18 @@ class _Text(HTMLParser):
     def handle_data(self, data):
         if self.in_p and not self.skip:
             self.buf.append(data)
+
+
+def to_srt(cues):
+    """[{start, end, text}] -> SRT text (1, 00:00:01,000 --> 00:00:03,500, text, blank line)."""
+    def ts(t):
+        ms = int(round(float(t) * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        sec, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
+    return "".join(f"{i}\n{ts(c['start'])} --> {ts(c['end'])}\n{c['text']}\n\n"
+                   for i, c in enumerate(cues, 1))
 
 
 def page_text(raw_html):
@@ -190,6 +203,8 @@ def process(vid, out_dir, current_dir, cookies=None, yt=fetch_youtube, get=fetch
             row["caption_kind"] = kind
             with open(os.path.join(d, "captions.json"), "w", encoding="utf-8") as f:
                 json.dump(cues, f, ensure_ascii=False, indent=1)
+            with open(os.path.join(d, "captions.srt"), "w", encoding="utf-8") as f:
+                f.write(to_srt(cues))
             texts["captions"] = "\n".join(c["text"] for c in cues)
             with open(os.path.join(d, "captions.txt"), "w", encoding="utf-8") as f:
                 f.write(texts["captions"])
