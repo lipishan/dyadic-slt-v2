@@ -140,8 +140,28 @@ def current_text(path):
 
 
 def page_links(description):
-    urls = re.findall(r"https?://[^\s)>\]\"']+", description or "")
-    return [u.rstrip(".,") for u in urls if any(h in u for h in PAGE_HOSTS)]
+    """Transcript-page links in a description, the ones on a "Transcript:" line first.
+    Links may be written without https:// (e.g. "Transcript: www.dailymoth.com/blog/...")."""
+    labeled, other = [], []
+    for line in (description or "").splitlines():
+        for m in re.finditer(r"(?:https?://|www\.)[^\s)>\]\"']+", line):
+            u = m.group(0).rstrip(".,")
+            if not any(h in u for h in PAGE_HOSTS):
+                continue
+            u = u if u.startswith("http") else "https://" + u
+            (labeled if "transcript" in line[:m.start()].lower() else other).append(u)
+    out = []
+    for u in labeled + other:
+        if u not in out:
+            out.append(u)
+    return out
+
+
+def transcript_links(description):
+    """The subset of page_links that sit on a "Transcript:" line."""
+    return [u for u in page_links(description)
+            if any("transcript" in l[:l.find(u.split("://")[1])].lower()
+                   for l in (description or "").splitlines() if u.split("://")[1] in l)]
 
 
 # ------------------------------------------------------------------ fetching
@@ -184,7 +204,7 @@ def process(vid, out_dir, current_dir, cookies=None, yt=None, get=None):
     os.makedirs(d, exist_ok=True)
     row = dict(video=vid, length_s="", caption_kind="", caption_words=0, pinned_words=0,
                page_words=0, current_words=0, sim_captions="", sim_pinned="", sim_page="",
-               best_source="", page_url="", error="")
+               best_source="", page_url="", page_from="", error="")
     cur = current_text(os.path.join(current_dir, f"{vid}.transcript.json")) if current_dir else ""
     row["current_words"] = len(words(cur))
     try:
@@ -216,14 +236,18 @@ def process(vid, out_dir, current_dir, cookies=None, yt=None, get=None):
         texts["pinned"] = pinned[0].get("text") or ""
         with open(os.path.join(d, "pinned_comment.txt"), "w", encoding="utf-8") as f:
             f.write(texts["pinned"])
-    for link in page_links(desc)[:2]:
+    labeled = transcript_links(desc)
+    for link in page_links(desc)[:3]:
         try:
             t = page_text(get(link))
         except Exception as e:
             row["error"] += f" page: {str(e)[:100]}"
             continue
+        if link in labeled and words(t):        # the "Transcript:" link wins outright
+            texts["page"], row["page_url"], row["page_from"] = t, link, "transcript link"
+            break
         if len(words(t)) > len(words(texts.get("page", ""))):
-            texts["page"], row["page_url"] = t, link
+            texts["page"], row["page_url"], row["page_from"] = t, link, "other link"
     if "page" in texts:
         with open(os.path.join(d, "page.txt"), "w", encoding="utf-8") as f:
             f.write(texts["page"])
@@ -241,7 +265,7 @@ def process(vid, out_dir, current_dir, cookies=None, yt=None, get=None):
 
 
 FIELDS = ["video", "length_s", "current_words", "caption_kind", "caption_words", "pinned_words",
-          "page_words", "sim_captions", "sim_pinned", "sim_page", "best_source", "page_url", "error"]
+          "page_words", "sim_captions", "sim_pinned", "sim_page", "best_source", "page_url", "page_from", "error"]
 
 
 def main():

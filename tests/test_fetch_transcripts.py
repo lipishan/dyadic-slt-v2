@@ -116,3 +116,23 @@ def test_main_writes_compare_csv(tmp_path, monkeypatch):
     rows = list(csv.DictReader(open(tmp_path / "compare.csv", encoding="utf-8")))
     assert [r["video"] for r in rows] == ["A", "B"]
     assert rows[0]["caption_words"] == "16" and rows[0]["caption_kind"] == "uploaded"
+
+
+DESC = ("Alex interviews Dre Hollingsworth.\n\n"
+        "Previous Coverage: https://www.dailymoth.com/blog/police-officers-handcuff\n\n"
+        "Transcript: www.dailymoth.com/blog/interview-with-andrea-dre-hollingsworth\n")
+
+
+def test_transcript_link_without_https_comes_first():
+    assert ft.page_links(DESC) == ["https://www.dailymoth.com/blog/interview-with-andrea-dre-hollingsworth",
+                                   "https://www.dailymoth.com/blog/police-officers-handcuff"]
+    assert ft.transcript_links(DESC) == ["https://www.dailymoth.com/blog/interview-with-andrea-dre-hollingsworth"]
+
+
+def test_transcript_link_wins_over_longer_page(tmp_path):
+    info = {"duration": 60, "description": DESC}
+    pages = {"https://www.dailymoth.com/blog/interview-with-andrea-dre-hollingsworth": "<p>Short interview.</p>",
+             "https://www.dailymoth.com/blog/police-officers-handcuff": "<p>" + "long story " * 50 + "</p>"}
+    row = ft.process("V", str(tmp_path), None, yt=lambda v, c=None: info, get=pages.__getitem__)
+    assert row["page_from"] == "transcript link" and "interview" in row["page_url"]
+    assert (tmp_path / "V" / "page.txt").read_text(encoding="utf-8") == "Short interview."
