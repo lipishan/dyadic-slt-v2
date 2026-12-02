@@ -283,4 +283,5 @@ def test_decision_use_tool_only(tmp_path):
 def test_repo_decisions_file_is_valid():
     sys.path.insert(0, os.path.join(ROOT, "data"))
     import merge_annotations as m
-    assert m.read_decisions(m.DECISIONS)["1HLIHVfPiWE"] == "use_tool_only"
+    dec = m.read_decisions(m.DECISIONS)
+    assert dec["1HLIHVfPiWE"] == dec["OaSmZgZIbeI"] == "use_tool_only"

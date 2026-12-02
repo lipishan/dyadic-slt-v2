@@ -1,2 +1,3 @@
 video,decision,date,reason
 1HLIHVfPiWE,use_tool_only,2026-12-02,"Annotator 2's times follow the turns, but from 1:11 on his text is the wrong transcript line (e.g. 2:23 'What was the moment...' is really 'Wow. You didn't expect to get that far?') and one paragraph is copied into 2-3 rows. The tool is aligned to the timed captions. User spot-checks a few tool lines on the review page."
+OaSmZgZIbeI,use_tool_only,2026-12-02,"Transcript is a 'Rough Summary Transcript' (pinned comment). The tool's turns are consistent in time; annotator 2's are not (e.g. a ~80-word question on 2 s). Per unit, the usual speed check keeps full-looking sentences as targets and marks summarised stretches (< 0.8 words/s) suspicious."
