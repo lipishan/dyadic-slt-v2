@@ -15,6 +15,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
    way to do it without an expert (automatic proxy, visual comparison a non-signer can do,
    English-side evidence), and say in the paper how it was done.
 7. Push to GitHub; the user runs `git pull` on the server. No zip files.
+8. **Only do what the user asked for or approved.** Never start work the user has not asked for or
+   approved. Once something is approved, do it without asking again. Ask only when there is a real
+   decision to make, and explain the options in plain language before asking.
+9. **Annotation-first.** The annotations (annotator 2 and the tool) are the source of units, times,
+   signers and English text. Transcripts are not used to judge or fill in the annotations
+   (decided 2026-12-02; the switch itself awaits the user's sign-off).
 
 ## Research questions
 - **RQ1 (method):** Does interaction memory improve dyadic SLT over no memory and short windows,
