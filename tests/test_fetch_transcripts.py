@@ -62,6 +62,7 @@ def test_process_with_fake_youtube(tmp_path):
              "<article><p>Here is an interview with Liz.</p><p>Josh and I have been together for over 20 years.</p></article>"}
     row = ft.process("V", str(tmp_path / "out"), str(cur), yt=lambda v, c: info, get=lambda u: pages[u])
     assert row["caption_kind"] == "uploaded" and row["sim_captions"] == 1.0
+    assert row["caption_words"] > 0 and set(row) == set(ft.FIELDS)          # no stray columns
     assert row["sim_page"] == 1.0 and row["best_source"] in ("captions", "page")
     assert row["sim_pinned"] < 0.3
     assert row["length_s"] == 120 and row["error"] == ""
@@ -103,3 +104,15 @@ def test_youtube_options_do_not_need_a_video_format(monkeypatch):
 
 def test_to_srt():
     assert ft.to_srt([dict(start=65, end=3725.25, text="Hi")]) == "1\n00:01:05,000 --> 01:02:05,250\nHi\n\n"
+
+
+def test_main_writes_compare_csv(tmp_path, monkeypatch):
+    info = {"duration": 60, "description": "", "subtitles": {"en": [{"ext": "vtt", "url": "CAP"}]}}
+    monkeypatch.setattr(ft, "fetch_youtube", lambda v, c=None: info)
+    monkeypatch.setattr(ft, "fetch_url", lambda u: VTT)
+    monkeypatch.setattr(ft.time, "sleep", lambda s: None)
+    monkeypatch.setattr(sys, "argv", ["x", "--videos", "A", "B", "--out_dir", str(tmp_path)])
+    ft.main()
+    rows = list(csv.DictReader(open(tmp_path / "compare.csv", encoding="utf-8")))
+    assert [r["video"] for r in rows] == ["A", "B"]
+    assert rows[0]["caption_words"] == "16" and rows[0]["caption_kind"] == "uploaded"

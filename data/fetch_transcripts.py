@@ -178,7 +178,8 @@ def pick_captions(info):
     return None, None
 
 
-def process(vid, out_dir, current_dir, cookies=None, yt=fetch_youtube, get=fetch_url):
+def process(vid, out_dir, current_dir, cookies=None, yt=None, get=None):
+    yt, get = yt or fetch_youtube, get or fetch_url
     d = os.path.join(out_dir, vid)
     os.makedirs(d, exist_ok=True)
     row = dict(video=vid, length_s="", caption_kind="", caption_words=0, pinned_words=0,
@@ -227,7 +228,7 @@ def process(vid, out_dir, current_dir, cookies=None, yt=fetch_youtube, get=fetch
         with open(os.path.join(d, "page.txt"), "w", encoding="utf-8") as f:
             f.write(texts["page"])
     for k in ("captions", "pinned", "page"):
-        row[f"{k}_words"] = len(words(texts.get(k, "")))
+        row[{"captions": "caption_words"}.get(k, f"{k}_words")] = len(words(texts.get(k, "")))
         if k in texts and cur:
             row[f"sim_{k}"] = similarity(cur, texts[k])
     sims = {k: row[f"sim_{k}"] for k in ("captions", "pinned", "page") if row[f"sim_{k}"] != ""}
@@ -271,7 +272,7 @@ def main():
         if i < len(vids):
             time.sleep(a.pause)
     with open(os.path.join(a.out_dir, "compare.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
+        w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore"); w.writeheader(); w.writerows(rows)
     print(f"Wrote {os.path.join(a.out_dir, 'compare.csv')}")
 
 
