@@ -139,6 +139,26 @@ def new_label_cards(turns, names, answered=()):
     return cards
 
 
+def pair_cards(turns):
+    """Section N: in one video the tool uses one name and annotator 2 another for the same lines
+    (e.g. tool "Interviewer", annotator 2 "Alex"). One answer settles every line of that pair."""
+    from check_annotations import same_person
+    by = defaultdict(list)
+    for u in turns:
+        a, t = (u.get("a2_signer") or "").strip(), (u.get("tool_signer") or "").strip()
+        if a and t and not same_person(a, t) and "signer fixed in review" not in (u.get("reasons") or ""):
+            by[(u["video"], t, a)].append(u)
+    cards = []
+    for (v, t, a), us in sorted(by.items()):
+        u = max(us, key=lambda u: float(u["end"]) - float(u["start"]))
+        cards.append(dict(id=f"N|{v}|{t}|{a}", section="N", video=v, lines=u["lines"], kind="pair",
+                          title=f"{v}: tool \"{t}\" / annotator 2 \"{a}\" ({len(us)} lines)",
+                          start=u["start"], end=u["end"], text=u["text"], prefill=a, units=len(us),
+                          question=f'On {len(us)} line(s) the tool says "{t}" and annotator 2 says "{a}". '
+                                   f'Same person? If yes, type the name to use (annotator 2\'s is filled in).'))
+    return cards
+
+
 def unit_card(u, section, question, extra=None):
     c = dict(id=f"{section}|{u['video']}|{u['lines']}", section=section, video=u["video"], lines=u["lines"],
              title=f"{u['video']}: line {u['lines']} — {u['signer']}", question=question,
@@ -280,6 +300,8 @@ OPTIONS = {"A": [("is_person", "this person (type name below)"), ("no_match", "n
                  ("unsure", "unsure")],
            "F": [("signs", "yes, signs here"), ("times_off", "signs, but times off (give times)"),
                  ("wrong_person", "wrong person"), ("nobody", "nobody signs (drop it)"), ("unsure", "unsure")],
+           "N": [("same", "same person (name below)"), ("different", "different people"),
+                 ("unsure", "unsure")],
            "G": [("ok", "ok"), ("wrong_text", "text does not fit the signing"), ("times_off", "times off"),
                  ("wrong_person", "wrong person"), ("unsure", "unsure")]}
 INTRO = {
@@ -291,12 +313,14 @@ INTRO = {
     "D": "Both annotators have this line but disagree on time or signer. Open both links and pick the one "
          "that fits the signing.",
     "E": "Videos where only one signer is annotated.",
+    "N": "The two annotators use different names on the same lines. One answer per pair: if they are the "
+         "same person, all those lines stop being disputed. Open the video link to see who signs.",
     "F": "Lines only the tool has, in videos annotator 2 did. Annotator 2 was told to leave out non-signing "
          "(clips, captions on screen), so each line is used only if you say someone signs it.",
     "G": "A few units from videos where one annotator was set aside (decisions/video_decisions.csv). "
          "If these look right, the rest of the video is trusted the same way."}
 TITLES = {"A": "A. Names", "C": "C. Suspicious units", "D": "D. Disputed lines (optional, do last)",
-          "E": "E. One-person videos", "F": "F. Tool-only lines", "G": "G. Spot checks"}
+          "E": "E. One-person videos", "N": "N. Name pairs", "F": "F. Tool-only lines", "G": "G. Spot checks"}
 
 
 def esc(x):
@@ -319,7 +343,7 @@ def card_html(c, shots, people):
     opts = "".join(f'<label><input type="radio" name="{esc(c["id"])}" value="{v}"> {esc(t)}</label>'
                    for v, t in OPTIONS[c["section"]])
     extra = ""
-    if c["section"] == "A":
+    if c["section"] in "AN":
         extra = (f'<input type="text" class="n" data-k="person" list="people" placeholder="person (e.g. Alex)" '
                  f'value="{esc(c.get("prefill", ""))}">')
     elif c["section"] in "CDFG":
@@ -393,13 +417,13 @@ def build_page(cards, shots, gallery, people):
             f"<datalist id='people'>{dl}</datalist></main><script>{JS}</script></body></html>")
 
 
-ORDER = "ACFGED"
+ORDER = "ANCFGED"
 
 
 def make_cards(turns, names, with_disputed=True, spot_videos=(), answered=()):
     """answered: {(video, person)} already named in review A (decisions/signer_map.csv)."""
     named = [c for c in name_cards(turns, names) if (c["video"], c["title"].split(": ", 1)[1]) not in answered]
-    cards = (named + new_label_cards(turns, names, answered) + suspicious_cards(turns)
+    cards = (named + new_label_cards(turns, names, answered) + pair_cards(turns) + suspicious_cards(turns)
              + tool_only_cards(turns) + spot_check_cards(turns, spot_videos)
              + (disputed_cards(turns) if with_disputed else []) + one_person_cards(turns))
     return cards

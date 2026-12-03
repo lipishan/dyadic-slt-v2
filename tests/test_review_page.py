@@ -82,3 +82,16 @@ def test_answered_names_are_not_asked_again():
     turns = [U("1HLIHVfPiWE", 1, "Caroline Solomon", 0, 7), U("V1", 2, "DAILY MOTH", 6, 9)]
     cards = rp.make_cards(turns, NAMES, answered={("1HLIHVfPiWE", "Caroline Solomon"), ("V1", "DAILY MOTH")})
     assert not [c for c in cards if c["section"] == "A"]
+
+
+def test_name_pair_cards():
+    turns = [dict(U("V9", i, "Alex", i * 10, i * 10 + 4, kind="disputed", a2_signer="Alex"),
+                  tool_signer="Interviewer") for i in (1, 2, 3)]
+    turns += [dict(U("V9", 4, "Bo", 50, 55, kind="disputed", a2_signer="Bo"), tool_signer="Bo")]
+    turns += [dict(U("V9", 47, "Renca", 60, 65, a2_signer="Renca"), tool_signer="Amaree",
+                   reasons="signer fixed in review")]
+    cards = [c for c in rp.make_cards(turns, NAMES) if c["section"] == "N"]
+    assert [c["id"] for c in cards] == ["N|V9|Interviewer|Alex"]
+    assert cards[0]["units"] == 3 and cards[0]["prefill"] == "Alex"
+    page = rp.build_page(cards, {}, [], ["Alex"])
+    assert 'id="N"' in page and 'data-k="person"' in page
