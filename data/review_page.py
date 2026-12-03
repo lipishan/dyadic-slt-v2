@@ -32,11 +32,8 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 SEVERAL = re.compile(r"\b(and|all|both)\b|[;/&+]", re.I)
-KNOWN_ANSWERS = {("lFYahVTltg0", "Woman"): "Shayna Unger",      # given by the user, 2026-12-01
-                 # suggestions from annotator 2's own labels in the two use_tool_only videos (2026-12-02)
-                 ("1HLIHVfPiWE", "Interviewer"): "Alex",
-                 ("1HLIHVfPiWE", "NTID President"): "Caroline Solomon",
-                 ("OaSmZgZIbeI", "Dr. Ardavan Guity"): "Ardavan Guity"}
+KNOWN_ANSWERS = {("lFYahVTltg0", "Woman"): "Shayna Unger"}       # given by the user, 2026-12-01
+# No other suggestions are filled in (user, 2026-12-03): the reviewer types every name.
 
 
 def mmss(t):
@@ -128,14 +125,12 @@ def new_label_cards(turns, names, answered=()):
             by[(u["video"], u["signer"])].append(u)
     cards = []
     for (v, name), us in sorted(by.items()):
-        guess = Counter(u["a2_signer"] for u in us if u.get("a2_signer")).most_common(1)
-        prefill = KNOWN_ANSWERS.get((v, name)) or (guess[0][0] if guess else "")
+        prefill = KNOWN_ANSWERS.get((v, name), "")
         u = max(us, key=lambda u: float(u["end"]) - float(u["start"]))
         cards.append(dict(id=f"A|{v}|{name}", section="A", video=v, lines=u["lines"], kind="new",
                           title=f"{v}: {name}", start=u["start"], end=u["end"], text=u["text"],
                           prefill=prefill, units=len(us),
-                          question=f'New label from the tool: "{name}". Who is this person?'
-                                   + (" A suggestion from annotator 2 is filled in; check it." if prefill else "")))
+                          question=f'New label from the tool: "{name}". Who is this person?'))
     return cards
 
 
@@ -153,9 +148,9 @@ def pair_cards(turns):
         u = max(us, key=lambda u: float(u["end"]) - float(u["start"]))
         cards.append(dict(id=f"N|{v}|{t}|{a}", section="N", video=v, lines=u["lines"], kind="pair",
                           title=f"{v}: tool \"{t}\" / annotator 2 \"{a}\" ({len(us)} lines)",
-                          start=u["start"], end=u["end"], text=u["text"], prefill=a, units=len(us),
+                          start=u["start"], end=u["end"], text=u["text"], units=len(us),
                           question=f'On {len(us)} line(s) the tool says "{t}" and annotator 2 says "{a}". '
-                                   f'Same person? If yes, type the name to use (annotator 2\'s is filled in).'))
+                                   f'Same person? If yes, type the name to use.'))
     return cards
 
 
