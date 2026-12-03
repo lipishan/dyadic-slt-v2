@@ -100,3 +100,13 @@ def test_name_pair_cards():
 def test_prefilled_name_alone_does_not_count_as_answered():
     page = rp.build_page([], {}, [], [])
     assert "function isDone(a){return !!(a.answer||a.start||a.end)}" in page
+
+
+def test_partial_confirmation_cards_are_five_fixed_random_lines():
+    turns = [U("P", f"tool {i}", "Bo", i * 10, i * 10 + 5,
+               reasons="annotator2 skipped this line; he covers only 20% of the tool's signing time")
+             for i in range(1, 21)]
+    a = [c["id"] for c in rp.make_cards(turns, NAMES) if c["section"] == "G"]
+    b = [c["id"] for c in rp.make_cards(turns, NAMES) if c["section"] == "G"]
+    assert len(a) == 5 and a == b                                    # same 5 every time the page is built
+    assert not [c for c in rp.make_cards(turns, NAMES) if c["section"] == "F"]

@@ -205,6 +205,18 @@ def spot_check_cards(turns, videos, per_video=3):
     return cards
 
 
+def partial_check_cards(turns, n=5, seed=13):
+    """Section G: n random tool-only lines from videos where annotator 2 skipped big parts (those lines
+    get no card of their own), as a confirmation that the rule is right (user, 2026-12-03)."""
+    import random
+    us = sorted((u for u in turns if "he covers only" in (u.get("reasons") or "")),
+                key=lambda u: (u["video"], float(u["start"])))
+    pick = sorted(random.Random(seed).sample(us, min(n, len(us))), key=lambda u: (u["video"], float(u["start"])))
+    return [unit_card(u, "G", f"Confirmation (annotator 2 skipped big parts of this video, so the tool's lines "
+                              f"are used without a card): does {u['signer']} sign this, about {when(u['start'])} "
+                              f"to {when(u['end'])}?") for u in pick]
+
+
 def one_person_cards(turns):
     people = defaultdict(set)
     for u in turns:
@@ -419,7 +431,7 @@ def make_cards(turns, names, with_disputed=True, spot_videos=(), answered=()):
     """answered: {(video, person)} already named in review A (decisions/signer_map.csv)."""
     named = [c for c in name_cards(turns, names) if (c["video"], c["title"].split(": ", 1)[1]) not in answered]
     cards = (named + new_label_cards(turns, names, answered) + pair_cards(turns) + suspicious_cards(turns)
-             + tool_only_cards(turns) + spot_check_cards(turns, spot_videos)
+             + tool_only_cards(turns) + spot_check_cards(turns, spot_videos) + partial_check_cards(turns)
              + (disputed_cards(turns) if with_disputed else []) + one_person_cards(turns))
     return cards
 

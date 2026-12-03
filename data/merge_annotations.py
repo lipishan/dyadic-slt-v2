@@ -121,12 +121,20 @@ def merge_video(vid, ann2_path, tool_path, label_map=None):
         tool_lines = {i: [i] for i in T}
     fill_signer_from_tool(A, T)
     kind = "both" if A and T or A and extra else ("ann2_only" if A else "tool_only")
+    # How much of the tool's signing time annotator 2 covers. Below PARTIAL_COVERAGE he skipped big
+    # parts, so a line only the tool has is not "left out on purpose": no review card (user, 2026-12-03).
+    span = lambda rows: sum(max(0.0, r["end"] - r["start"]) for r in rows
+                            if r.get("start") is not None and r.get("end") is not None)
+    cov = round(span(raw_a) / span(raw_t), 3) if raw_a and raw_t and span(raw_t) else ""
+    partial = kind == "both" and cov != "" and cov < PARTIAL_COVERAGE
 
     out = []
     for t in extra:                             # only the tool has it, in a video annotator 2 did
         out.append(dict(t, source="tool", agree=False, a2=None, tool=t, iou="", numbering="tool",
                         tool_line_list=[t["line"]],
-                        reasons=["annotator2 skipped this line (only the tool has it: check whether "
+                        reasons=[f"annotator2 skipped this line; he covers only {cov:.0%} of the tool's "
+                                 f"signing time in this video, so it is kept as single source"] if partial else
+                                ["annotator2 skipped this line (only the tool has it: check whether "
                                  "someone signs here)"]))
     for line in sorted(set(A) | set(T)):
         a, t = A.get(line), T.get(line)
@@ -171,7 +179,9 @@ def merge_video(vid, ann2_path, tool_path, label_map=None):
         # plausible has two kinds: only one source has it, or both have it and disagree
         x["plausible_kind"] = ("" if x["confidence"] != "plausible" else
                                "disputed" if x["a2"] and x["tool"] else
-                               "tool_only" if kind == "both" and not x["a2"] else "single_source")
+                               "tool_only" if kind == "both" and not x["a2"] and not partial
+                               else "single_source")
+        x["ann2_coverage"] = cov
     return out, kind
 
 
@@ -264,6 +274,7 @@ def video_ids(folder, pattern):
 DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "decisions", "video_decisions.csv")
 KNOWN_DECISIONS = {"use_tool_only"}
+PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
 ROLES = {"person", "several", "interpreter_for", "unnamed_interpreter", "context_clip"}
 
@@ -328,7 +339,7 @@ def main():
         if vid not in A and not tool_path:              # keep it visible instead of dropping it
             inv.append(dict(video=vid, kind="no_usable_annotation", has_ann2=False, has_tool=True,
                             turns=0, confirmed=0, plausible=0, suspicious=0,
-                            from_annotator2=0, from_tool=0, decision=decisions.get(vid, "")))
+                            from_annotator2=0, from_tool=0, decision=decisions.get(vid, ""), ann2_coverage=""))
             continue
         ann2_path = A.get(vid)
         if decisions.get(vid) == "use_tool_only" and tool_path:
@@ -350,7 +361,8 @@ def main():
         inv.append(dict(video=vid, kind=kind, has_ann2=vid in A, has_tool=vid in T,
                         turns=len(out), confirmed=c["confirmed"],
                         plausible=c["plausible"], suspicious=c["suspicious"],
-                        from_annotator2=s["annotator2"], from_tool=s["tool"], decision=decisions.get(vid, "")))
+                        from_annotator2=s["annotator2"], from_tool=s["tool"], decision=decisions.get(vid, ""),
+                        ann2_coverage=out[0].get("ann2_coverage", "") if out else ""))
 
     with open(os.path.join(a.out_dir, "turns_merged.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS); w.writeheader(); w.writerows(rows)
@@ -371,6 +383,10 @@ def main():
          f"(plausible: single source {sum(r['plausible_kind'] == 'single_source' for r in rows)}, "
          f"disputed {sum(r['plausible_kind'] == 'disputed' for r in rows)}, "
          f"tool only in a shared video, to review {sum(r['plausible_kind'] == 'tool_only' for r in rows)})",
+         f"Annotator 2 covers < {PARTIAL_COVERAGE:.0%} of the tool's signing time (tool-only lines kept "
+         f"as single source, no card): " + ", ".join(f"{r['video']} ({float(r['ann2_coverage']):.0%})" for r in inv
+                                                     if r["kind"] == "both" and r["ann2_coverage"] != ""
+                                                     and float(r["ann2_coverage"]) < PARTIAL_COVERAGE),
          f"Signer roles from review A: " + ", ".join(f"{k} {v}" for k, v in sorted(
              Counter(r["signer_role"] for r in rows if r["signer_role"]).items())),
          f"  annotator-2 blank signer filled from the tool: "

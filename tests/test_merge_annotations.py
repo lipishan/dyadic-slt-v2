@@ -324,3 +324,23 @@ def test_repo_signer_map_is_valid():
     assert roles[("hcuEM8FmidM", "Doug Roland")] == "interpreter_for"
     assert roles[("W1U3pIkaLaE", "John Maucere")] == "person"          # the guest, not a clip
     assert lines[("W1U3pIkaLaE", "19-21")] == ("John Maucere", "context_clip")
+
+
+def test_partial_annotator2_video_tool_lines_are_single_source(tmp_path):
+    """Annotator 2 did 1 short line, the tool covers much more: tool-only lines get no review card."""
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [["v1", "V", "0.0", "3.0", "Alex", "1", "Hello there my good friend."]])
+    w(d["tool"] / "V_asl_turn_alignment.csv", TOOL_HEAD, [
+        ["1", "0", "3000", "Alex", "signed", "Hello there my good friend."],
+        ["2", "4000", "9000", "Bo", "signed", "I have been signing for a long time now in this video."],
+        ["3", "10000", "15000", "Alex", "signed", "That is really very interesting to hear from you today."]])
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"])], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    t = {r["lines"]: r for r in csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8"))}
+    assert t["tool 2"]["plausible_kind"] == t["tool 3"]["plausible_kind"] == "single_source"
+    assert "covers only 23%" in t["tool 2"]["reasons"]
+    inv = list(csv.DictReader(open(d["out"] / "inventory.csv", encoding="utf-8")))
+    assert inv[0]["ann2_coverage"] == "0.231" and "V (23%)" in res.stdout
