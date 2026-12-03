@@ -95,3 +95,8 @@ def test_name_pair_cards():
     assert cards[0]["units"] == 3 and cards[0]["prefill"] == "Alex"
     page = rp.build_page(cards, {}, [], ["Alex"])
     assert 'id="N"' in page and 'data-k="person"' in page
+
+
+def test_prefilled_name_alone_does_not_count_as_answered():
+    page = rp.build_page([], {}, [], [])
+    assert "function isDone(a){return !!(a.answer||a.start||a.end)}" in page

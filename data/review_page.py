@@ -367,7 +367,7 @@ function collect(card){const a={};card.querySelectorAll('input[type=radio]:check
 function restore(card){const a=saved[card.dataset.id];if(!a)return;
  card.querySelectorAll('input[type=radio]').forEach(r=>{if(r.value===a.answer)r.checked=true});
  card.querySelectorAll('[data-k]').forEach(el=>{if(a[el.dataset.k]!==undefined)el.value=a[el.dataset.k]})}
-function isDone(a){return Object.keys(a).some(k=>k!=='note'&&a[k])}
+function isDone(a){return !!(a.answer||a.start||a.end)}   // a filled-in suggestion alone is not an answer
 function update(){let n=0,t=0;document.querySelectorAll('.card').forEach(c=>{t++;const a=collect(c);
  saved[c.dataset.id]=a;c.classList.toggle('done',isDone(a));if(isDone(a))n++});
  document.getElementById('prog').textContent=n+' of '+t+' answered';try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}}
