@@ -284,7 +284,7 @@ def test_repo_decisions_file_is_valid():
     sys.path.insert(0, os.path.join(ROOT, "data"))
     import merge_annotations as m
     dec = m.read_decisions(m.DECISIONS)
-    assert dec["1HLIHVfPiWE"] == dec["OaSmZgZIbeI"] == "use_tool_only"
+    assert dec["1HLIHVfPiWE"] == "use_tool_only" and dec["OaSmZgZIbeI"] == "use_both"
 
 
 def test_signer_map_resolves_label_disputes(tmp_path):

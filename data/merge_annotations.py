@@ -273,7 +273,7 @@ def video_ids(folder, pattern):
 
 DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "decisions", "video_decisions.csv")
-KNOWN_DECISIONS = {"use_tool_only"}
+KNOWN_DECISIONS = {"use_tool_only", "use_both"}   # use_both = normal merge (kept as a record of a reverted decision)
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
 ROLES = {"person", "several", "interpreter_for", "unnamed_interpreter", "context_clip"}
