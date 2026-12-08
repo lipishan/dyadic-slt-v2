@@ -282,7 +282,7 @@ KNOWN_DECISIONS = {"use_tool_only", "use_both"}   # use_both = normal merge (kep
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
 NAME_PAIRS = os.path.join(os.path.dirname(DECISIONS), "name_pairs.csv")
-ROLES = {"person", "several", "interpreter_for", "unnamed_interpreter", "context_clip"}
+ROLES = {"person", "several", "interpreter_for", "unnamed_interpreter", "context_clip", "drop"}
 
 
 def read_signer_map(path):
@@ -379,6 +379,10 @@ def main():
                 r["signer"] = fix[0]
                 r["reasons"] = "; ".join(filter(None, [r["reasons"], "signer fixed in review"]))
             r["signer_role"] = fix[1] if fix else roles.get((vid, r["signer"]), "")
+        dropped = [r for r in new if r["signer_role"] == "drop"]
+        if dropped:
+            notes.append(f"{vid}: {len(dropped)} unit(s) removed (signer map role 'drop')")
+            new = [r for r in new if r["signer_role"] != "drop"]
         rows += new
         c = Counter(x["confidence"] for x in out)
         s = Counter(x["source"] for x in out)

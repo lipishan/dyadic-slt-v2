@@ -358,13 +358,23 @@ def test_name_pairs_fix_who_signs(tmp_path):
         ["1", "0", "3000", "Renca Dunn", "signed", "Hello there my good friend."],
         ["2", "3500", "6000", "Alex", "signed", "Nice to meet you here today."]])
     np_ = tmp_path / "pairs.csv"
-    np_.write_text("video,tool_label,a2_label,person,role,note\nV,Renca Dunn,Alex,Renca Dunn,person,x\n", encoding="utf-8")
+    np_.write_text("video,tool_label,a2_label,person,role,note\nV,Renca Dunn,Alex,Renca Dunn,person,x\n"
+                   "V,Host,Alex,Host,drop,not part of the conversation\n", encoding="utf-8")
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [
+        ["v1", "V", "0.0", "3.0", "Alex", "1", "Hello there my good friend."],
+        ["v2", "V", "3.5", "6.0", "Alex", "2", "Nice to meet you here today."],
+        ["v3", "V", "7.0", "9.0", "Alex", "3", "Welcome to the show everyone."]])
+    w(d["tool"] / "V_asl_turn_alignment.csv", TOOL_HEAD, [
+        ["1", "0", "3000", "Renca Dunn", "signed", "Hello there my good friend."],
+        ["2", "3500", "6000", "Alex", "signed", "Nice to meet you here today."],
+        ["3", "7000", "9000", "Host", "signed", "Welcome to the show everyone."]])
     res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
                           "--out_dir", str(d["out"]), "--name_pairs", str(np_)], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
     t = {r["lines"]: r for r in csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8"))}
     assert (t["1"]["signer"], t["1"]["confidence"]) == ("Renca Dunn", "confirmed")
     assert (t["2"]["signer"], t["2"]["confidence"]) == ("Alex", "confirmed")
+    assert "3" not in t and "1 unit(s) removed" in res.stdout
 
 
 def test_repo_name_pairs_file_is_valid():
