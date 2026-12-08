@@ -110,3 +110,18 @@ def test_partial_confirmation_cards_are_five_fixed_random_lines():
     b = [c["id"] for c in rp.make_cards(turns, NAMES) if c["section"] == "G"]
     assert len(a) == 5 and a == b                                    # same 5 every time the page is built
     assert not [c for c in rp.make_cards(turns, NAMES) if c["section"] == "F"]
+
+
+def test_answered_c_cards_are_hidden():
+    cards = [dict(id="C|V|3", section="C", video="V", lines="3"),
+             dict(id="C|V|tool 9", section="C", video="V", lines="tool 9"),
+             dict(id="C|OaSmZgZIbeI|tool 9", section="C", video="OaSmZgZIbeI", lines="tool 9"),
+             dict(id="C|V|5", section="C", video="V", lines="5"),
+             dict(id="F|V|tool 2", section="F", video="V", lines="tool 2")]
+    done = {"C|V|3", "C|OaSmZgZIbeI|9", "C|V|9"}
+    kept, hidden = rp.hide_answered(cards, done)
+    assert [c["id"] for c in kept] == ["C|V|tool 9", "C|V|5", "F|V|tool 2"] and hidden == 2
+
+
+def test_repo_answers_are_found():
+    assert "C|MzoVgNGuDrs|6" in rp.answered_ids()

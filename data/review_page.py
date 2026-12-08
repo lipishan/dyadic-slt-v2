@@ -425,6 +425,33 @@ def build_page(cards, shots, gallery, people):
 
 
 ORDER = "ANCFGED"
+ANSWERS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "decisions", "review_answers")
+# In these videos both annotators number lines by the same transcript line, so "tool 9" = line 9
+SAME_NUMBERING = {"OaSmZgZIbeI"}
+
+
+def answered_ids(folder=ANSWERS_DIR, sections="C"):
+    """Card ids already answered in the saved answer files (decisions/review_answers/*.csv)."""
+    out = set()
+    if not os.path.isdir(folder):
+        return out
+    for fn in sorted(os.listdir(folder)):
+        if fn.endswith(".csv"):
+            for r in csv.DictReader(open(os.path.join(folder, fn), encoding="utf-8")):
+                if r["section"] in sections and (r.get("answer") or r.get("start") or r.get("end")):
+                    out.add(r["card_id"])
+    return out
+
+
+def hide_answered(cards, done, section="C"):
+    """Drop cards of `section` that were already answered; returns (kept cards, number hidden)."""
+    def key(c):
+        lines = c["lines"]
+        if c["video"] in SAME_NUMBERING and lines.startswith("tool "):
+            lines = lines[5:]
+        return f'{section}|{c["video"]}|{lines}'
+    kept = [c for c in cards if c["section"] != section or (c["id"] not in done and key(c) not in done)]
+    return kept, len(cards) - len(kept)
 
 
 def make_cards(turns, names, with_disputed=True, spot_videos=(), answered=()):
@@ -454,6 +481,9 @@ def main():
     spot = [v for v, d in read_decisions(a.decisions or DECISIONS).items() if d == "use_tool_only"]
     answered = set(read_signer_map(SIGNER_MAP)[2])
     cards = make_cards(turns, names, not a.no_disputed, spot, answered)
+    cards, hidden = hide_answered(cards, answered_ids())      # user, 2026-12-08: show only new C cards
+    if hidden:
+        print(f"section C: {hidden} card(s) already answered (saved in decisions/review_answers/) are not shown")
     shots, gallery = pictures(cards, turns, names, a.videos_dir, a.ffmpeg)
     people = sorted({r["person_id"] for r in names if ":" not in r["person_id"]})
     with open(a.out, "w", encoding="utf-8") as f:
