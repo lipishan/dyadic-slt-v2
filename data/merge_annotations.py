@@ -133,6 +133,22 @@ def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None):
     cov = round(span(raw_a) / span(raw_t), 3) if raw_a and raw_t and span(raw_t) else ""
     partial = kind == "both" and cov != "" and cov < PARTIAL_COVERAGE
 
+    # A tool-only line that lies inside one of annotator 2's lines (same signer) is signing his time
+    # covers but his text misses: his long lines hold only part of the turn. For that stretch the tool's
+    # lines replace his line; the turn (signer, start, end) stays the same (user, 2026-12-08).
+    replaced = {}
+    if kind == "both" and extra:
+        def inside(a, t):
+            ov = max(0.0, min(a["end"], t["end"]) - max(a["start"], t["start"]))
+            return ov >= INSIDE_SHARE * max(t["end"] - t["start"], 1e-6)
+        keep = []
+        for t in extra:
+            # only lines the tool also has (paired by words), so none of his words are thrown away
+            host = next((i for i, a in sorted(A.items()) if tool_lines.get(i)
+                         and same_person(a["signer"], t["signer"]) and inside(a, t)), None)
+            (replaced.setdefault(host, []) if host is not None else keep).append(t)
+        extra = keep
+
     out = []
     for t in extra:                             # only the tool has it, in a video annotator 2 did
         out.append(dict(t, source="tool", agree=False, a2=None, tool=t, iou="", numbering="tool",
@@ -141,7 +157,20 @@ def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None):
                                  f"signing time in this video, so it is kept as single source"] if partial else
                                 ["annotator2 skipped this line (only the tool has it: check whether "
                                  "someone signs here)"]))
+    for i, inner in sorted(replaced.items()):
+        raw = [tool_by_line[j] for j in sorted(set(tool_lines.get(i, [])) | {t["line"] for t in inner})]
+        for r in raw:
+            hit = (pair_map or {}).get((vid, r["signer"], A[i]["signer"]))
+            if hit:
+                r["signer"] = hit[0]
+        for t in check_turns(vid, raw, None):
+            out.append(dict(t, source="tool", agree=False, a2=None, tool=t, iou="", numbering="tool",
+                            tool_line_list=[t["line"]], inside_a2=i,
+                            reasons=[f"annotator 2's line {i} covers this stretch but his text misses part of "
+                                     f"it, so the tool's lines are used for it (same turn)"]))
     for line in sorted(set(A) | set(T)):
+        if line in replaced:
+            continue
         a, t = A.get(line), T.get(line)
         agree = bool(a and t and iou(a, t) >= AGREE_IOU and
                      (not a["signer"] or not t["signer"] or same_person(a["signer"], t["signer"])))
@@ -185,6 +214,7 @@ def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None):
         x["plausible_kind"] = ("" if x["confidence"] != "plausible" else
                                "disputed" if x["a2"] and x["tool"] else
                                "tool_only" if kind == "both" and not x["a2"] and not partial
+                               and not x.get("inside_a2")
                                else "single_source")
         x["ann2_coverage"] = cov
     return out, kind
@@ -279,6 +309,7 @@ def video_ids(folder, pattern):
 DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "decisions", "video_decisions.csv")
 KNOWN_DECISIONS = {"use_tool_only", "use_both"}   # use_both = normal merge (kept as a record of a reverted decision)
+INSIDE_SHARE = 0.5          # a tool-only line at least half inside an annotator-2 line (same signer)
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
 NAME_PAIRS = os.path.join(os.path.dirname(DECISIONS), "name_pairs.csv")

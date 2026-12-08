@@ -383,3 +383,33 @@ def test_repo_name_pairs_file_is_valid():
     p = m.read_name_pairs(m.NAME_PAIRS)
     assert p[("ISvh_hib2qY", "Alex", "MELISSA YINGST")] == ("MELISSA YINGST", "person")
     assert p[("4WVKy5LwUTs", "Tim Murphy (via Convo Now interpreter)", "Alex")] == ("Tim Murphy", "interpreter_for")
+
+
+def test_tool_lines_inside_a_long_annotator2_line_replace_it(tmp_path):
+    """Like 9WDtyHX4aE0: annotator 2's one long line covers 0-30 s but his text misses the middle.
+    The tool has 3 pieces; the middle one has no partner. Result: the tool's 3 pieces, no review card,
+    same signer and same overall start/end (same turn)."""
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [
+        ["v1", "V", "0.0", "30.0", "Bo", "1",
+         "I grew up in a small town near the coast. Later I moved to the city for work."],
+        ["v2", "V", "31.0", "34.0", "Ann", "2", "That sounds really nice to me."]])
+    w(d["tool"] / "V_asl_turn_alignment_updated.csv", TOOL_HEAD, [
+        ["1", "0", "9000", "Bo", "signed", "I grew up in a small town near the coast."],
+        ["2", "9500", "20000", "Bo", "signed", "My parents ran a bakery there for many years and I helped."],
+        ["3", "20500", "30000", "Bo", "signed", "Later I moved to the city for work."],
+        ["4", "31000", "34000", "Ann", "signed", "That sounds really nice to me."]])
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"])], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    rows = list(csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8")))
+    bo = [r for r in rows if r["signer"] == "Bo"]
+    assert [r["source"] for r in bo] == ["tool", "tool", "tool"]
+    assert "bakery" in " ".join(r["text"] for r in bo)                  # the missing words are now in
+    assert (float(bo[0]["start"]), float(bo[-1]["end"])) == (0.0, 30.0)
+    assert len({r["turn_id"] for r in bo}) == 1                         # still one turn
+    assert not [r for r in rows if r["plausible_kind"] == "tool_only"]  # no review card
+    assert "line 1 covers this stretch" in bo[1]["reasons"]
+    assert [r["confidence"] for r in rows if r["signer"] == "Ann"] == ["confirmed"]
