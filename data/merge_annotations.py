@@ -100,7 +100,7 @@ def map_labels(vid, raw, label_map):
     return raw
 
 
-def merge_video(vid, ann2_path, tool_path, label_map=None):
+def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None):
     """Annotation-first (2026-12-02): only annotator 2 and the tool are read; no transcript."""
     label_map = label_map or {}
     raw_a = map_labels(vid, read_ann2(ann2_path), label_map) if ann2_path else []
@@ -120,6 +120,11 @@ def merge_video(vid, ann2_path, tool_path, label_map=None):
         T = {r["line"]: r for r in check_turns(vid, raw_t, None)} if raw_t else {}
         tool_lines = {i: [i] for i in T}
     fill_signer_from_tool(A, T)
+    # review N: on lines where the tool says X and annotator 2 says Y, the user named who really signs
+    for line in set(A) & set(T):
+        hit = (pair_map or {}).get((vid, T[line]["signer"], A[line]["signer"]))
+        if hit:
+            A[line]["signer"] = T[line]["signer"] = hit[0]
     kind = "both" if A and T or A and extra else ("ann2_only" if A else "tool_only")
     # How much of the tool's signing time annotator 2 covers. Below PARTIAL_COVERAGE he skipped big
     # parts, so a line only the tool has is not "left out on purpose": no review card (user, 2026-12-03).
@@ -276,6 +281,7 @@ DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 KNOWN_DECISIONS = {"use_tool_only", "use_both"}   # use_both = normal merge (kept as a record of a reverted decision)
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
+NAME_PAIRS = os.path.join(os.path.dirname(DECISIONS), "name_pairs.csv")
 ROLES = {"person", "several", "interpreter_for", "unnamed_interpreter", "context_clip"}
 
 
@@ -312,6 +318,20 @@ def read_decisions(path):
     return rows
 
 
+def read_name_pairs(path):
+    """Review N answers: {(video, tool label, annotator-2 label): (person, role)}."""
+    out = {}
+    if not path or not os.path.exists(path):
+        return out
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            role = (r.get("role") or "person").strip()
+            if role not in ROLES:
+                sys.exit(f"unknown role {role!r} in {path} ({r['video']})")
+            out[(r["video"].strip(), r["tool_label"].strip(), r["a2_label"].strip())] = (r["person"].strip(), role)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ann2_dir", required=True)
@@ -320,6 +340,7 @@ def main():
     ap.add_argument("--out_dir", default="merged")
     ap.add_argument("--decisions", default=DECISIONS, help="per-video decisions (default: the repo's file)")
     ap.add_argument("--signer_map", default=SIGNER_MAP, help="names from review section A (default: the repo's file)")
+    ap.add_argument("--name_pairs", default=NAME_PAIRS, help="names from review section N (default: the repo's file)")
     a = ap.parse_args()
     if a.transcript_dir:
         print("note: --transcript_dir is ignored (annotation-first: only the annotations are used)")
@@ -329,6 +350,9 @@ def main():
     os.makedirs(a.out_dir, exist_ok=True)
     decisions = read_decisions(a.decisions)
     label_map, line_map, roles = read_signer_map(a.signer_map)
+    pair_map = read_name_pairs(a.name_pairs)
+    for (v, _, _), (person, role) in pair_map.items():
+        roles.setdefault((v, person), role)
 
     rows, inv, notes = [], [], []
     for vid in sorted(set(A) | set(T)):
@@ -345,7 +369,7 @@ def main():
         if decisions.get(vid) == "use_tool_only" and tool_path:
             ann2_path = None
             notes.append(f"{vid}: decision use_tool_only -> annotator 2's file set aside")
-        out, kind = merge_video(vid, ann2_path, tool_path, label_map)
+        out, kind = merge_video(vid, ann2_path, tool_path, label_map, pair_map)
         if not out:
             notes.append(f"{vid}: tool rows are marked 'signed' but have no start/end times -> 0 turns")
         new = [to_row(x) for x in out]

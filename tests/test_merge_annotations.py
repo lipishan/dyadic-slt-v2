@@ -344,3 +344,32 @@ def test_partial_annotator2_video_tool_lines_are_single_source(tmp_path):
     assert "covers only 23%" in t["tool 2"]["reasons"]
     inv = list(csv.DictReader(open(d["out"] / "inventory.csv", encoding="utf-8")))
     assert inv[0]["ann2_coverage"] == "0.231" and "V (23%)" in res.stdout
+
+
+def test_name_pairs_fix_who_signs(tmp_path):
+    """Review N: tool "Renca Dunn", annotator 2 "Alex" on line 1 -> user: tool is right. Only that pair changes."""
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [
+        ["v1", "V", "0.0", "3.0", "Alex", "1", "Hello there my good friend."],
+        ["v2", "V", "3.5", "6.0", "Alex", "2", "Nice to meet you here today."]])
+    w(d["tool"] / "V_asl_turn_alignment.csv", TOOL_HEAD, [
+        ["1", "0", "3000", "Renca Dunn", "signed", "Hello there my good friend."],
+        ["2", "3500", "6000", "Alex", "signed", "Nice to meet you here today."]])
+    np_ = tmp_path / "pairs.csv"
+    np_.write_text("video,tool_label,a2_label,person,role,note\nV,Renca Dunn,Alex,Renca Dunn,person,x\n", encoding="utf-8")
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"]), "--name_pairs", str(np_)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    t = {r["lines"]: r for r in csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8"))}
+    assert (t["1"]["signer"], t["1"]["confidence"]) == ("Renca Dunn", "confirmed")
+    assert (t["2"]["signer"], t["2"]["confidence"]) == ("Alex", "confirmed")
+
+
+def test_repo_name_pairs_file_is_valid():
+    sys.path.insert(0, os.path.join(ROOT, "data"))
+    import merge_annotations as m
+    p = m.read_name_pairs(m.NAME_PAIRS)
+    assert p[("ISvh_hib2qY", "Alex", "MELISSA YINGST")] == ("MELISSA YINGST", "person")
+    assert p[("4WVKy5LwUTs", "Tim Murphy (via Convo Now interpreter)", "Alex")] == ("Tim Murphy", "interpreter_for")
