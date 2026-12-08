@@ -438,7 +438,7 @@ def answered_ids(folder=ANSWERS_DIR, sections="C"):
     for fn in sorted(os.listdir(folder)):
         if fn.endswith(".csv"):
             for r in csv.DictReader(open(os.path.join(folder, fn), encoding="utf-8")):
-                if r["section"] in sections and (r.get("answer") or r.get("start") or r.get("end")):
+                if (r.get("section") or "-") in sections and (r.get("answer") or r.get("start") or r.get("end")):
                     out.add(r["card_id"])
     return out
 
