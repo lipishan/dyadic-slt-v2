@@ -2,14 +2,15 @@
 
 Idea: the signer is the person whose wrists move most during the unit. Wrist movement is measured
 relative to the person's box height, so someone closer to the camera does not win just by being big.
-Per video, each signer name is then tied to the track that won most of that name's units; units that
-disagree with that are flagged.
+These videos mostly cut between cameras (usually one person on screen), so track numbers restart at
+each cut and are not used to tie a name to a person (first run on 3 videos, 2026-12-09).
 
 Hard cases written to the `flags` column (and later checked by eye, plan C2):
   nobody            no person tracked during the unit
-  unclear_signer    the best and second-best person move about the same (margin < MARGIN)
+  unclear_signer    2+ people visible and the best two move about the same (margin < MARGIN)
   tracking_lost     the chosen person is seen in less than COVER of the unit's frames
-  person_changes    a different person than usual for this signer name
+  low_motion        the chosen person moves much less than this video's usual signer (< LOW x median):
+                    likely a listener shot while the signer is off screen
 
 Usage:
   python features/choose_signer.py --dataset dataset/dyadasl_v1.csv --tracks_dir tracks/ --out crops_plan.csv
@@ -23,6 +24,7 @@ from collections import Counter, defaultdict
 MARGIN = 0.25       # (best - second) / best below this -> unclear_signer
 COVER = 0.6         # share of the unit's sampled frames in which the chosen person is seen
 PAD = 0.15          # crop box padding, as a share of the box size on each side
+LOW = 0.3           # low_motion: below this share of the video's median signer motion
 
 
 def f(x):
@@ -54,7 +56,7 @@ def wrist_motion(rows, min_conf=0.3):
 
 
 def choose(tracks, start, end):
-    """-> (track_id or None, margin, coverage, box) for one unit."""
+    """-> (track_id or None, margin, coverage, box, motion, n_people) for one unit."""
     frames = {r["time"] for rows in tracks.values() for r in rows if start <= r["time"] <= end}
     scores = {}
     for tid, rows in tracks.items():
@@ -62,7 +64,7 @@ def choose(tracks, start, end):
         if len(inside) >= 2:
             scores[tid] = (wrist_motion(inside), inside)
     if not scores:
-        return None, 0.0, 0.0, None
+        return None, 0.0, 0.0, None, 0.0, 0
     ranked = sorted(scores.items(), key=lambda kv: -kv[1][0])
     best_id, (best, inside) = ranked[0]
     second = ranked[1][1][0] if len(ranked) > 1 else 0.0
@@ -72,39 +74,36 @@ def choose(tracks, start, end):
     x2, y2 = max(r["x2"] for r in inside), max(r["y2"] for r in inside)
     pw, ph = (x2 - x1) * PAD, (y2 - y1) * PAD
     box = (max(0.0, x1 - pw), max(0.0, y1 - ph), x2 + pw, y2 + ph)
-    return best_id, round(margin, 3), round(cover, 3), tuple(round(v, 1) for v in box)
+    return best_id, round(margin, 3), round(cover, 3), tuple(round(v, 1) for v in box), round(best, 3), len(scores)
 
 
 def plan_video(units, tracks):
     """units: dataset rows of one video -> plan rows with track, box and flags."""
     out = []
     for u in units:
-        tid, margin, cover, box = choose(tracks, float(u["start"]), float(u["end"]))
+        tid, margin, cover, box, motion, n = choose(tracks, float(u["start"]), float(u["end"]))
         flags = []
         if tid is None:
             flags.append("nobody")
         else:
-            if margin < MARGIN:
+            if n >= 2 and margin < MARGIN:
                 flags.append("unclear_signer")
             if cover < COVER:
                 flags.append("tracking_lost")
         out.append(dict(video=u["video"], lines=u["lines"], signer=u["signer"], start=u["start"], end=u["end"],
                         target=u.get("target", ""), track_id=tid if tid is not None else "", margin=margin,
-                        coverage=cover, x1=box[0] if box else "", y1=box[1] if box else "",
+                        coverage=cover, motion=motion, n_people=n, x1=box[0] if box else "", y1=box[1] if box else "",
                         x2=box[2] if box else "", y2=box[3] if box else "", flags=flags))
-    usual = {}
-    for name in {r["signer"] for r in out}:
-        c = Counter(r["track_id"] for r in out if r["signer"] == name and r["track_id"] != "" and not r["flags"])
-        if c:
-            usual[name] = c.most_common(1)[0][0]
+    ms = sorted(r["motion"] for r in out if r["track_id"] != "")
+    median = ms[len(ms) // 2] if ms else 0.0
     for r in out:
-        if r["track_id"] != "" and r["signer"] in usual and r["track_id"] != usual[r["signer"]]:
-            r["flags"].append("person_changes")
+        if r["track_id"] != "" and median > 0 and r["motion"] < LOW * median:
+            r["flags"].append("low_motion")
         r["flags"] = " ".join(r["flags"])
     return out
 
 
-FIELDS = ["video", "lines", "signer", "start", "end", "target", "track_id", "margin", "coverage",
+FIELDS = ["video", "lines", "signer", "start", "end", "target", "track_id", "margin", "coverage", "motion", "n_people",
           "x1", "y1", "x2", "y2", "flags"]
 
 

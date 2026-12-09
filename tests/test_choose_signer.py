@@ -21,12 +21,12 @@ T = [i / 10 for i in range(0, 101)]      # 0..10 s at 10 per second
 
 def test_moving_person_is_the_signer_and_box_is_padded():
     tracks = {1: person(1, 0.0, True, T), 2: person(2, 400.0, False, T)}
-    tid, margin, cover, box = cs.choose(tracks, 2.0, 5.0)
-    assert tid == 1 and margin == 1.0 and cover == 1.0
+    tid, margin, cover, box, motion, n = cs.choose(tracks, 2.0, 5.0)
+    assert tid == 1 and margin == 1.0 and cover == 1.0 and n == 2 and motion > 0
     assert box == (0.0, 0.0, 115.0, 230.0)          # padded by 15%, clipped at 0
 
 
-def test_flags_unclear_lost_nobody_and_person_changes():
+def test_flags_unclear_lost_nobody_low_motion():
     both = {1: person(1, 0.0, True, T), 2: person(2, 400.0, True, T)}
     assert cs.choose(both, 0, 5)[1] < cs.MARGIN                     # both move: unclear
     gappy = {1: person(1, 0.0, True, T[:20]), 2: person(2, 400.0, False, T)}
@@ -36,12 +36,16 @@ def test_flags_unclear_lost_nobody_and_person_changes():
     plan = {r["lines"]: r for r in cs.plan_video(units, gappy)}
     assert "tracking_lost" in plan["1"]["flags"]
     assert plan["3"]["flags"] == "nobody"
+    # camera cut: one person visible at a time, new track numbers -> no flag (person_changes is gone)
     tracks = {1: person(1, 0.0, True, T[:50]), 2: person(2, 400.0, True, T[50:])}
     units = [dict(video="V", lines=str(i), signer="Alex", start=str(s), end=str(s + 1.5))
              for i, s in enumerate((0.5, 2.0, 3.0, 6.0))]
     plan = {r["lines"]: r for r in cs.plan_video(units, tracks)}
-    assert plan["3"]["track_id"] == 2 and "person_changes" in plan["3"]["flags"]
-    assert plan["0"]["flags"] == ""
+    assert plan["3"]["track_id"] == 2 and all(r["flags"] == "" for r in plan.values())
+    # a listener shot: only a still person visible -> low_motion
+    still = {1: person(1, 0.0, True, T[:50]), 3: person(3, 0.0, False, T[50:])}
+    plan = {r["lines"]: r for r in cs.plan_video(units, still)}
+    assert plan["3"]["flags"] == "low_motion" and plan["0"]["flags"] == "" and plan["3"]["n_people"] == 1
 
 
 def test_track_rows_from_a_result():
