@@ -96,3 +96,14 @@ def test_tie_is_broken_by_where_the_signer_usually_is():
     assert plan["1"]["track_id"] == 1 and plan["2"]["track_id"] == 2
     assert plan["40"]["track_id"] == 1 and "chosen_by_position" in plan["40"]["flags"]
     assert plan["40"]["x1"] == 0.0                                     # Caroline's box, on the left
+
+
+def test_no_position_guess_without_a_nearby_clear_unit():
+    """The signer's clear unit is 60 s away (camera may have moved): no guess, stays unclear."""
+    times = [i / 10 for i in range(0, 801)]
+    caroline = person(1, 0.0, True, times[:100]) + person(1, 0.0, False, times[100:])
+    alex = person(2, 400.0, False, times)
+    units = [dict(video="V", lines="1", signer="Caroline", start="1", end="8"),
+             dict(video="V", lines="40", signer="Caroline", start="70", end="71")]
+    plan = {r["lines"]: r for r in cs.plan_video(units, {1: caroline, 2: alex})}
+    assert "unclear_signer" in plan["40"]["flags"] and "chosen_by_position" not in plan["40"]["flags"]

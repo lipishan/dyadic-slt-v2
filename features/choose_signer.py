@@ -12,8 +12,10 @@ Hard cases written to the `flags` column (and later checked by eye, plan C2):
   low_motion        the chosen person moves much less than this video's usual signer (< LOW x median):
                     likely a listener shot while the signer is off screen
   chosen_by_position  the hands could not decide (2+ people, margin < MARGIN), so the person closest to
-                    where this signer usually is in this video was taken (from the signer's clear units).
-                    1HLIHVfPiWE 40: a 1-s head-shake "No." with still hands (crop check 2026-12-09)
+                    where this signer was in NEARBY clear units (within NEAR s, also 2+ people visible) was
+                    taken. Camera cuts and zooms move people, so only nearby units of the same kind of shot
+                    are used; with none, the unit stays unclear_signer (user, 2026-12-09: options a + c).
+                    Both kinds go to the crop check page.
 
 Usage:
   python features/choose_signer.py --dataset dataset/dyadasl_v1.csv --tracks_dir tracks/ --out crops_plan.csv
@@ -30,6 +32,7 @@ MIN_SEEN = 0.3      # only people seen in at least this share of the unit can be
                     # 1HLIHVfPiWE 82-83 picked a person seen in 2 frames and cut the signer's hand (crop check)
 PAD = 0.15          # crop box padding, as a share of the box size on each side
 LOW = 0.3           # low_motion: below this share of the video's median signer motion
+NEAR = 30.0         # chosen_by_position: only clear units within this many seconds
 
 
 def f(x):
@@ -122,14 +125,16 @@ def plan_video(units, tracks):
                         coverage=cover, motion=motion, n_people=n, x1=box[0] if box else "", y1=box[1] if box else "",
                         x2=box[2] if box else "", y2=box[3] if box else "", flags=flags))
     # hands could not decide -> the person closest to where this signer usually is (clear units only)
-    usual = defaultdict(list)
-    for r in out:
-        if r["track_id"] != "" and not r["flags"]:
-            usual[r["signer"]].append(centre((r["x1"], r["y1"], r["x2"], r["y2"])))
+    clear = [r for r in out if r["track_id"] != "" and not r["flags"] and r["n_people"] >= 2]
     for r, u in zip(out, units):
-        if "unclear_signer" in r["flags"] and usual.get(r["signer"]):
-            ux = sorted(c[0] for c in usual[r["signer"]])[len(usual[r["signer"]]) // 2]
-            uy = sorted(c[1] for c in usual[r["signer"]])[len(usual[r["signer"]]) // 2]
+        if "unclear_signer" not in r["flags"]:
+            continue
+        mid = (float(r["start"]) + float(r["end"])) / 2
+        near = [centre((c["x1"], c["y1"], c["x2"], c["y2"])) for c in clear if c["signer"] == r["signer"]
+                and abs((float(c["start"]) + float(c["end"])) / 2 - mid) <= NEAR]
+        if near:
+            ux = sorted(c[0] for c in near)[len(near) // 2]
+            uy = sorted(c[1] for c in near)[len(near) // 2]
             cand = candidates(tracks, float(u["start"]), float(u["end"]))
             tid = min(cand, key=lambda t: math.hypot(centre(cand[t])[0] - ux, centre(cand[t])[1] - uy))
             r["track_id"] = tid
