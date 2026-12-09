@@ -10,7 +10,7 @@ import review_page as rp  # noqa: E402
 
 def U(v, lines, who, s, e, conf="plausible", kind="single_source", **kw):
     d = dict(video=v, lines=str(lines), signer=who, start=str(s), end=str(e), confidence=conf,
-             plausible_kind=kind if conf == "plausible" else "", text=f"text {lines}", words="5",
+             plausible_kind=kind if conf == "plausible" else "", text=f"text {lines}", words="8",
              wps="1.0", reasons="", a2_start="", a2_end="", a2_signer="", tool_start="", tool_end="",
              tool_signer="")
     d.update(kw)
@@ -127,3 +127,11 @@ def test_answered_c_cards_are_hidden():
 def test_repo_answers_are_found():
     done = rp.answered_ids()
     assert "C|MzoVgNGuDrs|6" in done and "D|nvPmnV2vryA|36" in done and "N|OaSmZgZIbeI|Alex|DAILY MOTH" in done
+
+
+def test_short_and_memory_only_disputed_units_get_no_card():
+    turns = [dict(U("V", 1, "Alex", 0, 2, kind="disputed", a2_signer="Alex"), words="2"),
+             dict(U("V", 2, "Alex", 3, 9, kind="disputed", a2_signer="Alex"), words="12"),
+             dict(U("M", 3, "Bo", 0, 9, kind="disputed", a2_signer="Bo"), words="12", memory_only="yes")]
+    ids = [c["id"] for c in rp.make_cards(turns, NAMES) if c["section"] == "D"]
+    assert ids == ["D|V|2"]

@@ -310,6 +310,7 @@ DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
                          "decisions", "video_decisions.csv")
 KNOWN_DECISIONS = {"use_tool_only", "use_both", "memory_only"}   # memory_only: normal merge, no targets   # use_both = normal merge (kept as a record of a reverted decision)
 INSIDE_SHARE = 0.5          # a tool-only line at least half inside an annotator-2 line (same signer)
+SHORT_DISPUTED_WORDS = 5    # disputed units this short: annotator 2's version (36 of 43 checked were his)
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
 NAME_PAIRS = os.path.join(os.path.dirname(DECISIONS), "name_pairs.csv")
@@ -411,6 +412,9 @@ def main():
                 r["reasons"] = "; ".join(filter(None, [r["reasons"], "signer fixed in review"]))
             r["signer_role"] = fix[1] if fix else roles.get((vid, r["signer"]), "")
             r["memory_only"] = "yes" if decisions.get(vid) == "memory_only" else ""
+            if r["plausible_kind"] == "disputed" and int(r["words"] or 0) <= SHORT_DISPUTED_WORDS:
+                r["reasons"] = "; ".join(filter(None, [r["reasons"], "short disputed unit: annotator 2's "
+                                                       "version accepted (rule 2026-12-09)"]))
         dropped = [r for r in new if r["signer_role"] == "drop"]
         if dropped:
             notes.append(f"{vid}: {len(dropped)} unit(s) removed (signer map role 'drop')")

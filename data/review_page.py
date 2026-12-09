@@ -172,8 +172,14 @@ def suspicious_cards(turns):
             for u in us]
 
 
+SHORT_DISPUTED_WORDS = 5     # user, 2026-12-09: disputed units this short take annotator 2's version, no card
+
+
 def disputed_cards(turns):
-    us = [u for u in turns if u.get("plausible_kind") == "disputed"]
+    """Section D. Not shown: units of <= SHORT_DISPUTED_WORDS words (annotator 2 was right on 36 of 43
+    checked short ones) and units of memory-only videos (user, 2026-12-09)."""
+    us = [u for u in turns if u.get("plausible_kind") == "disputed" and u.get("memory_only") != "yes"
+          and int(u.get("words") or 0) > SHORT_DISPUTED_WORDS]
     us.sort(key=lambda u: (u["video"], float(u["start"])))
     return [unit_card(u, "D", "The two annotators disagree. Which version is right?",
                       dict(a2=f"{mmss(u['a2_start'] or 0)}–{mmss(u['a2_end'] or 0)}, {u['a2_signer']}",
