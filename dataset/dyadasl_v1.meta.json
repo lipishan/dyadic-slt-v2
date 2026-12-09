@@ -1,0 +1,19 @@
+{
+ "name": "DyadASL v1",
+ "frozen": "2026-12-09",
+ "sha256": "971e9aafe98156bfe105c5d6f254236f25dbe9c660a99fece61171de9cfcac86",
+ "units": 3440,
+ "videos": 131,
+ "targets": {
+  "train": 2267,
+  "valid": 319,
+  "test": 740
+ },
+ "units_per_split": {
+  "train": 2338,
+  "valid": 358,
+  "test": 744
+ },
+ "made_by": "data/merge_annotations.py + data/apply_review.py, decisions/ and decisions/review_answers/ at commit 93604f1",
+ "not_included": "tool second opinion for the 47 annotator-2-only train videos (planned as v1.1, no review)"
+}

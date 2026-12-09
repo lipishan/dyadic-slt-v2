@@ -1,0 +1,198 @@
+Units: 3440 (removed by review: 16)
+Targets per split: train 2267 of 2338, valid 319 of 358, test 740 of 744, none 0 of 0
+Not a target because: memory-only video 102, signer role several 6, signer role context_clip 3, review: unsure 3
+Answers that matched no unit (11; check these): C|31FNb7MTR34|tool 24, C|31FNb7MTR34|tool 26, F|31FNb7MTR34|tool 31, F|3viYpepHz9k|tool 8, F|9WDtyHX4aE0|tool 17, F|OaSmZgZIbeI|tool 16, F|OaSmZgZIbeI|tool 24, F|OaSmZgZIbeI|tool 4, F|OaSmZgZIbeI|tool 8, F|bNZrKxLz_ws|tool 16, F|g6ktEeVlxQE|tool 29
+
+What each answer did:
+removed 13 tool copies of annotator-2 lines in ['OaSmZgZIbeI']
+-HqBPJtdYfU 16: D annotator2
+-wHM55tu2wE 7: C ok
+0PLn8uUA_yw 25: C start_off -> 447.81-494.86
+0PLn8uUA_yw 38: C start_off -> 916.05-981.38
+17Lz0loQC0k 2: C start_off -> 12.11-12.98
+1jgOSVMrytM 2: C start_off -> 34.92-49.75
+2OQ5go30ehE 5: D both_wrong -> removed
+2OQ5go30ehE 16: D annotator2
+31FNb7MTR34 6: D annotator2
+31FNb7MTR34 39: D annotator2
+3aGXbKMHrTU 18: D both_wrong -> 203-206
+3aGXbKMHrTU 37: D annotator2
+3aGXbKMHrTU tool 41: C unsure -> memory only
+3aGXbKMHrTU 60: D annotator2
+3aGXbKMHrTU 71: C ok
+3aGXbKMHrTU 73: D annotator2
+3viYpepHz9k 14: D tool
+3viYpepHz9k 16: D annotator2
+4G9UCPvmPK0 2: C ok
+4G9UCPvmPK0 15: D annotator2
+4WVKy5LwUTs 4: D annotator2
+4WVKy5LwUTs 22: D tool
+4WVKy5LwUTs 24: D annotator2
+4WVKy5LwUTs 25: D annotator2
+4WVKy5LwUTs 26: D annotator2
+4WVKy5LwUTs 29: D annotator2
+560YdS31CfM 18: D tool
+5XDn22CL-ig 5: C ok
+5XDn22CL-ig 11: C ok
+5p0kOXj1Q_0 12: C end_off -> 309.58-311.83
+8kr8G6TzCbM 5: C start_off -> 30.37-51.67
+9GdbNPww46k 2: C ok
+9LlNeZVUZPg 12: D annotator2
+9LlNeZVUZPg tool 15: F signs -> 169-171
+9LlNeZVUZPg tool 27: F signs -> 370-381
+9LlNeZVUZPg 47: D both_wrong -> 356.7-357.5
+9kQg2eZp7l8 2: C start_off -> 14.25-33.58
+9kQg2eZp7l8 47: C start_off -> 609.71-610.54
+9kQg2eZp7l8 60: C end_off -> 871.75-873.13
+9kQg2eZp7l8 64: C start_off -> 991.29-992.42
+AeRTsVEKhwI 2: C ok
+AeRTsVEKhwI 6: D annotator2
+AeRTsVEKhwI 22: C ok
+B4XU0pvsu4c 5: C end_off -> 36.9-40.01
+B4XU0pvsu4c 15: C end_off -> 178.58-194.59
+CCcSaxIkHC4 17: D annotator2
+CCcSaxIkHC4 21: D annotator2
+EoJp_4syJnA 6: C ok
+EoJp_4syJnA 7: C ok
+EoJp_4syJnA 10: C ok
+EslZp7UiTck 23: D annotator2
+FAZqz9sI_N4 9: C end_off -> 129.88-132.46
+Fu5-hhgNPrw 1: D annotator2
+Fu5-hhgNPrw tool 6: C ok
+Fu5-hhgNPrw tool 17: F signs
+Fu5-hhgNPrw tool 19: F signs
+ISvh_hib2qY 17: D annotator2
+IuLwR6dbj7E 18: C ok
+J5TMycFQRLY 43: C end_off -> 601.5-605.17
+J5TMycFQRLY 45: C start_off -> 621.13-621.71
+J5TMycFQRLY 59: C ok
+J5TMycFQRLY 62: C end_off -> 873.25-873.96
+Kg_IAycuXfs 30: C ok
+LdVNY2ze-Yw 27: D annotator2
+MfBqul119V0 15: C ok
+MzoVgNGuDrs 1: C start_off -> 3.59-4.71
+MzoVgNGuDrs 3: C end_off -> 14.39-20.98
+MzoVgNGuDrs 6: C ok
+MzoVgNGuDrs 7-8: C start_off -> 50.01-62.19
+MzoVgNGuDrs 11: C start_off -> 83.29-84.38
+MzoVgNGuDrs 25: C start_off -> 186.44-195.78
+MzoVgNGuDrs 35: C end_off -> 236.9-238.41
+MzoVgNGuDrs 41: C times -> 271.31-273.4
+MzoVgNGuDrs 42: C start_off -> 273.52-281.28
+MzoVgNGuDrs 43: C start_off -> 280.91-282.41
+OaSmZgZIbeI 2: D annotator2
+OaSmZgZIbeI 3: D annotator2
+OaSmZgZIbeI 4: C start_off -> 89-136
+OaSmZgZIbeI 5: D annotator2
+OaSmZgZIbeI 6: D annotator2
+OaSmZgZIbeI 8: C unsure -> memory only
+OaSmZgZIbeI 9: C start_off -> 343.04-375.38
+OaSmZgZIbeI 10: C start_off -> 376.17-390.21
+OaSmZgZIbeI 12: C start_off -> 645.46-668
+OaSmZgZIbeI 13: C start_off -> 663.54-763.46
+OaSmZgZIbeI 14: C start_off -> 763.88-769.17
+OaSmZgZIbeI 15: C start_off -> 768.67-846.08
+OaSmZgZIbeI 16: C unsure -> memory only
+OaSmZgZIbeI 17: C start_off -> 912.63-1072.58
+OaSmZgZIbeI 18: C start_off -> 1073.13-1111.13
+OaSmZgZIbeI 19: C start_off -> 1111.83-1268.21
+OaSmZgZIbeI 20: D annotator2
+OaSmZgZIbeI 21: C start_off -> 1329.42-1425.88
+OaSmZgZIbeI 22: C start_off -> 1426.33-1442.21
+OaSmZgZIbeI 23: C start_off -> 1442.17-1503.38
+OaSmZgZIbeI 25: C start_off -> 1527.21-1643.42
+OaSmZgZIbeI 26: C end_off -> 1643.96-1700.88
+OaSmZgZIbeI 28: D annotator2
+OaSmZgZIbeI 30: C start_off -> 1852.04-1859.5
+Q6pslAoCPlw 17: D annotator2
+Q6pslAoCPlw 20: D annotator2
+Q6pslAoCPlw 30: C ok
+Q6pslAoCPlw 44: C start_off -> 634.63-635.3
+Q6pslAoCPlw 71: C ok
+QaEHGIODZDs 13: D annotator2
+QaEHGIODZDs 13: text edited (remove)
+QaEHGIODZDs 14: C ok
+QuvaIVVtY4w tool 5: C unsure -> memory only
+QuvaIVVtY4w tool 11-13: F signs
+QuvaIVVtY4w tool 16-22: F signs -> 45.4-54
+QuvaIVVtY4w tool 26: C unsure -> memory only
+QuvaIVVtY4w tool 62-64: C start_off -> 157.59-162.23
+QuvaIVVtY4w tool 67-69: F signs
+QuvaIVVtY4w tool 71: F signs
+QuvaIVVtY4w tool 73-80: F signs -> 180-191
+QuvaIVVtY4w tool 73-80: text edited (keep_until)
+QuvaIVVtY4w tool 150: C start_off -> 352.62-352.92
+QuvaIVVtY4w tool 173-174: C end_off -> 436.14-442.38
+QuvaIVVtY4w tool 176: F nobody -> removed
+T6YFwhrRwh0 10: C start_off -> 218.88-220.17
+TEtXBqFBwYk 20: C ok
+Ta6y10hxPcw 23: D annotator2
+Ta6y10hxPcw 51: C ok
+Uprhsf-071M tool 3: F nobody -> removed
+Uprhsf-071M 3: C ok
+Uprhsf-071M tool 21: F signs
+Uprhsf-071M tool 23: F signs -> 514.7-517
+Uprhsf-071M tool 24: F signs
+Uprhsf-071M tool 25: F signs
+Uprhsf-071M tool 26: F signs
+Uprhsf-071M tool 27: F signs
+Uprhsf-071M tool 28: F signs
+W1U3pIkaLaE 22: C end_off -> 78.82-80.11
+W1U3pIkaLaE 43: C unsure -> memory only
+W1U3pIkaLaE 48: C start_off -> 163.43-164.63
+X0mBweQFPpQ 32: C ok
+ZB4JoXbLwMo 2: C end_off -> 2.59-4.13
+ZEvJ77zBVyI 9: D tool
+ZEvJ77zBVyI 15: C end_off -> 201.25-201.79
+ZEvJ77zBVyI 32: D annotator2
+ZpB7nIeOiz0 22: C start_off -> 102.1-104.84
+ZpB7nIeOiz0 49: C start_off -> 399.1-402.64
+ao0f8kKzaHk 2: D annotator2
+ao0f8kKzaHk 17: D annotator2
+ao0f8kKzaHk 19: D unsure -> memory only
+b72J09G9qP8 1: C ok
+bNZrKxLz_ws tool 14: F signs -> 402.8-404.7
+bZsC1UP5uWw 45: C end_off -> 125.09-125.69
+e-WNZ2nCGrQ 34: C ok
+eVl4rgfWQoI 8: C start_off -> 117.13-119.04
+eVl4rgfWQoI 23: C start_off -> 520.46-594.13
+eVl4rgfWQoI 38: D annotator2
+eY786tTR1JE 94-96: C start_off -> 231.57-252.05
+eY786tTR1JE 223: C ok
+f9IWQ5RfWOE 34: D annotator2
+g6ktEeVlxQE 30: C ok
+irgoVGXJffM tool 152: F wrong_person
+j8ndf-DFeGs 1: D annotator2
+juzRGuhkG-o 28: C ok
+jyp0RIaSZgc 2: C ok
+jyp0RIaSZgc 36: D annotator2
+jyp0RIaSZgc 37: C start_off -> 297.2-297.93
+jyp0RIaSZgc 40: C end_off -> 310.68-311.65
+l8yUTjFyMAs 3: D annotator2
+l8yUTjFyMAs 4: C ok
+l8yUTjFyMAs 6: D annotator2
+l8yUTjFyMAs 10: D annotator2
+l8yUTjFyMAs 15: D annotator2
+lFYahVTltg0 11: D annotator2
+lFYahVTltg0 16: D annotator2
+lFYahVTltg0 21: D tool
+lFYahVTltg0 29: D annotator2
+nvPmnV2vryA 11: C ok
+nvPmnV2vryA 24: D tool
+nvPmnV2vryA 36: D annotator2
+nvPmnV2vryA 37: D annotator2
+nvPmnV2vryA 40: D annotator2
+nvPmnV2vryA 41: D annotator2
+nvPmnV2vryA 43: D annotator2
+nvPmnV2vryA 45: D annotator2
+nvPmnV2vryA 52: C end_off -> 301.92-303.38
+q-xbr8Mi4t8 6: C start_off -> 108.04-109.91
+q-xbr8Mi4t8 31: C end_off -> 774.04-777.94
+qTzPNghd_4s 1: C ok
+rXL9ff90JCU tool 9: F signs
+vGftbP-0Z6Q 43: C end_off -> 236.21-236.75
+xMKtEOWjKlI 13: C ok
+xRPQzqRUCH0 9: D annotator2
+xpx-R57Plso 16: D both_wrong -> 187.6-311.5
+xpx-R57Plso 17: D tool
+zhOyYtyMdRU 50: C start_off -> 846.96-847.88
