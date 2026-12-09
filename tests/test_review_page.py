@@ -117,11 +117,13 @@ def test_answered_c_cards_are_hidden():
              dict(id="C|V|tool 9", section="C", video="V", lines="tool 9"),
              dict(id="C|OaSmZgZIbeI|tool 9", section="C", video="OaSmZgZIbeI", lines="tool 9"),
              dict(id="C|V|5", section="C", video="V", lines="5"),
-             dict(id="F|V|tool 2", section="F", video="V", lines="tool 2")]
-    done = {"C|V|3", "C|OaSmZgZIbeI|9", "C|V|9"}
+             dict(id="F|V|tool 2", section="F", video="V", lines="tool 2"),
+             dict(id="D|V|7", section="D", video="V", lines="7")]
+    done = {"C|V|3", "C|OaSmZgZIbeI|9", "C|V|9", "D|V|7"}
     kept, hidden = rp.hide_answered(cards, done)
-    assert [c["id"] for c in kept] == ["C|V|tool 9", "C|V|5", "F|V|tool 2"] and hidden == 2
+    assert [c["id"] for c in kept] == ["C|V|tool 9", "C|V|5", "F|V|tool 2"] and hidden == 3
 
 
 def test_repo_answers_are_found():
-    assert "C|MzoVgNGuDrs|6" in rp.answered_ids()
+    done = rp.answered_ids()
+    assert "C|MzoVgNGuDrs|6" in done and "D|nvPmnV2vryA|36" in done and "N|OaSmZgZIbeI|Alex|DAILY MOTH" in done

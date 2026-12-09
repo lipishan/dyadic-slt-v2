@@ -430,7 +430,7 @@ ANSWERS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 SAME_NUMBERING = {"OaSmZgZIbeI"}
 
 
-def answered_ids(folder=ANSWERS_DIR, sections="C"):
+def answered_ids(folder=ANSWERS_DIR, sections="ACDEFGN"):
     """Card ids already answered in the saved answer files (decisions/review_answers/*.csv)."""
     out = set()
     if not os.path.isdir(folder):
@@ -443,14 +443,14 @@ def answered_ids(folder=ANSWERS_DIR, sections="C"):
     return out
 
 
-def hide_answered(cards, done, section="C"):
-    """Drop cards of `section` that were already answered; returns (kept cards, number hidden)."""
+def hide_answered(cards, done, sections="ACDEFGN"):
+    """Drop cards that were already answered (any of `sections`); returns (kept cards, number hidden)."""
     def key(c):
         lines = c["lines"]
         if c["video"] in SAME_NUMBERING and lines.startswith("tool "):
             lines = lines[5:]
-        return f'{section}|{c["video"]}|{lines}'
-    kept = [c for c in cards if c["section"] != section or (c["id"] not in done and key(c) not in done)]
+        return f'{c["section"]}|{c["video"]}|{lines}'
+    kept = [c for c in cards if c["section"] not in sections or (c["id"] not in done and key(c) not in done)]
     return kept, len(cards) - len(kept)
 
 
@@ -481,9 +481,9 @@ def main():
     spot = [v for v, d in read_decisions(a.decisions or DECISIONS).items() if d == "use_tool_only"]
     answered = set(read_signer_map(SIGNER_MAP)[2])
     cards = make_cards(turns, names, not a.no_disputed, spot, answered)
-    cards, hidden = hide_answered(cards, answered_ids())      # user, 2026-12-08: show only new C cards
+    cards, hidden = hide_answered(cards, answered_ids())      # user, 2026-12-09: show only cards still to do
     if hidden:
-        print(f"section C: {hidden} card(s) already answered (saved in decisions/review_answers/) are not shown")
+        print(f"{hidden} card(s) already answered (saved in decisions/review_answers/) are not shown")
     shots, gallery = pictures(cards, turns, names, a.videos_dir, a.ffmpeg)
     people = sorted({r["person_id"] for r in names if ":" not in r["person_id"]})
     with open(a.out, "w", encoding="utf-8") as f:

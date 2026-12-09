@@ -5,11 +5,11 @@ video,label,lines,person,role,note
 EslZp7UiTck,CLAUDIA AND ISIDORE,,CLAUDIA AND ISIDORE,several,Review A
 IuLwR6dbj7E,ALL,,ALL,several,Review A
 XRjUtywj7sw,All,,All,several,Review A
-Q6pslAoCPlw,Dr. Ernest Hairston; Sheryl Emery,,Dr. Ernest Hairston; Sheryl Emery,several,"Review A: both say ""No"" together"
-hcuEM8FmidM,Interpreter,,Doug Roland,interpreter_for,"Review A: unnamed interpreter signs for Doug Roland; labelled with his name"
-irgoVGXJffM,Unidentified ASL interpreter (green shirt),,Abigail Heringer,interpreter_for,"Review A: unnamed interpreter signs for Abigail Heringer; labelled with her name"
-QuvaIVVtY4w,Andrea (interpreting Zoe),,Zoe Brennan-Krohn,interpreter_for,"Review A: interpreter Andrea signs for Zoe Brennan-Krohn (who does not sign); same rule as hcuEM8FmidM / irgoVGXJffM"
-QuvaIVVtY4w,"Alex; Andrea (interpreting Zoe)",,Alex,person,Review A
+Q6pslAoCPlw,Dr. Ernest Hairston; Sheryl Emery,,Ernie and Sheryl,several,"Review A: both say ""No"" together; review A 2026-12-09: both say No"
+hcuEM8FmidM,Interpreter,,Doug Roland,interpreter_for,Review A: unnamed interpreter signs for Doug Roland; labelled with his name
+irgoVGXJffM,Unidentified ASL interpreter (green shirt),,Abigail Heringer,interpreter_for,Review A: unnamed interpreter signs for Abigail Heringer; labelled with her name
+QuvaIVVtY4w,Andrea (interpreting Zoe),,Zoe Brennan-Krohn,interpreter_for,Review A: interpreter Andrea signs for Zoe Brennan-Krohn (who does not sign); same rule as hcuEM8FmidM / irgoVGXJffM
+QuvaIVVtY4w,Alex; Andrea (interpreting Zoe),,Alex,person,Review A
 ZnGuie3gAXo,Interpreter,,Interpreter,unnamed_interpreter,Review A: channel gives no name for the interpreter
 lFYahVTltg0,Woman,,Shayna Unger,person,Review A
 vGftbP-0Z6Q,Unidentified female chess interviewer (orange MEDIA vest),,Callie Frye,person,Review A
@@ -27,11 +27,14 @@ xpx-R57Plso,ALLYSA,,Allysa Dittmar,person,Review A
 8OmzW9RmDEk,Mindi Failing,,Mindi Failing,person,Review A
 8OmzW9RmDEk,ACLU presenter,,ACLU presenter,context_clip,"Review A: interpreter signing what is on screen; not part of the conversation, kept as context"
 Fu5-hhgNPrw,Branton Stewart,,Branton Stewart,context_clip,"Review A: clip that gives context, not part of the conversation"
-W1U3pIkaLaE,John,,John Maucere,person,"Review A: John Maucere is the guest of this interview"
-W1U3pIkaLaE,John,19-21,John Maucere,context_clip,"Review A: these lines are a clip from an outside source (his vlog) that gives context"
+W1U3pIkaLaE,John,,John Maucere,person,Review A: John Maucere is the guest of this interview
+W1U3pIkaLaE,John,19-21,John Maucere,context_clip,Review A: these lines are a clip from an outside source (his vlog) that gives context
 9LlNeZVUZPg,Amaree Mckenstry-Hall,47,Renca,person,"Review A: on line 47 it is Renca, not Amaree (only this line; Amaree's other lines are right)"
 OaSmZgZIbeI,Daily Moth interviewer,,Alex,person,Review A (second batch)
-3aGXbKMHrTU,Emily Jo Noschese and Lorne Farovitch,,Lorne and Emily,several,"Review A 2026-12-08: the same as Emily Jo and Lorne"
+3aGXbKMHrTU,Emily Jo Noschese and Lorne Farovitch,,Lorne and Emily,several,Review A 2026-12-08: the same as Emily Jo and Lorne
 AeRTsVEKhwI,Dr. IV Mirus,,IV Mirus,person,Review A 2026-12-08
-irgoVGXJffM,Convo interpreter (for Abigail Heringer),,Abigail Heringer,interpreter_for,"Review A 2026-12-08 (user also notes tool 73-74's text is not in the video)"
-rXL9ff90JCU,Daily Moth host,,Daily Moth host,drop,"Review N 2026-12-08: not part of the conversation; user: remove these lines"
+irgoVGXJffM,Convo interpreter (for Abigail Heringer),,Abigail Heringer,interpreter_for,Review A 2026-12-08 (user also notes tool 73-74's text is not in the video)
+rXL9ff90JCU,Daily Moth host,,Daily Moth host,drop,Review N 2026-12-08: not part of the conversation; user: remove these lines
+OaSmZgZIbeI,DAILY MOTH,,Alex,person,"Review N 2026-12-09: annotator 2's DAILY MOTH is Alex"
+Q6pslAoCPlw,Dr. Ernest Hairston,,Ernest Hairston,person,"Review A 2026-12-09: same person, the tool added the title"
+irgoVGXJffM,(tool line),tool 152,Abigail Heringer,interpreter_for,"Review F 2026-12-09: wrong person; the interviewee (a non-signer) says it, so her interpreter signs"
