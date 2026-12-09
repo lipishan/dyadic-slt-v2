@@ -18,12 +18,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 8. **Only do what the user asked for or approved.** Never start work the user has not asked for or
    approved. Once something is approved, do it without asking again. Ask only when there is a real
    decision to make, and explain the options in plain language before asking.
-10. **Commands only when the user is ready for them** (user, 2026-12-09). Do not end every reply with
-    run commands; they bury the discussion. Give them when the user asks or says they are ready to run.
 9. **Annotation-first.** The annotations (annotator 2 and the tool) are the source of units, times,
    signers and English text. Transcripts are not used to judge or fill in the annotations
    (approved by the user and switched on 2026-12-02: the merge and the review page no longer
    read transcripts; review section B "missing lines" is gone).
+10. **Commands only when the user is ready for them** (user, 2026-12-09). Do not end every reply with
+    run commands; they bury the discussion. Give them when the user asks or says they are ready to run.
 
 ## Paper motivation and citations
 Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
