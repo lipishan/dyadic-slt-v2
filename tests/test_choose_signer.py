@@ -71,3 +71,13 @@ def test_track_rows_from_a_result():
 
     rows = tp.rows_from_result(1.5, R())
     assert rows[0]["track_id"] == 7 and rows[0]["lw_x"] == 9.0 and rows[0]["rw_y"] == 11.0
+
+
+def test_person_seen_only_briefly_is_not_chosen():
+    """Like 1HLIHVfPiWE 82-83: a person in 2 frames with fast hands must not beat the person seen throughout."""
+    brief = person(9, 0.0, True, T[30:32])
+    for r in brief:
+        r["lw_x"] += 300 if r is brief[1] else 0                      # very fast hands in those 2 frames
+    tracks = {9: brief, 1: person(1, 300.0, True, T)}
+    tid, margin, cover, box, motion, n = cs.choose(tracks, 2.0, 7.0)
+    assert tid == 1 and cover == 1.0 and n == 2

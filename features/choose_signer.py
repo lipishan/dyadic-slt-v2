@@ -23,6 +23,8 @@ from collections import Counter, defaultdict
 
 MARGIN = 0.25       # (best - second) / best below this -> unclear_signer
 COVER = 0.6         # share of the unit's sampled frames in which the chosen person is seen
+MIN_SEEN = 0.3      # only people seen in at least this share of the unit can be chosen (unless nobody is):
+                    # 1HLIHVfPiWE 82-83 picked a person seen in 2 frames and cut the signer's hand (crop check)
 PAD = 0.15          # crop box padding, as a share of the box size on each side
 LOW = 0.3           # low_motion: below this share of the video's median signer motion
 
@@ -65,6 +67,9 @@ def choose(tracks, start, end):
             scores[tid] = (wrist_motion(inside), inside)
     if not scores:
         return None, 0.0, 0.0, None, 0.0, 0
+    seen = {t: v for t, v in scores.items() if len(v[1]) >= MIN_SEEN * max(len(frames), 1)}
+    n_people = len(scores)
+    scores = seen or scores
     ranked = sorted(scores.items(), key=lambda kv: -kv[1][0])
     best_id, (best, inside) = ranked[0]
     second = ranked[1][1][0] if len(ranked) > 1 else 0.0
@@ -74,7 +79,7 @@ def choose(tracks, start, end):
     x2, y2 = max(r["x2"] for r in inside), max(r["y2"] for r in inside)
     pw, ph = (x2 - x1) * PAD, (y2 - y1) * PAD
     box = (max(0.0, x1 - pw), max(0.0, y1 - ph), x2 + pw, y2 + ph)
-    return best_id, round(margin, 3), round(cover, 3), tuple(round(v, 1) for v in box), round(best, 3), len(scores)
+    return best_id, round(margin, 3), round(cover, 3), tuple(round(v, 1) for v in box), round(best, 3), n_people
 
 
 def plan_video(units, tracks):
