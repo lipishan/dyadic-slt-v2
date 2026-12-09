@@ -60,7 +60,7 @@ def base_id(vid):
             return vid[:-len(suf)]
     return vid
 
-FIELDS = ["video", "line", "lines", "tool_lines", "turn_id", "start", "end", "duration", "signer", "signer_role",
+FIELDS = ["video", "line", "lines", "tool_lines", "memory_only", "turn_id", "start", "end", "duration", "signer", "signer_role",
           "source", "confidence",
           "plausible_kind", "reasons",
           "words", "wps", "overlaps_partner", "likely_backchannel", "text",
@@ -308,7 +308,7 @@ def video_ids(folder, pattern):
 
 DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "decisions", "video_decisions.csv")
-KNOWN_DECISIONS = {"use_tool_only", "use_both"}   # use_both = normal merge (kept as a record of a reverted decision)
+KNOWN_DECISIONS = {"use_tool_only", "use_both", "memory_only"}   # memory_only: normal merge, no targets   # use_both = normal merge (kept as a record of a reverted decision)
 INSIDE_SHARE = 0.5          # a tool-only line at least half inside an annotator-2 line (same signer)
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
 SIGNER_MAP = os.path.join(os.path.dirname(DECISIONS), "signer_map.csv")
@@ -410,6 +410,7 @@ def main():
                 r["signer"] = fix[0]
                 r["reasons"] = "; ".join(filter(None, [r["reasons"], "signer fixed in review"]))
             r["signer_role"] = fix[1] if fix else roles.get((vid, r["signer"]), "")
+            r["memory_only"] = "yes" if decisions.get(vid) == "memory_only" else ""
         dropped = [r for r in new if r["signer_role"] == "drop"]
         if dropped:
             notes.append(f"{vid}: {len(dropped)} unit(s) removed (signer map role 'drop')")

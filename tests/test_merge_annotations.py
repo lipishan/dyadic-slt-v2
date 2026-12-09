@@ -284,7 +284,8 @@ def test_repo_decisions_file_is_valid():
     sys.path.insert(0, os.path.join(ROOT, "data"))
     import merge_annotations as m
     dec = m.read_decisions(m.DECISIONS)
-    assert dec["1HLIHVfPiWE"] == "use_tool_only" and dec["OaSmZgZIbeI"] == "use_both"
+    assert dec["1HLIHVfPiWE"] == "use_tool_only"
+    assert dec["OaSmZgZIbeI"] == dec["3aGXbKMHrTU"] == "memory_only"
 
 
 def test_signer_map_resolves_label_disputes(tmp_path):
@@ -413,3 +414,17 @@ def test_tool_lines_inside_a_long_annotator2_line_replace_it(tmp_path):
     assert not [r for r in rows if r["plausible_kind"] == "tool_only"]  # no review card
     assert "line 1 covers this stretch" in bo[1]["reasons"]
     assert [r["confidence"] for r in rows if r["signer"] == "Ann"] == ["confirmed"]
+
+
+def test_memory_only_video_is_marked(tmp_path):
+    d = {n: tmp_path / n for n in ("ann2", "tool", "out")}
+    for n in ("ann2", "tool"):
+        d[n].mkdir()
+    w(d["ann2"] / "V_annotations.csv", A2_HEAD, [["v1", "V", "0.0", "3.0", "Alex", "1", "Hello there my good friend."]])
+    dec = tmp_path / "dec.csv"
+    dec.write_text("video,decision,date,reason\nV,memory_only,2026-12-09,test\n", encoding="utf-8")
+    res = subprocess.run([sys.executable, SCRIPT, "--ann2_dir", str(d["ann2"]), "--tool_dir", str(d["tool"]),
+                          "--out_dir", str(d["out"]), "--decisions", str(dec)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    rows = list(csv.DictReader(open(d["out"] / "turns_merged.csv", encoding="utf-8")))
+    assert [r["memory_only"] for r in rows] == ["yes"] and rows[0]["source"] == "annotator2"
