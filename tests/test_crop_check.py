@@ -1,0 +1,28 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "features"))
+import crop_check as cc  # noqa: E402
+
+ROWS = [dict(video="V", lines="82-83", signer="Caroline", start="317.1", end="322.6", x1="0", y1="0",
+             x2="406.5", y2="406.7", flags="tracking_lost"),
+        dict(video="V", lines="84", signer="Caroline", start="322.6", end="328.1", x1="0", y1="0",
+             x2="411.8", y2="407.5", flags="")]
+
+
+def test_only_flagged_units_get_a_card_with_three_times():
+    cards = cc.cards_from_plan(ROWS)
+    assert [c["lines"] for c in cards] == ["82-83"]
+    t = cc.times(cards[0])
+    assert t[0] > 317.1 and t[2] < 322.6 and abs(t[1] - 319.85) < 1e-9
+
+
+def test_still_command_draws_the_box():
+    cmd = cc.still_cmd("ffmpeg", "v.mp4", 319.85, ("0", "0", "406.5", "406.7"), "o.jpg")
+    assert "drawbox=x=0:y=0:w=406:h=406:color=red@0.9:t=4,scale=360:-2" in cmd and cmd[-1] == "o.jpg"
+
+
+def test_page_has_cards_buttons_and_download():
+    page = cc.build_page(cc.cards_from_plan(ROWS), {"V|82-83": ["x_img/a.jpg"]})
+    assert page.count("class='card'") == 1 and "tracking_lost" in page and "x_img/a.jpg" in page
+    assert all(v in page for v, _ in cc.OPTIONS) and "crop_check_answers.csv" in page
