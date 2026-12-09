@@ -3,10 +3,11 @@ crop box drawn in red. One click per card. No YouTube, no times (user, 2026-12-0
 
 Usage:
   python features/crop_check.py --plan crops_plan.csv --videos_dir /path/to/videos --out crop_check.html
-Answers are kept in the browser; "Download answers" saves crop_check_answers.csv
+The pictures are inside the HTML file, so it can be opened anywhere on its own. Answers are kept in the browser; "Download answers" saves crop_check_answers.csv
 (columns: video, lines, answer, note).
 """
 import argparse
+import base64
 import csv
 import html
 import os
@@ -35,6 +36,11 @@ def cards_from_plan(rows):
 def times(r):
     s, e = float(r["start"]), float(r["end"])
     return [s + 0.1 * (e - s), (s + e) / 2, e - 0.1 * (e - s)]
+
+
+def inline(path):
+    """A picture file -> a data: address, so the page works as one file (no picture folder needed)."""
+    return "data:image/jpeg;base64," + base64.b64encode(open(path, "rb").read()).decode()
 
 
 def build_page(cards, img):
@@ -108,7 +114,7 @@ def main():
                     print("ffmpeg failed, first error:", res.stderr.strip()[:300])
                 failed += res.returncode != 0
             if os.path.exists(out):
-                img.setdefault(cid, []).append(os.path.join(os.path.basename(img_dir), name))
+                img.setdefault(cid, []).append(inline(out))
     open(a.out, "w", encoding="utf-8").write(build_page(cards, img))
     if no_video:
         print(f"NO PICTURES for {len(no_video)} video(s): not found in {a.videos_dir}: {' '.join(sorted(no_video))}")

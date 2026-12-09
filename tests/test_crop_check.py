@@ -26,3 +26,9 @@ def test_page_has_cards_buttons_and_download():
     page = cc.build_page(cc.cards_from_plan(ROWS), {"V|82-83": ["x_img/a.jpg"]})
     assert page.count("class='card'") == 1 and "tracking_lost" in page and "x_img/a.jpg" in page
     assert all(v in page for v, _ in cc.OPTIONS) and "crop_check_answers.csv" in page
+
+
+def test_pictures_are_inlined(tmp_path):
+    p = tmp_path / "a.jpg"
+    p.write_bytes(b"\xff\xd8hello")
+    assert cc.inline(str(p)).startswith("data:image/jpeg;base64,/9ho")
