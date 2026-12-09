@@ -81,3 +81,18 @@ def test_person_seen_only_briefly_is_not_chosen():
     tracks = {9: brief, 1: person(1, 300.0, True, T)}
     tid, margin, cover, box, motion, n = cs.choose(tracks, 2.0, 7.0)
     assert tid == 1 and cover == 1.0 and n == 2
+
+
+def test_tie_is_broken_by_where_the_signer_usually_is():
+    """Caroline on the left, Alex on the right; a 1-s "No." by Caroline with still hands for both."""
+    times = [i / 10 for i in range(0, 201)]
+    caroline = person(1, 0.0, True, times[:100]) + person(1, 0.0, False, times[100:])
+    alex = person(2, 400.0, False, times[:100]) + person(2, 400.0, False, times[100:150]) \
+        + person(2, 400.0, True, times[150:])
+    units = [dict(video="V", lines="1", signer="Caroline", start="1", end="8"),
+             dict(video="V", lines="2", signer="Alex", start="16", end="19"),
+             dict(video="V", lines="40", signer="Caroline", start="11", end="12")]
+    plan = {r["lines"]: r for r in cs.plan_video(units, {1: caroline, 2: alex})}
+    assert plan["1"]["track_id"] == 1 and plan["2"]["track_id"] == 2
+    assert plan["40"]["track_id"] == 1 and "chosen_by_position" in plan["40"]["flags"]
+    assert plan["40"]["x1"] == 0.0                                     # Caroline's box, on the left

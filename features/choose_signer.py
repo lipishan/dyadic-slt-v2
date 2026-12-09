@@ -11,6 +11,9 @@ Hard cases written to the `flags` column (and later checked by eye, plan C2):
   tracking_lost     the chosen person is seen in less than COVER of the unit's frames
   low_motion        the chosen person moves much less than this video's usual signer (< LOW x median):
                     likely a listener shot while the signer is off screen
+  chosen_by_position  the hands could not decide (2+ people, margin < MARGIN), so the person closest to
+                    where this signer usually is in this video was taken (from the signer's clear units).
+                    1HLIHVfPiWE 40: a 1-s head-shake "No." with still hands (crop check 2026-12-09)
 
 Usage:
   python features/choose_signer.py --dataset dataset/dyadasl_v1.csv --tracks_dir tracks/ --out crops_plan.csv
@@ -57,6 +60,29 @@ def wrist_motion(rows, min_conf=0.3):
     return total / dur if dur else 0.0
 
 
+def unit_box(inside):
+    x1, y1 = min(r["x1"] for r in inside), min(r["y1"] for r in inside)
+    x2, y2 = max(r["x2"] for r in inside), max(r["y2"] for r in inside)
+    pw, ph = (x2 - x1) * PAD, (y2 - y1) * PAD
+    return tuple(round(v, 1) for v in (max(0.0, x1 - pw), max(0.0, y1 - ph), x2 + pw, y2 + ph))
+
+
+def centre(box):
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+
+
+def candidates(tracks, start, end):
+    """{track_id: box} of the people that could be chosen for this unit (same MIN_SEEN rule as choose)."""
+    frames = {r["time"] for rows in tracks.values() for r in rows if start <= r["time"] <= end}
+    out = {}
+    for tid, rows in tracks.items():
+        inside = [r for r in rows if start <= r["time"] <= end]
+        if len(inside) >= 2:
+            out[tid] = (len(inside), unit_box(inside))
+    seen = {t: b for t, (n, b) in out.items() if n >= MIN_SEEN * max(len(frames), 1)}
+    return seen or {t: b for t, (n, b) in out.items()}
+
+
 def choose(tracks, start, end):
     """-> (track_id or None, margin, coverage, box, motion, n_people) for one unit."""
     frames = {r["time"] for rows in tracks.values() for r in rows if start <= r["time"] <= end}
@@ -75,11 +101,7 @@ def choose(tracks, start, end):
     second = ranked[1][1][0] if len(ranked) > 1 else 0.0
     margin = (best - second) / best if best > 0 else 0.0
     cover = len(inside) / max(len(frames), 1)
-    x1, y1 = min(r["x1"] for r in inside), min(r["y1"] for r in inside)
-    x2, y2 = max(r["x2"] for r in inside), max(r["y2"] for r in inside)
-    pw, ph = (x2 - x1) * PAD, (y2 - y1) * PAD
-    box = (max(0.0, x1 - pw), max(0.0, y1 - ph), x2 + pw, y2 + ph)
-    return best_id, round(margin, 3), round(cover, 3), tuple(round(v, 1) for v in box), round(best, 3), n_people
+    return best_id, round(margin, 3), round(cover, 3), unit_box(inside), round(best, 3), n_people
 
 
 def plan_video(units, tracks):
@@ -99,6 +121,20 @@ def plan_video(units, tracks):
                         target=u.get("target", ""), track_id=tid if tid is not None else "", margin=margin,
                         coverage=cover, motion=motion, n_people=n, x1=box[0] if box else "", y1=box[1] if box else "",
                         x2=box[2] if box else "", y2=box[3] if box else "", flags=flags))
+    # hands could not decide -> the person closest to where this signer usually is (clear units only)
+    usual = defaultdict(list)
+    for r in out:
+        if r["track_id"] != "" and not r["flags"]:
+            usual[r["signer"]].append(centre((r["x1"], r["y1"], r["x2"], r["y2"])))
+    for r, u in zip(out, units):
+        if "unclear_signer" in r["flags"] and usual.get(r["signer"]):
+            ux = sorted(c[0] for c in usual[r["signer"]])[len(usual[r["signer"]]) // 2]
+            uy = sorted(c[1] for c in usual[r["signer"]])[len(usual[r["signer"]]) // 2]
+            cand = candidates(tracks, float(u["start"]), float(u["end"]))
+            tid = min(cand, key=lambda t: math.hypot(centre(cand[t])[0] - ux, centre(cand[t])[1] - uy))
+            r["track_id"] = tid
+            r["x1"], r["y1"], r["x2"], r["y2"] = cand[tid]
+            r["flags"] = [f for f in r["flags"] if f != "unclear_signer"] + ["chosen_by_position"]
     ms = sorted(r["motion"] for r in out if r["track_id"] != "")
     median = ms[len(ms) // 2] if ms else 0.0
     for r in out:
