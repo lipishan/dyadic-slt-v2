@@ -87,22 +87,32 @@ def main():
     ff = find_ffmpeg(a.ffmpeg)
     img_dir = os.path.splitext(a.out)[0] + "_img"
     os.makedirs(img_dir, exist_ok=True)
-    img = {}
+    img, no_video, failed = {}, set(), 0
+    if not ff:
+        print("NO PICTURES: ffmpeg not found. In this environment run  pip install imageio-ffmpeg  "
+              "or give --ffmpeg /path/to/ffmpeg")
     for r in cards:
         cid = f"{r['video']}|{r['lines']}"
         video = find_video(a.videos_dir, r["video"])
+        if not video:
+            no_video.add(r["video"])
         if not (ff and video and r["x1"] != ""):
             continue
         for k, t in enumerate(times(r)):
             name = f"{r['video']}_{r['lines'].replace(' ', '')}_{k}.jpg"
             out = os.path.join(img_dir, name)
             if not os.path.exists(out):
-                subprocess.run(still_cmd(ff, video, t, (r["x1"], r["y1"], r["x2"], r["y2"]), out), check=False)
+                res = subprocess.run(still_cmd(ff, video, t, (r["x1"], r["y1"], r["x2"], r["y2"]), out),
+                                     capture_output=True, text=True)
+                if res.returncode != 0 and not failed:
+                    print("ffmpeg failed, first error:", res.stderr.strip()[:300])
+                failed += res.returncode != 0
             if os.path.exists(out):
                 img.setdefault(cid, []).append(os.path.join(os.path.basename(img_dir), name))
     open(a.out, "w", encoding="utf-8").write(build_page(cards, img))
-    print(f"Wrote {a.out}: {len(cards)} flagged units, pictures for {len(img)}"
-          + ("" if ff else " (ffmpeg not found: give --ffmpeg)"))
+    if no_video:
+        print(f"NO PICTURES for {len(no_video)} video(s): not found in {a.videos_dir}: {' '.join(sorted(no_video))}")
+    print(f"Wrote {a.out}: {len(cards)} flagged units, pictures for {len(img)} (ffmpeg: {ff})")
 
 
 if __name__ == "__main__":
