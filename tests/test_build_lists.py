@@ -1,0 +1,50 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "data"))
+import build_lists as bl  # noqa: E402
+
+
+def U(lines, turn, signer, s, e, target="yes", video="V", split="test"):
+    return dict(video=video, lines=lines, turn_id=turn, signer=signer, start=str(s), end=str(e),
+                target=target, split=split, text=f"t{lines}", confidence="confirmed")
+
+
+ROWS = [U("1", "1", "Alex", 0, 4), U("2", "2", "Bo", 4.5, 9), U("3", "2", "Bo", 9.2, 12),
+        U("4", "3", "Alex", 11.5, 12.3, target="no"),            # back-channel overlapping Bo's turn
+        U("5", "4", "Alex", 13, 15), U("6", "5", "Bo", 15.5, 20)]
+
+
+def test_causality_overlap_and_labels():
+    ex = {e["lines"]: e for e in bl.build(ROWS)["test"]}
+    assert "4" not in ex                                            # not a target
+    assert [h["turn_id"] for h in ex["1"]["history"]] == []
+    # unit 3 is in turn 2, which started at 4.5: only turn 1 (ended 4.0) may be remembered
+    assert [h["turn_id"] for h in ex["3"]["history"]] == ["1"]
+    six = ex["6"]["history"]
+    assert [h["turn_id"] for h in six] == ["4", "3", "2", "1"]     # nearest first
+    assert [h["rel"] for h in six] == ["partner", "partner", "self", "partner"]
+    assert [h["dist"] for h in six] == [1, 2, 3, 4]
+    assert six[2]["units"] == ["V__2", "V__3"]
+
+
+def test_no_memory_turn_ends_after_the_current_turn_starts():
+    for split in bl.build(ROWS).values():
+        for e in split:
+            cur_start = min(float(r["start"]) for r in ROWS if r["turn_id"] == e["turn_id"])
+            assert all(h["end"] < cur_start for h in e["history"])
+
+
+def test_repo_dataset_builds():
+    import csv
+    rows = list(csv.DictReader(open(os.path.join(os.path.dirname(__file__), "..", "dataset", "dyadasl_v1.csv"),
+                                    encoding="utf-8")))
+    out = bl.build(rows)
+    assert {k: len(v) for k, v in out.items()} == {"train": 2267, "valid": 319, "test": 740}
+    turn_start = {}
+    for r in rows:
+        k = (r["video"], r["turn_id"])
+        turn_start[k] = min(turn_start.get(k, 1e9), float(r["start"]))
+    for split in out.values():
+        for e in split:
+            assert all(h["end"] < turn_start[(e["video"], e["turn_id"])] for h in e["history"])
