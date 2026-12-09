@@ -30,7 +30,7 @@ from people_index import find_ffmpeg, find_video  # noqa: E402
 import choose_signer as cs  # noqa: E402
 
 ANSWERS = os.path.join(HERE, "..", "decisions", "crop_check")
-SNAP = 1.0      # seconds searched around each boundary
+SNAP = 0.5      # seconds searched around each boundary (user, 2026-12-09: 1 s is too long)
 THR = 0.3       # moving = wrist speed above this share of the unit's median speed
 PAD_S = 0.3     # seconds added on both sides
 MIN_LEN = 0.3   # a snapped clip shorter than this keeps the original times
