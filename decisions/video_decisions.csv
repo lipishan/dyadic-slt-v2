@@ -2,3 +2,5 @@ video,decision,date,reason
 1HLIHVfPiWE,use_tool_only,2026-12-02,"Annotator 2's times follow the turns, but from 1:11 on his text is the wrong transcript line (e.g. 2:23 'What was the moment...' is really 'Wow. You didn't expect to get that far?') and one paragraph is copied into 2-3 rows. The tool is aligned to the timed captions. User spot-checks a few tool lines on the review page."
 OaSmZgZIbeI,memory_only,2026-12-09,"Both people sign at the same time most of the time and the transcript is a summary; user (review 2026-12-09): keep for memory only, no translation targets. Merge as normal (annotator 2 first)."
 3aGXbKMHrTU,memory_only,2026-12-09,"Chaotic: three people sign over each other (valid set); user (review 2026-12-09): keep for memory only, no translation targets."
+ao0f8kKzaHk,memory_only,2026-12-09,"One person only: Alex tells about an interview he had; not a conversation. User: memory only."
+-wHM55tu2wE,memory_only,2026-12-09,"One person only; the questions are shown on screen. User: memory only."
