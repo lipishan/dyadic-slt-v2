@@ -66,6 +66,14 @@ tracker** (every citation with what it supports and whether it is checked) are i
   monologue vs dyadic, stream ablation.
 - **§6 Pitfalls:** see the table in the plan; most are enforced by tests in `tests/`.
 
+## Dataset v1: FROZEN (2026-12-09)
+`dataset/dyadasl_v1.csv` (+ `.report.txt`, `.meta.json`; guard test `tests/test_frozen_dataset.py`):
+131 videos, 3,440 units, 3,326 translation targets (train 2,267 / valid 319 / test 740). Made by
+`merge_annotations.py` + `apply_review.py` from `decisions/` (video decisions, signer map, name pairs,
+text edits) and all review answers in `decisions/review_answers/`. Memory-only videos (no targets):
+OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes go into a new file
+(v1.1: tool second opinion for the 47 annotator-2-only train videos, automatic rules, no review).
+
 ## Data status (2026-11-25)
 - **Annotation sources:** annotator 2 (a student, not fully trusted) and annotator 1 (an automatic
   tool, 1 s off on average, never marks overlaps). Neither is the answer key by default.
