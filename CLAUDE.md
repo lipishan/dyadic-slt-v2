@@ -23,6 +23,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
    (approved by the user and switched on 2026-12-02: the merge and the review page no longer
    read transcripts; review section B "missing lines" is gone).
 
+## Paper motivation and citations
+Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
+and partner-specific (Clark & Wilkes-Gibbs 1986; studied in ASL by Sehyr et al. 2018), so a translator
+needs memory of earlier turns, including the partner's. Related work outline and the **citation
+tracker** (every citation with what it supports and whether it is checked) are in the project doc
+`PAPER_motivation_related_work.md`. Add every new citation there.
+
 ## Research questions
 - **RQ1 (method):** Does interaction memory improve dyadic SLT over no memory and short windows,
   using *predicted* (never gold) history at test time?
