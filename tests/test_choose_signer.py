@@ -1,0 +1,69 @@
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "features"))
+import choose_signer as cs  # noqa: E402
+import track_people as tp  # noqa: E402
+
+
+def person(tid, x, moving, times, h=200.0):
+    """A person at x with wrists that move (signer) or stay still."""
+    rows = []
+    for i, t in enumerate(times):
+        dx = (20.0 if i % 2 else -20.0) if moving else 0.0
+        rows.append(dict(time=t, track_id=tid, x1=x, y1=0.0, x2=x + 100, y2=h, conf=0.9,
+                         lw_x=x + 30 + dx, lw_y=120.0, lw_c=0.9, rw_x=x + 70 - dx, rw_y=120.0, rw_c=0.9))
+    return rows
+
+
+T = [i / 10 for i in range(0, 101)]      # 0..10 s at 10 per second
+
+
+def test_moving_person_is_the_signer_and_box_is_padded():
+    tracks = {1: person(1, 0.0, True, T), 2: person(2, 400.0, False, T)}
+    tid, margin, cover, box = cs.choose(tracks, 2.0, 5.0)
+    assert tid == 1 and margin == 1.0 and cover == 1.0
+    assert box == (0.0, 0.0, 115.0, 230.0)          # padded by 15%, clipped at 0
+
+
+def test_flags_unclear_lost_nobody_and_person_changes():
+    both = {1: person(1, 0.0, True, T), 2: person(2, 400.0, True, T)}
+    assert cs.choose(both, 0, 5)[1] < cs.MARGIN                     # both move: unclear
+    gappy = {1: person(1, 0.0, True, T[:20]), 2: person(2, 400.0, False, T)}
+    units = [dict(video="V", lines="1", signer="Alex", start="0", end="5"),     # 1 seen only 0-1.9 s
+             dict(video="V", lines="2", signer="Alex", start="6", end="9"),     # only 2 is there
+             dict(video="V", lines="3", signer="Bo", start="20", end="25")]     # nobody
+    plan = {r["lines"]: r for r in cs.plan_video(units, gappy)}
+    assert "tracking_lost" in plan["1"]["flags"]
+    assert plan["3"]["flags"] == "nobody"
+    tracks = {1: person(1, 0.0, True, T[:50]), 2: person(2, 400.0, True, T[50:])}
+    units = [dict(video="V", lines=str(i), signer="Alex", start=str(s), end=str(s + 1.5))
+             for i, s in enumerate((0.5, 2.0, 3.0, 6.0))]
+    plan = {r["lines"]: r for r in cs.plan_video(units, tracks)}
+    assert plan["3"]["track_id"] == 2 and "person_changes" in plan["3"]["flags"]
+    assert plan["0"]["flags"] == ""
+
+
+def test_track_rows_from_a_result():
+    class Arr(list):
+        def __getitem__(self, i):
+            return list.__getitem__(self, i) if not isinstance(i, tuple) else self[i[0]][i[1]]
+
+    class B:
+        xyxy = [[1, 2, 3, 4]]
+        id = [7]
+        conf = [0.9]
+
+        def __len__(self):
+            return 1
+
+    class K:
+        data = Arr([[[float(k), float(k) + 1, 0.8] for k in range(17)]])
+        data.shape = (1, 17, 3)
+
+    class R:
+        boxes = B()
+        keypoints = K()
+
+    rows = tp.rows_from_result(1.5, R())
+    assert rows[0]["track_id"] == 7 and rows[0]["lw_x"] == 9.0 and rows[0]["rw_y"] == 11.0
