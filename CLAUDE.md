@@ -41,14 +41,18 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 - **§1b Long turns:** sentence segmentation by monotonic DP alignment (training data only), checked
   against an OpenASL answer key, with a go/no-go rule. At test, segmentation never uses reference
   text; scoring is at whole-turn level.
-- **§2 Model:** frozen SHuBERT → small adapter → memory (one token per previous turn: visual vector
-  + speaker + turn distance, last 16 turns). Two decoders behind one interface: T5-base (dev,
-  ablations) and Qwen3-4B-Base + LoRA (main, soft prefix, Base checkpoint only).
-- **§3 Training stages with gates:** (0) YouTube-ASL supervised pretraining, no memory (overlap with
+- **§2 Model (updated 2026-12-09, see project doc `DECISIONS_architecture_2026-12-09.md`):** frozen
+  SHuBERT (pretrained on YouTube-ASL; learned mix of all 12 layers) → small adapter → **memory = bank +
+  compressed state**: a bank with one entry per earlier turn (visual vector + speaker + turn distance),
+  read by attention, size cap chosen on valid (16 is too low); plus a running compressed state over the
+  whole conversation (MTS / Mamba-style / GRU, chosen on valid). Ablations: no memory, bank only,
+  compressed only, bank size. Two decoders behind one interface: T5-base (dev, ablations) and
+  Qwen3-4B-Base + LoRA (main, soft prefix, Base checkpoint only).
+- **§3 Training stages (updated 2026-12-09):** (1) YouTube-ASL pretraining, no memory (overlap with
   dyadic/OpenASL valid+test already removed; captions filtered for junk and implausible speed);
-  (1) OpenASL, no memory — true video must beat shuffled video, in stages 0 and 1;
-  (2) pseudo-dialogue with self-history (OpenASL, optionally YouTube-ASL);
-  (3) dyadic fine-tune with self + partner memory.
+  (2) OpenASL fine-tune + evaluation **with self-memory**; (3) dyadic fine-tune + evaluation with
+  self + partner memory. Each dataset also gets a no-memory run (RQ1 baseline). Gate: true video must
+  beat shuffled video (YouTube-ASL and OpenASL).
 - **§4 Evaluation:** chrF, BLEU, a neural metric, per-word NLL; conversation-level paired
   bootstrap, 3 seeds, 95% CIs; model selection on valid only; shuffled-video check at test.
 - **§5 RQ2 analyses:** mention-number analysis (visual-only memory), articulation link, tags,
