@@ -63,15 +63,27 @@ def apply_text_edit(text, action, piece):
     raise ValueError(f"unknown text edit {action!r}")
 
 
+def drop_same_numbering_copies(units):
+    """In SAME_NUMBERING videos annotator 2's line N and the tool's "tool N" are the same transcript line;
+    when both exist (not paired because their times differ), keep annotator 2's and drop the copy."""
+    have = {(u["video"], u["lines"]) for u in units}
+    keep = [u for u in units if not (u["video"] in SAME_NUMBERING and u["lines"].startswith("tool ")
+                                     and (u["video"], u["lines"][5:]) in have)]
+    return keep, len(units) - len(keep)
+
+
 def apply(units, answers, edits, split):
     used, log, out = set(), [], []
+    units, n_copies = drop_same_numbering_copies(units)
+    if n_copies:
+        log.append(f"removed {n_copies} tool copies of annotator-2 lines in {sorted(SAME_NUMBERING)}")
     for u in units:
         u = dict(u, split=split.get(u["video"], ""), review="", target="", target_reason="")
         hit = next(((s, u["video"], l) for s in "CFD" for l in keys_for(u) if (s, u["video"], l) in answers), None)
         a = answers.get(hit) if hit else None
+        used |= {(s, u["video"], l) for s in "CFD" for l in keys_for(u) if (s, u["video"], l) in answers}
         drop, unsure = False, False
         if a:
-            used.add(hit)
             sec, ans = hit[0], a["answer"]
             st, en = a.get("start"), a.get("end")
             if sec == "D" and ans == "tool" and u.get("tool_start"):

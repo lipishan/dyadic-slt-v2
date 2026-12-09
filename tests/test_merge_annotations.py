@@ -286,6 +286,7 @@ def test_repo_decisions_file_is_valid():
     dec = m.read_decisions(m.DECISIONS)
     assert dec["1HLIHVfPiWE"] == "use_tool_only"
     assert dec["OaSmZgZIbeI"] == dec["3aGXbKMHrTU"] == "memory_only"
+    assert dec["QuvaIVVtY4w"] == "no_inside_rule"
 
 
 def test_signer_map_resolves_label_disputes(tmp_path):

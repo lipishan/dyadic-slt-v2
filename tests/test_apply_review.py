@@ -71,3 +71,10 @@ def test_repo_answers_and_edits_load():
     import csv
     edits = list(csv.DictReader(open(ar.TEXT_EDITS, encoding="utf-8")))
     assert {e["action"] for e in edits} <= {"keep_until", "remove"}
+
+
+def test_same_numbering_copies_dropped_and_second_answers_not_unmatched():
+    units = [U("OaSmZgZIbeI", "9"), U("OaSmZgZIbeI", "tool 9"), U("OaSmZgZIbeI", "tool 7"), U("V", "22", "suspicious")]
+    out, log, unmatched = run(units, {**A("C", "V", "22", "ok"), **A("D", "V", "22", "annotator2")})
+    assert sorted((u["video"], u["lines"]) for u in out) == [("OaSmZgZIbeI", "9"), ("OaSmZgZIbeI", "tool 7"), ("V", "22")]
+    assert not unmatched and "removed 1 tool copies" in log[0]

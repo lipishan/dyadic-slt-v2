@@ -100,7 +100,7 @@ def map_labels(vid, raw, label_map):
     return raw
 
 
-def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None):
+def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None, inside_rule=True):
     """Annotation-first (2026-12-02): only annotator 2 and the tool are read; no transcript."""
     label_map = label_map or {}
     raw_a = map_labels(vid, read_ann2(ann2_path), label_map) if ann2_path else []
@@ -137,7 +137,7 @@ def merge_video(vid, ann2_path, tool_path, label_map=None, pair_map=None):
     # covers but his text misses: his long lines hold only part of the turn. For that stretch the tool's
     # lines replace his line; the turn (signer, start, end) stays the same (user, 2026-12-08).
     replaced = {}
-    if kind == "both" and extra:
+    if kind == "both" and extra and inside_rule:
         def inside(a, t):
             ov = max(0.0, min(a["end"], t["end"]) - max(a["start"], t["start"]))
             return ov >= INSIDE_SHARE * max(t["end"] - t["start"], 1e-6)
@@ -308,7 +308,7 @@ def video_ids(folder, pattern):
 
 DECISIONS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          "decisions", "video_decisions.csv")
-KNOWN_DECISIONS = {"use_tool_only", "use_both", "memory_only"}   # memory_only: normal merge, no targets   # use_both = normal merge (kept as a record of a reverted decision)
+KNOWN_DECISIONS = {"use_tool_only", "use_both", "memory_only", "no_inside_rule"}   # memory_only: normal merge, no targets   # use_both = normal merge (kept as a record of a reverted decision)
 INSIDE_SHARE = 0.5          # a tool-only line at least half inside an annotator-2 line (same signer)
 SHORT_DISPUTED_WORDS = 5    # disputed units this short: annotator 2's version (36 of 43 checked were his)
 PARTIAL_COVERAGE = 0.5      # annotator 2 covers < 50% of the tool's signing time -> "skipped big parts"
@@ -401,7 +401,8 @@ def main():
         if decisions.get(vid) == "use_tool_only" and tool_path:
             ann2_path = None
             notes.append(f"{vid}: decision use_tool_only -> annotator 2's file set aside")
-        out, kind = merge_video(vid, ann2_path, tool_path, label_map, pair_map)
+        out, kind = merge_video(vid, ann2_path, tool_path, label_map, pair_map,
+                                inside_rule=decisions.get(vid) != "no_inside_rule")
         if not out:
             notes.append(f"{vid}: tool rows are marked 'signed' but have no start/end times -> 0 turns")
         new = [to_row(x) for x in out]
