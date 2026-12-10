@@ -1,7 +1,8 @@
 """Build DyadASL v1.1: v1 plus the tool's second opinion for the annotator-2-only train videos.
 Automatic rules, no review (agreed with the user, 2026-12-10).
 
-  * Every video not in decisions/v1_1_videos.txt: the v1 rows, unchanged.
+  * Videos in decisions/v1_1_drop_videos.csv are left out completely (with the reason in that file).
+  * Every other video not in decisions/v1_1_videos.txt: the v1 rows, unchanged.
   * The listed videos: units from the new merge (tool files added), then
       1. all earlier review answers and text edits, exactly as for v1 (apply_review.apply);
       2. for units without an answer:
@@ -33,6 +34,7 @@ import apply_review as ar  # noqa: E402
 
 V1 = os.path.join(ROOT, "dataset", "dyadasl_v1.csv")
 VIDEOS = os.path.join(ROOT, "decisions", "v1_1_videos.txt")
+DROP = os.path.join(ROOT, "decisions", "v1_1_drop_videos.csv")
 INTERP = re.compile(r"interpreter\s*\(for (.+?)\)", re.I)
 
 
@@ -80,9 +82,14 @@ def auto_rules(units):
     return log
 
 
-def build(v1_rows, new_rows, videos, answers, edits, split):
+def read_drop(path=DROP):
+    return {r["video"]: r["reason"] for r in csv.DictReader(open(path, encoding="utf-8"))} if os.path.exists(path) else {}
+
+
+def build(v1_rows, new_rows, videos, answers, edits, split, drop=()):
     vs = set(videos)
-    keep = [r for r in v1_rows if r["video"] not in vs]
+    keep = [r for r in v1_rows if r["video"] not in vs and r["video"] not in drop]
+    new_rows = [r for r in new_rows if r["video"] not in drop]
     fresh, log, unmatched = ar.apply([r for r in new_rows if r["video"] in vs], answers, edits, split)
     log += auto_rules(fresh)
     order = {v: i for i, v in enumerate(dict.fromkeys(r["video"] for r in v1_rows))}
@@ -111,7 +118,9 @@ def main():
             split.update({r["video"]: r["split"] for r in csv.DictReader(open(p, encoding="utf-8"))})
     edits = ({(r["video"], r["lines"]): r for r in csv.DictReader(open(ar.TEXT_EDITS, encoding="utf-8"))}
              if os.path.exists(ar.TEXT_EDITS) else {})
-    out, log, unmatched = build(v1, new, videos, ar.read_answers(), edits, split)
+    drop = read_drop()
+    out, log, unmatched = build(v1, new, videos, ar.read_answers(), edits, split, drop)
+    log = [f"{v}: whole video left out ({why})" for v, why in drop.items()] + log
     fields = list(v1[0].keys())
     with open(a.out, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
@@ -130,6 +139,8 @@ def main():
                  f"{k} {v}" for k, v in Counter(u["review"] for u in changed if u["review"].startswith("auto:")).items()),
              "Not a target in the rebuilt videos: " + ", ".join(
                  f"{k} {v}" for k, v in Counter(u["target_reason"] for u in changed if u["target"] == "no").most_common()),
+             "Videos left out: " + (", ".join(f"{v} ({sum(1 for u in v1 if u['video'] == v)} units in v1)"
+                                               for v in drop) or "none"),
              f"Earlier answers that matched no unit in the rebuilt videos ({len(unmatched)}): "
              + ", ".join(f"{s}|{v}|{l}" for s, v, l in unmatched), "", "Log:"] + log
     base = os.path.splitext(a.out)[0]
@@ -137,9 +148,9 @@ def main():
     meta = dict(name="DyadASL v1.1", made="2026-12-10", sha256=hashlib.sha256(open(a.out, "rb").read()).hexdigest(),
                 units=len(out), videos=len({u["video"] for u in out}),
                 targets={s: t[(s, "yes")] for s in ("train", "valid", "test")},
-                rebuilt_videos=videos, made_by="data/build_v1_1.py from dataset/dyadasl_v1.csv + " + a.turns)
+                rebuilt_videos=videos, dropped_videos=drop, made_by="data/build_v1_1.py from dataset/dyadasl_v1.csv + " + a.turns)
     json.dump(meta, open(base + ".meta.json", "w", encoding="utf-8"), indent=1)
-    print("\n".join(lines[:5]))
+    print("\n".join(lines[:6]))
     print(f"Wrote {a.out} (+ .report.txt, .meta.json)")
 
 

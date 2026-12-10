@@ -1,10 +1,12 @@
-DyadASL v1.1: 3474 units (+34 vs v1), 131 videos; 43 videos rebuilt with the tool's second opinion (874 units there, 840 in v1)
-Targets per split: train 2295 (v1 2267), valid 319 (v1 319), test 740 (v1 740)
+DyadASL v1.1: 3428 units (-12 vs v1), 130 videos; 43 videos rebuilt with the tool's second opinion (874 units there, 840 in v1)
+Targets per split: train 2249 (v1 2267), valid 319 (v1 319), test 740 (v1 740)
 Automatic rules in the rebuilt videos: auto:annotator2 84, auto:memory_only 6, auto:tool_only_kept 12
 Not a target in the rebuilt videos: suspicious, not confirmed in review 6, signer role several 1
+Videos left out: MzoVgNGuDrs (46 units in v1)
 Earlier answers that matched no unit in the rebuilt videos (1): C|B4XU0pvsu4c|5
 
 Log:
+MzoVgNGuDrs: whole video left out (signers touch each other and one has his back to the camera: signing cannot be seen (crop check, 12 units unsure))
 0PLn8uUA_yw 25: C start_off -> 447.81-494.86
 0PLn8uUA_yw 38: C start_off -> 916.05-981.38
 17Lz0loQC0k 2: C start_off -> 12.11-12.98

@@ -1,11 +1,11 @@
 {
  "name": "DyadASL v1.1",
  "made": "2026-12-10",
- "sha256": "5bba59b5bb12d63454711a9f7581b9d7b7dc7127f6bd827b30de78f7be1a1da7",
- "units": 3474,
- "videos": 131,
+ "sha256": "5725ca9eac49583911770be8a32388a5b8dc715491f77dca6378f6abe3f4436b",
+ "units": 3428,
+ "videos": 130,
  "targets": {
-  "train": 2295,
+  "train": 2249,
   "valid": 319,
   "test": 740
  },
@@ -54,5 +54,8 @@
   "xnIyM3ujX4E",
   "zsX7rrJK2Ho"
  ],
+ "dropped_videos": {
+  "MzoVgNGuDrs": "signers touch each other and one has his back to the camera: signing cannot be seen (crop check, 12 units unsure)"
+ },
  "made_by": "data/build_v1_1.py from dataset/dyadasl_v1.csv + merged_v1_1/turns_merged.csv"
 }

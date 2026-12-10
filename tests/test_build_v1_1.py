@@ -34,3 +34,12 @@ def test_build_keeps_other_videos_and_applies_the_rules():
     s = got[("NEW", "tool 4")]
     assert s["target"] == "no" and s["review"] == "auto:memory_only"
     assert [u["lines"] for u in out] == ["1", "1", "2", "tool 3", "tool 4"]
+
+
+def test_dropped_video_is_left_out():
+    v1 = [dict(unit("OLD", "1"), split="test", review="", target="yes", target_reason=""),
+          dict(unit("BAD", "1"), split="train", review="", target="yes", target_reason="")]
+    new = [unit("BAD", "1"), unit("BAD", "tool 2", "tool", start="3")]
+    out, _, _ = b.build(v1, new, ["BAD"], {}, {}, {"BAD": "train"}, {"BAD": "cannot see signing"})
+    assert [u["video"] for u in out] == ["OLD"]
+    assert "MzoVgNGuDrs" in b.read_drop()
