@@ -129,15 +129,16 @@ def score(units, answers):
 
     have = [(a, units.get((a["video"], a["lines"]))) for a in rows]
     have = [(a, u) for a, u in have if u]
-    add("change found (truth: picture changes)",
-        [(a, len(u) > 1) for a, u in have if a["change"] == "yes"])
+    handled = lambda u: len(u) > 1 or bool(u[0].get("trim"))         # split into shots, or trimmed at the edge
+    add("change found (truth: picture changes; split into shots or trimmed)",
+        [(a, handled(u)) for a, u in have if a["change"] == "yes"])
     add("no false change (truth: no change)",
         [(a, len(u) == 1) for a, u in have if a["change"] == "no"])
     add("box on the signer", [(a, a["on_signer"] == "yes") for a, u in have])
     add("hands and face inside the box", [(a, a["inside"] == "yes") for a, u in have])
     flagged = lambda u: any(r["flags"] for r in u)
     bad = [(a, u) for a, u in have if a["on_signer"] == "no" or a["inside"] == "no" or a["visible"] == "no"]
-    add("problem units that are flagged (go to the check page)", [(a, flagged(u)) for a, u in bad])
+    add("problem units that are flagged or trimmed", [(a, flagged(u) or bool(u[0].get("trim"))) for a, u in bad])
     add("all-correct units overall", [(a, a["on_signer"] == "yes" and a["inside"] == "yes") for a, u in have])
     return out
 
@@ -152,8 +153,13 @@ def main():
     a = ap.parse_args()
     units = units_of(list(csv.DictReader(open(a.plan, encoding="utf-8"))))
     if a.score:
-        for name, right, total, wrong in score(units, list(csv.DictReader(open(a.score, encoding="utf-8")))):
+        answers = list(csv.DictReader(open(a.score, encoding="utf-8")))
+        for name, right, total, wrong in score(units, answers):
             print(f"{name}: {right} of {total}" + (f"   wrong: {', '.join(wrong)}" if wrong else ""))
+        for x in answers:
+            u = units.get((x["video"], x["lines"]))
+            if u and (u[0].get("trim") or len(u) > 1):
+                print(f"  {x['video']} {x['lines']}: {len(u)} shot(s)" + (f", trimmed {u[0]['trim']}" if u[0].get("trim") else ""))
         return
     if not a.videos_dir:
         sys.exit("give --videos_dir (or --score)")

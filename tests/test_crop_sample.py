@@ -42,6 +42,9 @@ def test_score_counts_found_and_missed_changes():
     res = {name.split(" (")[0]: (r, t, w) for name, r, t, w in cs.score(u, ans)}
     assert res["change found"] == (1, 2, ["V0 2"])
     assert res["no false change"] == (1, 1, [])
-    assert res["problem units that are flagged"][:2] == (1, 2)          # V0 3 flagged, V0 2 not
+    assert res["problem units that are flagged or trimmed"][:2] == (1, 2)   # V0 3 flagged, V0 2 not
+    u[("V0", "2")][0]["trim"] = "end 0.80"                                       # trimmed at the edge: handled
+    res = {name.split(" (")[0]: (r, t, w) for name, r, t, w in cs.score(u, ans)}
+    assert res["change found"][:2] == (2, 2)
     page = cs.build_page([("V0", "1")], u, {"V0|1": "data:x"})
     assert page.count("class='card'") == 1 and "crop_sample_answers.csv" in page
