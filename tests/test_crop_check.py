@@ -53,3 +53,21 @@ def test_only_cards_with_a_given_answer(tmp_path):
     shots = [dict(ROWS[1], lines="13", shot=k, n_shots=2) for k in (1, 2)]
     got = cc.only_answered(ROWS + shots, str(p), "wrong_person")
     assert [cc.card_id(r) for r in got] == ["V|82-83", "V|13|2"]
+
+
+def test_command_line_accepts_only_and_answer(tmp_path):
+    """Runs the script itself (the --only option once existed in the code but not on the command line)."""
+    import subprocess
+    plan = tmp_path / "plan.csv"
+    plan.write_text("video,lines,signer,start,end,x1,y1,x2,y2,flags,shot,n_shots\n"
+                    "V,1,A,1,3,0,0,10,10,,1,1\nV,2,A,4,6,0,0,10,10,unclear_signer,1,1\n", encoding="utf-8")
+    ans = tmp_path / "a.csv"
+    ans.write_text('video,lines,shot,answer\n"V","1","","wrong_person"\n', encoding="utf-8")
+    out = tmp_path / "p.html"
+    script = os.path.join(os.path.dirname(__file__), "..", "features", "crop_check.py")
+    res = subprocess.run([sys.executable, script, "--plan", str(plan), "--videos_dir", str(tmp_path), "--out", str(out),
+                          "--only", str(ans), "--answer", "wrong_person", "--ffmpeg", "none"],
+                         capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    page = out.read_text(encoding="utf-8")
+    assert "data-id='V|1'" in page and "data-id='V|2'" not in page

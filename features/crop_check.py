@@ -176,6 +176,8 @@ def main():
     ap.add_argument("--videos_dir", required=True)
     ap.add_argument("--out", default="crop_check.html")
     ap.add_argument("--ffmpeg")
+    ap.add_argument("--only", help="answers csv: make cards only for shots with --answer there (e.g. to draw boxes)")
+    ap.add_argument("--answer", default="wrong_person")
     a = ap.parse_args()
     from cut_clips import read_answers
     old = {(v, l) for (v, l, sh) in read_answers() if sh == ""}
