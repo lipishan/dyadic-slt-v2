@@ -24,6 +24,10 @@ split into SHOTS and every shot gets its own signer choice and box (one plan row
 between two sampled frames when (1) no person number carries over AND (2) no box of the new frame sits where
 a box of the old frame was (overlap IoU > SAME_PLACE). Rule (2) stops a cut when the tracker only renumbers
 someone who did not move. Pieces shorter than MIN_SHOT s are joined to a neighbour.
+A second kind of cut: the NUMBER of people on screen changes and stays changed for at least MIN_SHOT s
+(e.g. one person full screen -> a split screen with two). The Daily Moth videos switch like this often, partly
+with sliding animations, and the tracker can hand a person's number to someone else (31FNb7MTR34 at 145.6 s:
+Troy's number went to the interviewer), so rule (1)+(2) alone misses it. Short changes are smoothed out first.
 
 Usage:
   python features/choose_signer.py --dataset dataset/dyadasl_v1.csv --tracks_dir tracks/ --out crops_plan.csv
@@ -108,7 +112,35 @@ def find_cuts(tracks):
         if any(iou(x, y) > SAME_PLACE for x in a.values() for y in b.values()):
             continue
         cuts.append(round((ta + tb) / 2, 3))
-    return cuts
+    return sorted(set(cuts) | set(count_changes(times, frames)))
+
+
+def count_changes(times, frames):
+    """Times where the number of people on screen changes and stays changed (runs < MIN_SHOT smoothed out)."""
+    runs = []                                    # [count, first time, last time]
+    for t in times:
+        n = len(frames[t])
+        if runs and runs[-1][0] == n:
+            runs[-1][2] = t
+        else:
+            runs.append([n, t, t])
+    while len(runs) > 1:
+        lens = [(r[2] - r[1]) if k == len(runs) - 1 else (runs[k + 1][1] - r[1]) for k, r in enumerate(runs)]
+        k = min(range(len(runs)), key=lens.__getitem__)
+        if lens[k] >= MIN_SHOT:
+            break
+        left = runs[k - 1] if k > 0 else None
+        right = runs[k + 1] if k + 1 < len(runs) else None
+        if left and right and left[0] == right[0]:          # 2,1,2 -> one run of 2
+            left[2] = right[2]
+            del runs[k:k + 2]
+        elif left and (not right or lens[k - 1] >= (lens[k + 1] if right else 0)):
+            left[2] = runs[k][2]
+            del runs[k]
+        else:
+            right[1] = runs[k][1]
+            del runs[k]
+    return [round((a[2] + b[1]) / 2, 3) for a, b in zip(runs, runs[1:]) if a[0] != b[0]]
 
 
 def shots(start, end, cuts):

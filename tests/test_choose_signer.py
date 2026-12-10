@@ -144,3 +144,20 @@ def test_missed_cut_is_flagged_box_too_big():
     rows = big(1, 0.0, 150.0, True, T[:50]) + big(1, 450.0, 150.0, True, T[50:])
     plan = cs.plan_video([dict(video="V", lines="1", signer="A", start="1", end="9")], {1: rows})
     assert len(plan) == 1 and "box_too_big" in plan[0]["flags"]
+
+
+def test_number_handed_to_another_person_at_a_layout_change():
+    """31FNb7MTR34 13 (real tracks): at 145.6 s the screen goes from Troy alone to a split screen; the tracker
+    gives Troy's number to the interviewer (box slides left) and Troy gets a new number on the right."""
+    tracks = {8: big(8, 150.0, 320.0, True, T[:50]) + big(8, 10.0, 300.0, False, T[50:]),
+              43: big(43, 320.0, 270.0, True, T[50:])}
+    assert cs.find_cuts(tracks) == [4.95]
+    plan = cs.plan_video([dict(video="V", lines="13", signer="Troy", start="1", end="9")], tracks)
+    assert [(r["shot"], r["track_id"]) for r in plan] == [(1, 8), (2, 43)]
+
+
+def test_a_short_dropout_of_one_person_is_not_a_cut():
+    """Two people on screen; one is missed by the detector for 0.3 s: still one shot."""
+    gap = T[:40] + T[43:]
+    tracks = {1: person(1, 0.0, True, T), 2: person(2, 400.0, False, gap)}
+    assert cs.find_cuts(tracks) == []
