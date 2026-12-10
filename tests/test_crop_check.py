@@ -44,3 +44,12 @@ def test_multi_shot_cards_have_their_own_ids():
     assert cc.card_id(ROWS[0]) == "V|82-83" and abs(cc.times(shots[1])[1] - 120.0) < 1e-9
     page = cc.build_page(cc.cards_from_plan(shots), {})
     assert "shot 2 of 2" in page and "video,lines,shot,answer" in page
+
+
+def test_only_cards_with_a_given_answer(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text('video,lines,shot,answer\n"V","82-83","","wrong_person"\n"V","13","2","wrong_person"\n'
+                 '"V","84","","ok"\n', encoding="utf-8")
+    shots = [dict(ROWS[1], lines="13", shot=k, n_shots=2) for k in (1, 2)]
+    got = cc.only_answered(ROWS + shots, str(p), "wrong_person")
+    assert [cc.card_id(r) for r in got] == ["V|82-83", "V|13|2"]

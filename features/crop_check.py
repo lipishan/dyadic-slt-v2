@@ -37,6 +37,14 @@ def still_cmd(ff, video, t, box, out_jpg, width=360):
             "-vf", f"{draw},scale={width}:-2", out_jpg]
 
 
+def only_answered(rows, answers_csv, answer):
+    """Plan rows whose saved answer (video, lines, shot) is `answer` (e.g. wrong_person, to draw boxes for)."""
+    want = {(a["video"], a["lines"], a.get("shot") or "") for a in csv.DictReader(open(answers_csv, encoding="utf-8"))
+            if a["answer"] == answer}
+    return [r for r in rows if (r["video"], r["lines"], "" if str(r.get("n_shots") or "1") == "1" else str(r["shot"]))
+            in want]
+
+
 def card_id(r):
     if str(r.get("n_shots") or "1") == "1":
         return f"{r['video']}|{r['lines']}"
@@ -171,7 +179,8 @@ def main():
     a = ap.parse_args()
     from cut_clips import read_answers
     old = {(v, l) for (v, l, sh) in read_answers() if sh == ""}
-    cards = cards_from_plan(list(csv.DictReader(open(a.plan, encoding="utf-8"))), old)
+    plan = list(csv.DictReader(open(a.plan, encoding="utf-8")))
+    cards = only_answered(plan, a.only, a.answer) if a.only else cards_from_plan(plan, old)
     ff = find_ffmpeg(a.ffmpeg)
     img_dir = os.path.splitext(a.out)[0] + "_img"
     os.makedirs(img_dir, exist_ok=True)
