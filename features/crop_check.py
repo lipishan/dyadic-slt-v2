@@ -97,8 +97,8 @@ def inline(path):
     return "data:image/jpeg;base64," + base64.b64encode(open(path, "rb").read()).decode()
 
 
-def build_page(cards, img, sizes=None):
-    sizes = sizes or {}
+def build_page(cards, img, sizes=None, videos=None):
+    sizes, videos = sizes or {}, videos or {}
     js = """
 const KEY='crop_check_v2'; let A=JSON.parse(localStorage.getItem(KEY)||'{}');
 function save(){localStorage.setItem(KEY,JSON.stringify(A));count();}
@@ -160,6 +160,8 @@ button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color
                     f"style='cursor:crosshair' draggable='false' onmousedown=\"down(event,'{html.escape(cid)}')\" "
                     f"title='drag a box here if the red box is wrong'><div class='ov'></div></span>")
         ims = "".join(tag(k, p) for k, p in enumerate(pics))
+        if cid in videos:
+            ims += f"<br><video controls loop muted width='480' src='{videos[cid]}'></video>"
         btn = "".join(f"<button data-v='{v}' onclick=\"pick('{html.escape(cid)}','{v}')\">{lab}</button>"
                       for v, lab in OPTIONS)
         parts.append(f"<div class='card' data-id='{html.escape(cid)}'><b>{html.escape(r['video'])} line "
@@ -178,11 +180,16 @@ def main():
     ap.add_argument("--ffmpeg")
     ap.add_argument("--only", help="answers csv: make cards only for shots with --answer there (e.g. to draw boxes)")
     ap.add_argument("--answer", default="wrong_person")
+    ap.add_argument("--with_video", action="store_true", help="also play the video piece with the box drawn")
     a = ap.parse_args()
     from cut_clips import read_answers
     old = {(v, l) for (v, l, sh) in read_answers() if sh == ""}
     plan = list(csv.DictReader(open(a.plan, encoding="utf-8")))
     cards = only_answered(plan, a.only, a.answer) if a.only else cards_from_plan(plan, old)
+    drop_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "decisions", "v1_1_drop_videos.csv")
+    if os.path.exists(drop_csv):                                   # videos removed from the dataset: no cards
+        dropped = {r["video"] for r in csv.DictReader(open(drop_csv, encoding="utf-8"))}
+        cards = [c for c in cards if c["video"] not in dropped]
     ff = find_ffmpeg(a.ffmpeg)
     img_dir = os.path.splitext(a.out)[0] + "_img"
     os.makedirs(img_dir, exist_ok=True)
@@ -213,7 +220,18 @@ def main():
                 failed += res.returncode != 0
             if os.path.exists(out):
                 img.setdefault(cid, []).append(inline(out))
-    open(a.out, "w", encoding="utf-8").write(build_page(cards, img, sizes))
+    vids = {}
+    if a.with_video and ff:
+        from crop_sample import clip_cmd
+        for r in cards:
+            video = find_video(a.videos_dir, r["video"])
+            if not video:
+                continue
+            out = os.path.join(img_dir, card_id(r).replace("|", "_").replace(" ", "") + ".mp4")
+            if subprocess.run(clip_cmd(ff, video, [r], out), capture_output=True).returncode == 0:
+                vids[card_id(r)] = "data:video/mp4;base64," + base64.b64encode(open(out, "rb").read()).decode()
+        print(f"video pieces: {len(vids)} of {len(cards)}", flush=True)
+    open(a.out, "w", encoding="utf-8").write(build_page(cards, img, sizes, vids))
     if no_video:
         print(f"NO PICTURES for {len(no_video)} video(s): not found in {a.videos_dir}: {' '.join(sorted(no_video))}")
     print(f"Wrote {a.out}: {len(cards)} flagged units, pictures for {len(img)} (ffmpeg: {ff})")

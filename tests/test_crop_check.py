@@ -71,3 +71,9 @@ def test_command_line_accepts_only_and_answer(tmp_path):
     assert res.returncode == 0, res.stderr
     page = out.read_text(encoding="utf-8")
     assert "data-id='V|1'" in page and "data-id='V|2'" not in page
+
+
+def test_page_can_play_the_video_piece():
+    page = cc.build_page(cc.cards_from_plan(ROWS), {"V|82-83": ["a.jpg", "b.jpg", "c.jpg"]}, {"V": (640, 360)},
+                         {"V|82-83": "data:video/mp4;base64,AAAA"})
+    assert "<video controls" in page and "data:video/mp4;base64,AAAA" in page
