@@ -4,7 +4,8 @@ the edge piece belongs to the neighbouring turn (crop sample 2026-12-10: 5XDn22C
 Before using the rule, its limit is measured (user, 2026-12-10: "verify a few samples first"):
   --list   all candidate trims in all videos, counted by size
   --page   16 sample cases (4 per size bin); each clip shows 2 s before and after the switch, one question:
-           "Is the named signer finished at the switch?"  -> edge_trim_answers.csv
+           "Does the signer still sign after the cut?" (end) / "...already sign before it?" (start);
+           "no" = trim is safe  -> edge_trim_answers.csv
 A candidate = a camera cut (choose_signer.find_cuts) within WINDOW s of a unit's end, where a unit by ANOTHER
 signer starts within SLACK s of the cut (mirror at the start: the other signer's unit ends near the cut).
 
@@ -76,15 +77,19 @@ def sample(cands, per_bin=PER_BIN, seed=SEED):
 
 
 def clip_cmd(ff, video, cut, out, width=480):
+    """2 s before and after the cut; a red bar on top before the cut, a green bar after it."""
     a = max(0.0, cut - SHOW)
+    t = cut - a
+    bars = (f"scale={width}:-2,drawbox=x=0:y=0:w=iw:h=14:color=red:t=fill:enable='lt(t,{t:.3f})',"
+            f"drawbox=x=0:y=0:w=iw:h=14:color=green:t=fill:enable='gte(t,{t:.3f})'")
     return [ff, "-y", "-loglevel", "error", "-ss", f"{a:.3f}", "-to", f"{cut + SHOW:.3f}", "-i", video,
-            "-vf", f"scale={width}:-2", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
+            "-vf", bars, "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
             "-crf", "30", out]
 
 
 def build_page(cases, clips):
     js = """
-const KEY='edge_trim_v1'; let A=JSON.parse(localStorage.getItem(KEY)||'{}');
+const KEY='edge_trim_v2'; let A=JSON.parse(localStorage.getItem(KEY)||'{}');
 function save(){localStorage.setItem(KEY,JSON.stringify(A));show();}
 function pick(id,v){A[id]=Object.assign(A[id]||{},{answer:v});save();}
 function note(id,t){A[id]=Object.assign(A[id]||{},{note:t});localStorage.setItem(KEY,JSON.stringify(A));}
@@ -104,23 +109,26 @@ window.onload=()=>{for(const [id,a] of Object.entries(A)){const t=document.query
 margin:12px 0}.card.done{border-color:#2a2}button{margin:2px 4px;padding:4px 10px}button.on{background:#2a2;color:#fff}
 video{display:block;margin:6px 0}"""
     parts = [f"<html><head><meta charset='utf-8'><title>Edge trim check</title><style>{css}</style><script>{js}"
-             "</script></head><body><h2>Edge trim check</h2><p>Each clip is 4 s: 2 s before the picture switch and 2 s "
-             "after it. <span id='n'></span> <button onclick='dl()'>Download answers</button></p>"]
+             "</script></head><body><h2>Edge trim check</h2><p>Each clip is 4 s with a camera cut in the middle "
+             "(at 2 s): <b style='color:red'>red bar</b> = before the cut, <b style='color:green'>green bar</b> = "
+             "after it. We want to cut the unit at the camera cut. Answer <b>no</b> if that loses none of the named "
+             "signer's signing. <span id='n'></span> <button onclick='dl()'>Download answers</button></p>"]
     for k, c in enumerate(cases, 1):
         cid = f"{c['video']}|{c['lines']}|{c['side']}"
         src = clips.get(cid)
         media = f"<video controls loop muted width='480' src='{src}'></video>" if src else "<i>no clip</i>"
+        name = html.escape(c["signer"])
         if c["side"] == "end":
-            q = (f"<b>{html.escape(c['signer'])}</b>'s unit ends after the switch. "
-                 f"Is {html.escape(c['signer'])} <b>finished</b> at the switch (the part after it is the next turn)?")
+            q = (f"Does <b>{name}</b> still sign <b>after</b> the cut (green bar)?")
         else:
-            q = (f"<b>{html.escape(c['signer'])}</b>'s unit starts before the switch. "
-                 f"Does {html.escape(c['signer'])} <b>start</b> at the switch (the part before it is the previous turn)?")
+            q = (f"Does <b>{name}</b> already sign <b>before</b> the cut (red bar)?")
         btn = "".join(f"<button data-v='{v}' onclick=\"pick('{html.escape(cid)}','{v}')\">{lab}</button>"
-                      for v, lab in (("yes", "yes, trim at the switch"), ("no", "no, keep it"), ("unsure", "unsure")))
+                      for v, lab in (("no", "no (trim is safe)"), ("yes", "yes (keep)"), ("unsure", "unsure")))
         parts.append(f"<div class='card' data-id='{html.escape(cid)}' data-trim='{c['trim']}'><b>{k}. "
-                     f"{html.escape(c['video'])} line {html.escape(c['lines'])}</b> ({c['side']}, would cut "
-                     f"{c['trim']:.1f} s; other turn: {html.escape(c['other'])}){media}{q}<br>{btn} "
+                     f"{html.escape(c['video'])} line {html.escape(c['lines'])}</b>: {name}. The annotated unit "
+                     + (f"ends {c['trim']:.1f} s after the cut" if c["side"] == "end" else
+                        f"starts {c['trim']:.1f} s before the cut")
+                     + f"; next to it is {html.escape(c['other'])}'s turn.{media}{q}<br>{btn} "
                      f"<input placeholder='note' size='50' oninput=\"note('{html.escape(cid)}',this.value)\"></div>")
     return "\n".join(parts) + "</body></html>"
 
