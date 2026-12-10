@@ -111,8 +111,7 @@ video{display:block;margin:6px 0}"""
     parts = [f"<html><head><meta charset='utf-8'><title>Edge trim check</title><style>{css}</style><script>{js}"
              "</script></head><body><h2>Edge trim check</h2><p>Each clip is 4 s with a camera cut in the middle "
              "(at 2 s): <b style='color:red'>red bar</b> = before the cut, <b style='color:green'>green bar</b> = "
-             "after it. We want to cut the unit at the camera cut. Answer <b>no</b> if that loses none of the named "
-             "signer's signing. <span id='n'></span> <button onclick='dl()'>Download answers</button></p>"]
+             "after it. Just say what you see: does the named signer sign in the part the question asks about? <span id='n'></span> <button onclick='dl()'>Download answers</button></p>"]
     for k, c in enumerate(cases, 1):
         cid = f"{c['video']}|{c['lines']}|{c['side']}"
         src = clips.get(cid)
@@ -123,7 +122,7 @@ video{display:block;margin:6px 0}"""
         else:
             q = (f"Does <b>{name}</b> already sign <b>before</b> the cut (red bar)?")
         btn = "".join(f"<button data-v='{v}' onclick=\"pick('{html.escape(cid)}','{v}')\">{lab}</button>"
-                      for v, lab in (("no", "no (trim is safe)"), ("yes", "yes (keep)"), ("unsure", "unsure")))
+                      for v, lab in (("yes", "yes, signs there"), ("no", "no, doesn't sign there"), ("unsure", "unsure")))
         parts.append(f"<div class='card' data-id='{html.escape(cid)}' data-trim='{c['trim']}'><b>{k}. "
                      f"{html.escape(c['video'])} line {html.escape(c['lines'])}</b>: {name}. The annotated unit "
                      + (f"ends {c['trim']:.1f} s after the cut" if c["side"] == "end" else
