@@ -92,7 +92,7 @@ def inline(path):
 def build_page(cards, img, sizes=None):
     sizes = sizes or {}
     js = """
-const KEY='crop_check_v1'; let A=JSON.parse(localStorage.getItem(KEY)||'{}');
+const KEY='crop_check_v2'; let A=JSON.parse(localStorage.getItem(KEY)||'{}');
 function save(){localStorage.setItem(KEY,JSON.stringify(A));count();}
 function pick(id,v){A[id]=Object.assign(A[id]||{},{answer:v});save();
   document.querySelectorAll('[data-id="'+id+'"] button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));}
