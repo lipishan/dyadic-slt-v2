@@ -9,10 +9,11 @@ All earlier turns are listed; the model applies its own bank cap.
 
 With --clips (clips/clips.csv from features/cut_clips.py; user, 2026-12-10):
   no clip (not visible, static image, nobody)  -> not a target, and left out of memory (nothing to see)
-  crop check "unsure"                          -> memory only (clip kept, not a target)
+  crop check "unsure"                          -> left out completely (the box may be on the wrong person,
+                                                  which would put misleading signing into memory)
   no row in clips.csv (not cut yet)            -> treated as no clip, and counted in the summary
-  listed in decisions/memory_only_units.csv    -> memory only (a left-out shot had signing we cannot see,
-                                                  so the text has words the clip does not show)
+  listed in decisions/left_out_units.csv    -> left out completely (a left-out shot had signing we
+                                                  cannot see; user 2026-12-10: too risky for memory too)
 
 Usage:  python data/build_lists.py --dataset dataset/dyadasl_v1.1.csv --clips clips/clips.csv --out_dir lists/
 Writes  lists/dyadasl_v1_{train,valid,test}.jsonl
@@ -57,7 +58,7 @@ def read_clips(path):
     return {(r["video"], r["lines"]): r["status"] for r in csv.DictReader(open(path, encoding="utf-8"))}
 
 
-MEMORY_ONLY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "decisions", "memory_only_units.csv")
+MEMORY_ONLY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "decisions", "left_out_units.csv")
 
 
 def read_memory_only(path=MEMORY_ONLY):
@@ -73,14 +74,10 @@ def apply_clips(rows, clips, memory_only=frozenset()):
             n["no row in clips.csv" if st is None else "no clip"] += 1
             n[f"targets lost ({r['split']})"] += r["target"] == "yes"
             continue
-        if st == "check_unsure" and r["target"] == "yes":
-            r = dict(r, target="no", target_reason="crop unsure")
-            n["unsure crop -> memory only"] += 1
-            n[f"targets lost ({r['split']})"] += 1
-        elif (r["video"], r["lines"]) in memory_only and r["target"] == "yes":
-            r = dict(r, target="no", target_reason="signing hidden in a left-out shot")
-            n["hidden signing -> memory only"] += 1
-            n[f"targets lost ({r['split']})"] += 1
+        if st == "check_unsure" or (r["video"], r["lines"]) in memory_only:
+            n["unsure crop -> left out" if st == "check_unsure" else "hidden signing -> left out"] += 1
+            n[f"targets lost ({r['split']})"] += r["target"] == "yes"
+            continue
         out.append(r)
     return out, dict(n)
 
