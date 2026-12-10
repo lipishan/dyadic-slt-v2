@@ -107,3 +107,40 @@ def test_no_position_guess_without_a_nearby_clear_unit():
              dict(video="V", lines="40", signer="Caroline", start="70", end="71")]
     plan = {r["lines"]: r for r in cs.plan_video(units, {1: caroline, 2: alex})}
     assert "unclear_signer" in plan["40"]["flags"] and "chosen_by_position" not in plan["40"]["flags"]
+
+
+def big(tid, x, w, moving, times, h=400.0):
+    rows = person(tid, x, moving, times, h)
+    for r in rows:
+        r["x2"] = x + w
+    return rows
+
+
+def test_layout_change_splits_the_unit_into_shots():
+    """Like 31FNb7MTR34 13: signer full screen, then a split screen with the interviewer on the left."""
+    tracks = {1: big(1, 0.0, 600.0, True, T[:50]),             # 0-4.9 s: signer fills the screen
+              2: big(2, 0.0, 300.0, False, T[50:]),            # 5-10 s: interviewer, left half, still
+              3: big(3, 320.0, 300.0, True, T[50:])}           # 5-10 s: signer, right half
+    assert cs.find_cuts(tracks) == [4.95]
+    plan = cs.plan_video([dict(video="V", lines="13", signer="Troy", start="1", end="9")], tracks)
+    assert [(r["shot"], r["n_shots"], r["track_id"]) for r in plan] == [(1, 2, 1), (2, 2, 3)]
+    assert plan[1]["shot_start"] == 4.95 and plan[1]["x1"] > 270                 # box on the right half only
+    assert all("box_too_big" not in r["flags"] for r in plan)
+
+
+def test_renumbering_in_the_same_place_is_not_a_cut():
+    tracks = {1: person(1, 0.0, True, T[:50]), 2: person(2, 0.0, True, T[50:])}
+    assert cs.find_cuts(tracks) == []
+
+
+def test_short_pieces_are_joined():
+    assert cs.shots(0.0, 10.0, [0.4, 5.0, 5.5, 9.8]) == [(0.0, 5.0), (5.0, 10.0)]
+    assert cs.shots(0.0, 0.8, [0.4]) == [(0.0, 0.8)]
+    assert cs.shots(2.0, 4.0, [1.0, 6.0]) == [(2.0, 4.0)]
+
+
+def test_missed_cut_is_flagged_box_too_big():
+    """Same person number kept over a cut, but the box jumps from the left to the right: box_too_big."""
+    rows = big(1, 0.0, 150.0, True, T[:50]) + big(1, 450.0, 150.0, True, T[50:])
+    plan = cs.plan_video([dict(video="V", lines="1", signer="A", start="1", end="9")], {1: rows})
+    assert len(plan) == 1 and "box_too_big" in plan[0]["flags"]

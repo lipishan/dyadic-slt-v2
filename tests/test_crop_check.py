@@ -34,3 +34,13 @@ def test_pictures_are_inlined(tmp_path):
     p = tmp_path / "a.jpg"
     p.write_bytes(b"\xff\xd8hello")
     assert cc.inline(str(p)).startswith("data:image/jpeg;base64,/9ho")
+
+
+def test_multi_shot_cards_have_their_own_ids():
+    shots = [dict(ROWS[1], lines="13", shot=k, n_shots=2, shot_start=a, shot_end=b, flags=f)
+             for k, a, b, f in ((1, 100.0, 110.0, ""), (2, 110.0, 130.0, "box_too_big"))]
+    assert [cc.card_id(r) for r in cc.cards_from_plan(shots)] == ["V|13|2"]
+    assert len(cc.cards_from_plan(shots, {("V", "13")})) == 2                 # answered before: both shots again
+    assert cc.card_id(ROWS[0]) == "V|82-83" and abs(cc.times(shots[1])[1] - 120.0) < 1e-9
+    page = cc.build_page(cc.cards_from_plan(shots), {})
+    assert "shot 2 of 2" in page and "video,lines,shot,answer" in page

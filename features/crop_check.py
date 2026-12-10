@@ -4,7 +4,13 @@ crop box drawn in red. One click per card. No YouTube, no times (user, 2026-12-0
 Usage:
   python features/crop_check.py --plan crops_plan.csv --videos_dir /path/to/videos --out crop_check.html
 The pictures are inside the HTML file, so it can be opened anywhere on its own. Answers are kept in the browser; "Download answers" saves crop_check_answers.csv
-(columns: video, lines, answer, note).
+(columns: video, lines, shot, answer, note, x1, y1, x2, y2).
+
+Camera cuts (user, 2026-12-10): the plan has one row per SHOT. A unit with one shot keeps its old card id
+(video|lines), so answers given before still count. A unit with several shots gets one card per shot
+(video|lines|shot), and a drawn box belongs to that shot only. Units that were answered before (saved
+answers in decisions/crop_check/) and now have several shots come back once, one card per shot, because
+the old answer was given on the one big box.
 """
 import argparse
 import base64
@@ -31,8 +37,17 @@ def still_cmd(ff, video, t, box, out_jpg, width=360):
             "-vf", f"{draw},scale={width}:-2", out_jpg]
 
 
-def cards_from_plan(rows):
-    return [r for r in rows if r.get("flags")]
+def card_id(r):
+    if str(r.get("n_shots") or "1") == "1":
+        return f"{r['video']}|{r['lines']}"
+    return f"{r['video']}|{r['lines']}|{r['shot']}"
+
+
+def cards_from_plan(rows, old_answers=()):
+    """Flagged shots, plus every shot of a multi-shot unit that has an old (unit-level) answer."""
+    recheck = {(r["video"], r["lines"]) for r in rows if str(r.get("n_shots") or "1") != "1"
+               and (r["video"], r["lines"]) in old_answers}
+    return [r for r in rows if r.get("flags") or (r["video"], r["lines"]) in recheck]
 
 
 def frame_size(video, ff=None):
@@ -55,8 +70,18 @@ def frame_size(video, ff=None):
 
 
 def times(r):
-    s, e = float(r["start"]), float(r["end"])
+    s, e = float(r.get("shot_start") or r["start"]), float(r.get("shot_end") or r["end"])
     return [s + 0.1 * (e - s), (s + e) / 2, e - 0.1 * (e - s)]
+
+
+def span(r):
+    t = times(r)
+    return (t[2] - t[0]) / 0.8
+
+
+def shot_label(r):
+    n = str(r.get("n_shots") or "1")
+    return "" if n == "1" else f" <b>shot {r['shot']} of {n}</b>"
 
 
 def inline(path):
@@ -76,9 +101,9 @@ function count(){const n=document.querySelectorAll('.card').length;
   const d=[...document.querySelectorAll('.card')].filter(c=>(A[c.dataset.id]||{}).answer).length;
   document.getElementById('n').textContent=d+' of '+n+' answered';
   document.querySelectorAll('.card').forEach(c=>c.classList.toggle('done',!!(A[c.dataset.id]||{}).answer));}
-function dl(){let s='video,lines,answer,note,x1,y1,x2,y2\\n';
-  for(const [id,a] of Object.entries(A)){const [v,l]=id.split('|');const b=a.box||['','','',''];
-    s+=[v,l,a.answer||'',(a.note||'').replace(/"/g,'""'),...b].map(x=>'"'+x+'"').join(',')+'\\n';}
+function dl(){let s='video,lines,shot,answer,note,x1,y1,x2,y2\\n';
+  for(const [id,a] of Object.entries(A)){const [v,l,sh]=id.split('|');const b=a.box||['','','',''];
+    s+=[v,l,sh||'',a.answer||'',(a.note||'').replace(/"/g,'""'),...b].map(x=>'"'+x+'"').join(',')+'\\n';}
   const b=new Blob([s],{type:'text/csv'});const u=document.createElement('a');
   u.href=URL.createObjectURL(b);u.download='crop_check_answers.csv';u.click();}
 // drag a box on the middle picture -> answer "drawn", box in video pixels
@@ -117,7 +142,7 @@ button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color
              "them on the <b>middle</b> picture. <span id='n'></span> "
              f"<button onclick='dl()'>Download answers</button></p>"]
     for r in cards:
-        cid = f"{r['video']}|{r['lines']}"
+        cid = card_id(r)
         vw, vh = sizes.get(r["video"], (0, 0))
         pics = img.get(cid, [])
         def tag(k, p):
@@ -130,8 +155,8 @@ button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color
         btn = "".join(f"<button data-v='{v}' onclick=\"pick('{html.escape(cid)}','{v}')\">{lab}</button>"
                       for v, lab in OPTIONS)
         parts.append(f"<div class='card' data-id='{html.escape(cid)}'><b>{html.escape(r['video'])} line "
-                     f"{html.escape(r['lines'])}</b>: {html.escape(r['signer'])} "
-                     f"({float(r['start']):.1f}–{float(r['end']):.1f} s) <span class='f'>{html.escape(r['flags'])}"
+                     f"{html.escape(r['lines'])}</b>{shot_label(r)}: {html.escape(r['signer'])} "
+                     f"({times(r)[0] - 0.1 * span(r):.1f}–{times(r)[2] + 0.1 * span(r):.1f} s) <span class='f'>{html.escape(r['flags'])}"
                      f"</span><div class='imgs'>{ims or '<i>no pictures</i>'}</div>{btn} "
                      f"<input placeholder='note' oninput=\"note('{html.escape(cid)}',this.value)\"> <span class='bx'></span></div>")
     return "\n".join(parts) + "</body></html>"
@@ -144,7 +169,9 @@ def main():
     ap.add_argument("--out", default="crop_check.html")
     ap.add_argument("--ffmpeg")
     a = ap.parse_args()
-    cards = cards_from_plan(list(csv.DictReader(open(a.plan, encoding="utf-8"))))
+    from cut_clips import read_answers
+    old = {(v, l) for (v, l, sh) in read_answers() if sh == ""}
+    cards = cards_from_plan(list(csv.DictReader(open(a.plan, encoding="utf-8"))), old)
     ff = find_ffmpeg(a.ffmpeg)
     img_dir = os.path.splitext(a.out)[0] + "_img"
     os.makedirs(img_dir, exist_ok=True)
@@ -153,7 +180,7 @@ def main():
         print("NO PICTURES: ffmpeg not found. In this environment run  pip install imageio-ffmpeg  "
               "or give --ffmpeg /path/to/ffmpeg")
     for r in cards:
-        cid = f"{r['video']}|{r['lines']}"
+        cid = card_id(r)
         video = find_video(a.videos_dir, r["video"])
         if not video:
             no_video.add(r["video"])
@@ -162,7 +189,8 @@ def main():
         if r["video"] not in sizes:
             sizes[r["video"]] = frame_size(video, ff) or (0, 0)
         for k, t in enumerate(times(r)):
-            name = f"{r['video']}_{r['lines'].replace(' ', '')}_{k}.jpg"
+            box = "-".join(str(int(float(r[c]))) for c in ("x1", "y1", "x2", "y2"))   # new box -> new picture
+            name = f"{cid.replace('|', '_').replace(' ', '')}_{box}_{k}.jpg"
             out = os.path.join(img_dir, name)
             if not os.path.exists(out):
                 res = subprocess.run(still_cmd(ff, video, t, (r["x1"], r["y1"], r["x2"], r["y2"]), out),

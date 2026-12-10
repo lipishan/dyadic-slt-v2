@@ -52,8 +52,37 @@ def test_drawn_box_is_used_with_padding(tmp_path):
     (d / "a.csv").write_text('video,lines,answer,note,x1,y1,x2,y2\n"V","40","drawn","","10","20","110","220"\n'
                              '"V","41","ok","","","","",""\n', encoding="utf-8")
     ans = cc.read_answers(str(d))
-    assert ans[("V", "40")] == ("drawn", (10.0, 20.0, 110.0, 220.0)) and ans[("V", "41")] == "ok"
+    assert ans[("V", "40", "")] == ("drawn", (10.0, 20.0, 110.0, 220.0)) and ans[("V", "41", "")] == "ok"
     tracks = {1: person(1, 0.0, False, T), 2: person(2, 400.0, False, T)}
-    r, st = cc.apply_answer(dict(ROW), ans[("V", "40")], tracks)
+    r, st = cc.apply_answer(dict(ROW), ans[("V", "40", "")], tracks)
     assert st == "ok_drawn_box" and (r["x1"], r["y1"], r["x2"], r["y2"]) == (0.0, 0.0, 125.0, 250.0)
     assert r["track_id"] == 1                                       # the person under the drawn box
+
+
+SHOTS = [dict(ROW, lines="13", start="1", end="9", shot=1, n_shots=2, shot_start=1.0, shot_end=4.95,
+              track_id="1", x1="0", y1="0", x2="600", y2="400", flags=""),
+         dict(ROW, lines="13", start="1", end="9", shot=2, n_shots=2, shot_start=4.95, shot_end=9.0,
+              track_id="3", x1="320", y1="0", x2="620", y2="400", flags="unclear_signer")]
+
+
+def test_answers_per_shot_and_old_answers():
+    old = {("V", "13", ""): ("drawn", (0.0, 0.0, 100.0, 100.0))}            # drawn on the middle (5.0 s)
+    assert cc.answer_for(SHOTS[0], old) == "" and cc.answer_for(SHOTS[1], old) == old[("V", "13", "")]
+    assert cc.answer_for(SHOTS[0], {("V", "13", ""): "wrong_person"}) == ""   # old non-box answer: re-ask
+    assert cc.answer_for(SHOTS[1], {("V", "13", "2"): "ok"}) == "ok"
+    assert cc.answer_for(dict(ROW), {("V", "40", ""): "unsure"}) == "unsure"  # one-shot unit: old answer counts
+
+
+def test_unit_with_two_shots_is_cut_in_two_parts():
+    row, parts, s2, e2 = cc.plan_unit([dict(r) for r in SHOTS], {}, {})
+    assert row["n_shots"] == 2 and row["status"] == "ok" and s2 == 0.7 and abs(e2 - 9.3) < 1e-9
+    assert [(round(a, 2), round(b, 2)) for a, b, _ in parts] == [(0.7, 4.95), (4.95, 9.3)]
+    cmd = cc.cut_shots_cmd("ffmpeg", "v.mp4", s2, e2, parts, "o.mp4")
+    g = cmd[cmd.index("-filter_complex") + 1]
+    assert "split=2" in g and "trim=start=0.000:end=4.250" in g and "concat=n=2" in g
+    assert "scale=600:400:force_original_aspect_ratio=decrease,pad=600:400" in g
+
+
+def test_shot_answered_not_visible_is_left_out():
+    row, parts, _, _ = cc.plan_unit([dict(r) for r in SHOTS], {("V", "13", "1"): "not_visible"}, {})
+    assert len(parts) == 1 and row["status"] == "ok_some_shots_left_out" and parts[0][0] == 4.95
