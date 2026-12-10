@@ -7,7 +7,12 @@ Each memory entry: turn_id, signer, rel (self / partner), dist (1 = the turn jus
 and the unit ids it consists of. Memory-only videos and non-target units appear only as memory.
 All earlier turns are listed; the model applies its own bank cap.
 
-Usage:  python data/build_lists.py --dataset dataset/dyadasl_v1.csv --out_dir lists/
+With --clips (clips/clips.csv from features/cut_clips.py; user, 2026-12-10):
+  no clip (not visible, static image, nobody)  -> not a target, and left out of memory (nothing to see)
+  crop check "unsure"                          -> memory only (clip kept, not a target)
+  no row in clips.csv (not cut yet)            -> treated as no clip, and counted in the summary
+
+Usage:  python data/build_lists.py --dataset dataset/dyadasl_v1.1.csv --clips clips/clips.csv --out_dir lists/
 Writes  lists/dyadasl_v1_{train,valid,test}.jsonl
 """
 import argparse
@@ -45,6 +50,28 @@ def history_for(unit, turns):
                  dist=i + 1, start=t["start"], end=t["end"], units=t["units"]) for i, t in enumerate(past)]
 
 
+def read_clips(path):
+    """clips.csv -> {(video, lines): status}"""
+    return {(r["video"], r["lines"]): r["status"] for r in csv.DictReader(open(path, encoding="utf-8"))}
+
+
+def apply_clips(rows, clips):
+    """Drop units without a clip; units with an unsure crop become memory only. -> (rows, counts)"""
+    out, n = [], defaultdict(int)
+    for r in rows:
+        st = clips.get((r["video"], r["lines"]))
+        if st is None or st.startswith("no_clip"):
+            n["no row in clips.csv" if st is None else "no clip"] += 1
+            n[f"targets lost ({r['split']})"] += r["target"] == "yes"
+            continue
+        if st == "check_unsure" and r["target"] == "yes":
+            r = dict(r, target="no", target_reason="crop unsure")
+            n["unsure crop -> memory only"] += 1
+            n[f"targets lost ({r['split']})"] += 1
+        out.append(r)
+    return out, dict(n)
+
+
 def build(rows):
     """dataset rows -> {split: [examples]}"""
     vids = defaultdict(list)
@@ -67,8 +94,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", default="dataset/dyadasl_v1.csv")
     ap.add_argument("--out_dir", default="lists")
+    ap.add_argument("--clips", help="clips/clips.csv: leave out units without a clip, unsure crops -> memory only")
     a = ap.parse_args()
     rows = list(csv.DictReader(open(a.dataset, encoding="utf-8")))
+    if a.clips:
+        rows, n = apply_clips(rows, read_clips(a.clips))
+        print("clips: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
     name = os.path.splitext(os.path.basename(a.dataset))[0]
     os.makedirs(a.out_dir, exist_ok=True)
     for split, ex in sorted(build(rows).items()):

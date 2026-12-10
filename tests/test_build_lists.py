@@ -48,3 +48,12 @@ def test_repo_dataset_builds():
     for split in out.values():
         for e in split:
             assert all(h["end"] < turn_start[(e["video"], e["turn_id"])] for h in e["history"])
+
+
+def test_clips_decide_targets_and_memory():
+    import build_lists as bl
+    rows = [dict(video="V", lines=str(i), split="test", target="yes", target_reason="") for i in range(4)]
+    clips = {("V", "0"): "ok", ("V", "1"): "no_clip_signer_not_visible", ("V", "2"): "check_unsure"}
+    out, n = bl.apply_clips(rows, clips)
+    assert [(r["lines"], r["target"]) for r in out] == [("0", "yes"), ("2", "no")]
+    assert n == {"no clip": 1, "no row in clips.csv": 1, "unsure crop -> memory only": 1, "targets lost (test)": 3}
