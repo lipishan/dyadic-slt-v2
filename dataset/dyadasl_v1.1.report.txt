@@ -1,0 +1,47 @@
+DyadASL v1.1: 3474 units (+34 vs v1), 131 videos; 43 videos rebuilt with the tool's second opinion (874 units there, 840 in v1)
+Targets per split: train 2295 (v1 2267), valid 319 (v1 319), test 740 (v1 740)
+Automatic rules in the rebuilt videos: auto:annotator2 84, auto:memory_only 6, auto:tool_only_kept 12
+Not a target in the rebuilt videos: suspicious, not confirmed in review 6, signer role several 1
+Earlier answers that matched no unit in the rebuilt videos (1): C|B4XU0pvsu4c|5
+
+Log:
+0PLn8uUA_yw 25: C start_off -> 447.81-494.86
+0PLn8uUA_yw 38: C start_off -> 916.05-981.38
+17Lz0loQC0k 2: C start_off -> 12.11-12.98
+5p0kOXj1Q_0 12: C end_off -> 309.58-311.83
+B4XU0pvsu4c 15: C end_off -> 178.58-194.59
+FAZqz9sI_N4 9: C end_off -> 129.88-132.46
+Kg_IAycuXfs 30: C ok
+MfBqul119V0 15: C ok
+X0mBweQFPpQ 32: C ok
+qTzPNghd_4s 1: C ok
+xMKtEOWjKlI 13: C ok
+0LHRu1v8Jsg tool 20: name 'Dr. Liann Osborne' -> 'Liann Osborne'
+Kg_IAycuXfs 30: name 'Callie Frye' -> 'Callie'
+NBYkNpKc12M tool 22: name 'Callie Frye' -> 'Callie'
+ZnGuie3gAXo tool 19: name 'Renca Dunn' -> 'Renca'
+_YQlFf_-Pws tool 106: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 124: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 142: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 157: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 161: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 220: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 294: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+_YQlFf_-Pws tool 309: name 'Convo interpreter (for Joe Morelle)' -> 'Congressman Joe Morelle' (interpreter_for)
+ur-HzfnbPSI tool 71: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 72: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 73: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 74: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 75: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 76: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 77-78: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 79: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 80: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 81-82: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 83: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 84: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 85-86: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 87: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 88: name 'Dr. IV Mirus' -> 'Mirus'
+ur-HzfnbPSI tool 89: name 'Dr. IV Mirus' -> 'Mirus'
+xMKtEOWjKlI 13: name 'Mia Sanchez' -> 'Mia'
