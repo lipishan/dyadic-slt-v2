@@ -24,6 +24,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
    read transcripts; review section B "missing lines" is gone).
 10. **Commands only when the user is ready for them** (user, 2026-12-09). Do not end every reply with
     run commands; they bury the discussion. Give them when the user asks or says they are ready to run.
+11. **Commands start with `git pull`**, never with `cd` (user, 2026-12-10).
+12. **Plain, short language** (user, 2026-12-10): simple words a non-specialist understands; give context
+    only where it is needed; no long explanations.
+13. **Plan before fixing** (user, 2026-12-10): when a step keeps producing new mistakes, stop patching case
+    by case. List the possible failure types, test the method on a fixed sample, decide, then build.
 
 ## Paper motivation and citations
 Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
