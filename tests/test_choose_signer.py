@@ -162,3 +162,30 @@ def test_a_short_dropout_of_one_person_is_not_a_cut():
     gap = T[:40] + T[43:]
     tracks = {1: person(1, 0.0, True, T), 2: person(2, 400.0, False, gap)}
     assert cs.find_cuts(tracks) == []
+
+
+def test_edge_trim_at_a_cut_next_to_the_other_turn():
+    """Like 5XDn22CL-ig 57: the picture switches to Cordano 0.9 s before Alex's unit ends; Cordano's unit starts
+    at Alex's end -> Alex's unit ends at the cut. The annotated times are kept."""
+    units = [dict(video="V", lines="57", signer="Alex", start="2", end="6"),
+             dict(video="V", lines="58", signer="Cordano", start="6", end="9")]
+    tracks = {1: person(1, 0.0, True, T[:52]), 2: person(2, 400.0, True, T[52:])}   # cut at 5.15 s
+    plan = {r["lines"]: r for r in cs.plan_video(units, tracks)}
+    a = plan["57"]
+    assert a["end"] == 5.15 and a["ann_end"] == "6" and a["trim"] == "end 0.85" and a["n_shots"] == 1
+    assert plan["58"]["start"] == 6.0 and plan["58"]["trim"] == ""      # the cut is before 58 starts
+
+
+def test_no_trim_without_a_neighbouring_turn_or_when_the_camera_goes_back_and_forth():
+    u = dict(video="V", lines="1", signer="A", start="2", end="6")
+    other = dict(video="V", lines="2", signer="B", start="6", end="9")
+    assert cs.edge_trim(u, [u], [5.0]) == (2.0, 6.0, [], [])                       # nobody else near
+    assert cs.edge_trim(u, [u, other], [4.5, 5.5]) == (2.0, 6.0, [], ["edge_back_and_forth"])
+    assert cs.edge_trim(u, [u, other], [5.5])[1:3] == (5.5, ["end 0.50"])
+
+
+def test_a_cut_before_a_short_unit_is_not_an_edge_cut():
+    """31FNb7MTR34 6: a 0.5-s unit at 35.08 s; the cut at 33.69 s is before it, not near its end."""
+    u = dict(video="V", lines="6", signer="Troy", start="35.083", end="35.625")
+    prev = dict(video="V", lines="5", signer="Renca", start="33.75", end="34.958")
+    assert cs.edge_trim(u, [prev, u], [33.688]) == (35.083, 35.625, [], [])

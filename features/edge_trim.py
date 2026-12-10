@@ -44,9 +44,9 @@ def candidates(units, cuts):
     for u in units:
         s, e = float(u["start"]), float(u["end"])
         others = [o for o in units if o["signer"] != u["signer"]]
-        end_cuts = [(c, o) for c in cuts if e - WINDOW <= c < e for o in others
+        end_cuts = [(c, o) for c in cuts if max(s, e - WINDOW) < c < e for o in others
                     if abs(float(o["start"]) - c) <= SLACK]
-        start_cuts = [(c, o) for c in cuts if s < c <= s + WINDOW for o in others
+        start_cuts = [(c, o) for c in cuts if s < c <= min(e, s + WINDOW) for o in others
                       if abs(float(o["end"]) - c) <= SLACK]
         if end_cuts:
             c, o = min(end_cuts, key=lambda co: abs(float(co[1]["start"]) - co[0]))

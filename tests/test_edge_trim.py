@@ -28,3 +28,9 @@ def test_sample_takes_up_to_four_per_size_bin():
     assert len(s) == 4 + 1 + 1 + 2 and s == et.sample(cands)
     page = et.build_page(s, {})
     assert page.count("class='card'") == 8 and "edge_trim_answers.csv" in page
+
+
+def test_cut_outside_the_unit_is_no_candidate():
+    u = [dict(video="V", lines="6", signer="Troy", start="35.083", end="35.625"),
+         dict(video="V", lines="5", signer="Renca", start="33.75", end="34.958")]
+    assert [x for x in et.candidates(u, [33.688]) if x["lines"] == "6"] == []

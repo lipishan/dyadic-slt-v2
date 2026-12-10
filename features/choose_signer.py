@@ -29,6 +29,12 @@ A second kind of cut: the NUMBER of people on screen changes and stays changed f
 with sliding animations, and the tracker can hand a person's number to someone else (31FNb7MTR34 at 145.6 s:
 Troy's number went to the interviewer), so rule (1)+(2) alone misses it. Short changes are smoothed out first.
 
+Edge trim (user, 2026-12-10, measured on 16 cases with features/edge_trim.py): when the camera cuts within
+EDGE s of a unit's end and another signer's unit starts within EDGE_SLACK s of that cut, the unit ends at the cut
+(mirror at the start). In 12 of 16 checked cases the signer stopped/started within milliseconds of the cut, which
+the clip padding (cut_clips.PAD_S) covers. Two or more cuts near that edge (camera going back and forth) -> no
+trim, flag edge_back_and_forth. The annotated times stay in ann_start / ann_end.
+
 Usage:
   python features/choose_signer.py --dataset dataset/dyadasl_v1.csv --tracks_dir tracks/ --out crops_plan.csv
 """
@@ -47,6 +53,9 @@ LOW = 0.3           # low_motion: below this share of the video's median signer 
 NEAR = 30.0         # chosen_by_position: only clear units within this many seconds
 SAME_PLACE = 0.5    # a new box overlapping an old box by more than this (IoU) means: same shot
 MIN_SHOT = 1.0      # seconds; shorter pieces are joined to a neighbour
+EDGE = 2.5          # edge trim: cuts this close to a unit edge (largest checked trim was 2.4 s, all fine)
+EDGE_SLACK = 1.0    # the neighbouring turn of another signer must start/end this close to the cut
+MIN_LEFT = 0.5      # never trim a unit below this length
 BIG = 2.5           # box_too_big: unpadded box area above this x the median single-frame box area
 
 
@@ -161,6 +170,31 @@ def shots(start, end, cuts):
     return list(zip(bounds, bounds[1:]))
 
 
+def edge_trim(u, units, cuts):
+    """-> (start, end, trims, flags) for one unit; trims like ['start 0.94']. See the top of this file."""
+    s, e = float(u["start"]), float(u["end"])
+    others = [o for o in units if o["signer"] != u["signer"]]
+    trims, flags = [], []
+    new_s, new_e = s, e
+    for side in ("start", "end"):
+        near = [c for c in cuts if s < c < e and (c <= s + EDGE if side == "start" else c >= e - EDGE)]
+        key = "end" if side == "start" else "start"           # the neighbour ends (start side) / starts (end side)
+        match = [c for c in near if any(abs(float(o[key]) - c) <= EDGE_SLACK for o in others)]
+        if not match:
+            continue
+        if len(near) > 1:
+            flags.append("edge_back_and_forth")
+            continue
+        if side == "start":
+            new_s = match[0]
+        else:
+            new_e = match[0]
+        trims.append(f"{side} {abs(match[0] - (s if side == 'start' else e)):.2f}")
+    if new_e - new_s < MIN_LEFT:
+        return s, e, [], flags
+    return round(new_s, 3), round(new_e, 3), trims, sorted(set(flags))
+
+
 def too_big(rows, box):
     """True if the (padded) box is much bigger than the person's usual single-frame box."""
     areas = sorted((r["x2"] - r["x1"]) * (r["y2"] - r["y1"]) for r in rows)
@@ -207,10 +241,11 @@ def plan_video(units, tracks):
     """units: dataset rows of one video -> plan rows (one per shot) with track, box and flags."""
     out, cuts = [], find_cuts(tracks)
     for u in units:
-        pieces = shots(float(u["start"]), float(u["end"]), cuts)
+        ts, te, trims, eflags = edge_trim(u, units, cuts)
+        pieces = shots(ts, te, cuts)
         for k, (a, b) in enumerate(pieces, 1):
             tid, margin, cover, box, motion, n = choose(tracks, a, b)
-            flags = []
+            flags = list(eflags)
             if tid is None:
                 flags.append("nobody")
             else:
@@ -220,7 +255,8 @@ def plan_video(units, tracks):
                     flags.append("tracking_lost")
                 if too_big([r for r in tracks[tid] if a <= r["time"] <= b], box):
                     flags.append("box_too_big")
-            out.append(dict(video=u["video"], lines=u["lines"], signer=u["signer"], start=u["start"], end=u["end"],
+            out.append(dict(video=u["video"], lines=u["lines"], signer=u["signer"], start=ts, end=te,
+                            ann_start=u["start"], ann_end=u["end"], trim=" ".join(trims),
                             shot=k, n_shots=len(pieces), shot_start=round(a, 3), shot_end=round(b, 3),
                             target=u.get("target", ""), track_id=tid if tid is not None else "", margin=margin,
                             coverage=cover, motion=motion, n_people=n, x1=box[0] if box else "",
@@ -251,7 +287,7 @@ def plan_video(units, tracks):
     return out
 
 
-FIELDS = ["video", "lines", "signer", "start", "end", "shot", "n_shots", "shot_start", "shot_end", "target", "track_id", "margin", "coverage", "motion", "n_people",
+FIELDS = ["video", "lines", "signer", "start", "end", "ann_start", "ann_end", "trim", "shot", "n_shots", "shot_start", "shot_end", "target", "track_id", "margin", "coverage", "motion", "n_people",
           "x1", "y1", "x2", "y2", "flags"]
 
 
@@ -278,7 +314,9 @@ def main():
     c = Counter(fl for r in rows for fl in r["flags"].split())
     n_units = len({(r["video"], r["lines"]) for r in rows})
     n_cut = len({(r["video"], r["lines"]) for r in rows if r["n_shots"] > 1})
-    print(f"{n_units} units planned, {n_cut} with a camera cut ({len(rows)} shots); hard shots: " + (", ".join(f"{k} {n}" for k, n in c.most_common()) or "none"))
+    n_trim = len({(r["video"], r["lines"]) for r in rows if r["trim"]})
+    print(f"{n_units} units planned, {n_trim} trimmed at an edge, {n_cut} with a camera cut ({len(rows)} shots); "
+          "hard shots: " + (", ".join(f"{k} {n}" for k, n in c.most_common()) or "none"))
     if missing:
         print(f"no tracks yet for {len(missing)} videos (run track_people.py): {' '.join(missing[:10])}"
               + (" ..." if len(missing) > 10 else ""))
