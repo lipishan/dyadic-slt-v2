@@ -62,7 +62,7 @@ def track_video(path, model_name="yolo11n-pose.pt", stride=3, device=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--videos_dir", required=True)
-    ap.add_argument("--out_dir", default="tracks")
+    ap.add_argument("--out_dir", default="data-bin/dyadasl/crops/tracks")
     ap.add_argument("--videos", nargs="*", default=[])
     ap.add_argument("--dataset", help="take the video list from this dataset csv")
     ap.add_argument("--model", default="yolo11n-pose.pt")

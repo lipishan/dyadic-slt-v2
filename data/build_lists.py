@@ -102,12 +102,14 @@ def build(rows):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", default="dataset/dyadasl_v1.csv")
-    ap.add_argument("--out_dir", default="lists")
-    ap.add_argument("--clips", help="clips/clips.csv: leave out units without a clip, unsure crops -> memory only")
+    ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv")
+    ap.add_argument("--out_dir", default="data-bin/dyadasl/lists")
+    ap.add_argument("--clips", default="data-bin/dyadasl/clips/clips.csv", help="clips/clips.csv: leave out units without a clip, unsure crops -> memory only")
     a = ap.parse_args()
     rows = list(csv.DictReader(open(a.dataset, encoding="utf-8")))
     if a.clips:
+        if not os.path.exists(a.clips):
+            raise SystemExit(f"{a.clips} not found: cut the clips first (features/cut_clips.py), or give --clips")
         rows, n = apply_clips(rows, read_clips(a.clips), read_memory_only())
         print("clips: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
     name = os.path.splitext(os.path.basename(a.dataset))[0]

@@ -248,10 +248,10 @@ FIELDS = ["video", "lines", "signer", "target", "status", "clip", "clip_start", 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--plan", default="crops_plan.csv")
-    ap.add_argument("--tracks_dir", default="tracks")
+    ap.add_argument("--plan", default="data-bin/dyadasl/crops/crops_plan.csv")
+    ap.add_argument("--tracks_dir", default="data-bin/dyadasl/crops/tracks")
     ap.add_argument("--videos_dir", required=True)
-    ap.add_argument("--out_dir", default="clips")
+    ap.add_argument("--out_dir", default="data-bin/dyadasl/clips")
     ap.add_argument("--ffmpeg")
     ap.add_argument("--dry_run", action="store_true", help="write clips.csv only, cut nothing")
     a = ap.parse_args()

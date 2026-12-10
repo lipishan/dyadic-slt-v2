@@ -134,8 +134,8 @@ video{display:block;margin:6px 0}"""
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", default="dataset/dyadasl_v1.csv")
-    ap.add_argument("--tracks_dir", default="tracks")
+    ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv")
+    ap.add_argument("--tracks_dir", default="data-bin/dyadasl/crops/tracks")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--page")
     ap.add_argument("--videos_dir")

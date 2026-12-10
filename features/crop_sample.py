@@ -145,7 +145,7 @@ def score(units, answers):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--plan", default="crops_plan.csv")
+    ap.add_argument("--plan", default="data-bin/dyadasl/crops/crops_plan.csv")
     ap.add_argument("--videos_dir")
     ap.add_argument("--out", default="crop_sample.html")
     ap.add_argument("--score", help="crop_sample_answers.csv: compare with the plan instead of building")

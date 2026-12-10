@@ -97,7 +97,11 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - Lists: `data/build_lists.py --dataset dataset/dyadasl_v1.1.csv --clips clips/clips.csv` -> train 2,239 /
   valid 317 / test 732 targets. Left out completely (no target, not in memory): no clip, unsure crops, and
   units in `decisions/left_out_units.csv` (signing hidden in a left-out shot).
-- Next: SHuBERT on `clips/` (user, all layers), model code (Claude).
+- **Folder layout (user, 2026-12-10): all input data in `data-bin/dyadasl/`** (not in git; script defaults
+  point here): `clips/` (final crops `VIDEO/VIDEO__LINES.mp4` + `clips.csv`), `lists/` (training lists),
+  `crops/` (`tracks/`, `crops_plan.csv`), `annotations/` (merges, tool files, agreement, signer names).
+  In git (small, versioned, read by the code): `dataset/`, `splits/`, `decisions/`.
+- Next: SHuBERT on `data-bin/dyadasl/clips/` (user, all layers), model code (Claude).
 
 ## Data status (2026-11-25)
 - **Annotation sources:** annotator 2 (a student, not fully trusted) and annotator 1 (an automatic

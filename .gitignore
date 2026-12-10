@@ -2,3 +2,8 @@ __pycache__/
 .pytest_cache/
 *.pyc
 checked/
+# data and generated files live outside git (user, 2026-12-10)
+data-bin/
+archive/
+*.html
+yolo11n-pose.pt

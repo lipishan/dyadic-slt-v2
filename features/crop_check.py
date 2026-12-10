@@ -174,7 +174,7 @@ button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--plan", default="crops_plan.csv")
+    ap.add_argument("--plan", default="data-bin/dyadasl/crops/crops_plan.csv")
     ap.add_argument("--videos_dir", required=True)
     ap.add_argument("--out", default="crop_check.html")
     ap.add_argument("--ffmpeg")

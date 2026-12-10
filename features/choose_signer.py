@@ -293,9 +293,9 @@ FIELDS = ["video", "lines", "signer", "start", "end", "ann_start", "ann_end", "t
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", default="dataset/dyadasl_v1.csv")
-    ap.add_argument("--tracks_dir", default="tracks")
-    ap.add_argument("--out", default="crops_plan.csv")
+    ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv")
+    ap.add_argument("--tracks_dir", default="data-bin/dyadasl/crops/tracks")
+    ap.add_argument("--out", default="data-bin/dyadasl/crops/crops_plan.csv")
     a = ap.parse_args()
     units = defaultdict(list)
     for r in csv.DictReader(open(a.dataset, encoding="utf-8")):
