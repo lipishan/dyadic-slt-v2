@@ -11,6 +11,8 @@ With --clips (clips/clips.csv from features/cut_clips.py; user, 2026-12-10):
   no clip (not visible, static image, nobody)  -> not a target, and left out of memory (nothing to see)
   crop check "unsure"                          -> memory only (clip kept, not a target)
   no row in clips.csv (not cut yet)            -> treated as no clip, and counted in the summary
+  listed in decisions/memory_only_units.csv    -> memory only (a left-out shot had signing we cannot see,
+                                                  so the text has words the clip does not show)
 
 Usage:  python data/build_lists.py --dataset dataset/dyadasl_v1.1.csv --clips clips/clips.csv --out_dir lists/
 Writes  lists/dyadasl_v1_{train,valid,test}.jsonl
@@ -55,8 +57,15 @@ def read_clips(path):
     return {(r["video"], r["lines"]): r["status"] for r in csv.DictReader(open(path, encoding="utf-8"))}
 
 
-def apply_clips(rows, clips):
-    """Drop units without a clip; units with an unsure crop become memory only. -> (rows, counts)"""
+MEMORY_ONLY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "decisions", "memory_only_units.csv")
+
+
+def read_memory_only(path=MEMORY_ONLY):
+    return {(r["video"], r["lines"]) for r in csv.DictReader(open(path, encoding="utf-8"))} if os.path.exists(path) else set()
+
+
+def apply_clips(rows, clips, memory_only=frozenset()):
+    """Drop units without a clip; unsure crops and listed units become memory only. -> (rows, counts)"""
     out, n = [], defaultdict(int)
     for r in rows:
         st = clips.get((r["video"], r["lines"]))
@@ -67,6 +76,10 @@ def apply_clips(rows, clips):
         if st == "check_unsure" and r["target"] == "yes":
             r = dict(r, target="no", target_reason="crop unsure")
             n["unsure crop -> memory only"] += 1
+            n[f"targets lost ({r['split']})"] += 1
+        elif (r["video"], r["lines"]) in memory_only and r["target"] == "yes":
+            r = dict(r, target="no", target_reason="signing hidden in a left-out shot")
+            n["hidden signing -> memory only"] += 1
             n[f"targets lost ({r['split']})"] += 1
         out.append(r)
     return out, dict(n)
@@ -98,7 +111,7 @@ def main():
     a = ap.parse_args()
     rows = list(csv.DictReader(open(a.dataset, encoding="utf-8")))
     if a.clips:
-        rows, n = apply_clips(rows, read_clips(a.clips))
+        rows, n = apply_clips(rows, read_clips(a.clips), read_memory_only())
         print("clips: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
     name = os.path.splitext(os.path.basename(a.dataset))[0]
     os.makedirs(a.out_dir, exist_ok=True)

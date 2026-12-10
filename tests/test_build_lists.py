@@ -57,3 +57,12 @@ def test_clips_decide_targets_and_memory():
     out, n = bl.apply_clips(rows, clips)
     assert [(r["lines"], r["target"]) for r in out] == [("0", "yes"), ("2", "no")]
     assert n == {"no clip": 1, "no row in clips.csv": 1, "unsure crop -> memory only": 1, "targets lost (test)": 3}
+
+
+def test_listed_units_become_memory_only():
+    import build_lists as bl
+    rows = [dict(video="V", lines=str(i), split="train", target="yes", target_reason="") for i in range(2)]
+    out, n = bl.apply_clips(rows, {("V", "0"): "ok_some_shots_left_out", ("V", "1"): "ok"}, {("V", "0")})
+    assert [(r["lines"], r["target"]) for r in out] == [("0", "no"), ("1", "yes")]
+    assert n["hidden signing -> memory only"] == 1
+    assert ("Kg_IAycuXfs", "22") in bl.read_memory_only()
