@@ -29,8 +29,9 @@ def test_moving_person_is_the_signer_and_box_is_padded():
 def test_flags_unclear_lost_nobody_low_motion():
     both = {1: person(1, 0.0, True, T), 2: person(2, 400.0, True, T)}
     assert cs.choose(both, 0, 5)[1] < cs.MARGIN                     # both move: unclear
-    gappy = {1: person(1, 0.0, True, T[:20]), 2: person(2, 400.0, False, T)}
-    units = [dict(video="V", lines="1", signer="Alex", start="0", end="5"),     # 1 seen only 0-1.9 s
+    flicker = [t for i, t in enumerate(T) if i % 8 < 3]                  # 1 seen 0.3 s of every 0.8 s
+    gappy = {1: person(1, 0.0, True, flicker), 2: person(2, 400.0, False, T)}
+    units = [dict(video="V", lines="1", signer="Alex", start="0", end="5"),     # 1 seen in 3/8 of the frames
              dict(video="V", lines="2", signer="Alex", start="6", end="9"),     # only 2 is there
              dict(video="V", lines="3", signer="Bo", start="20", end="25")]     # nobody
     plan = {r["lines"]: r for r in cs.plan_video(units, gappy)}
