@@ -21,7 +21,9 @@ Usage:
   python features/cut_clips.py --plan crops_plan.csv --tracks_dir tracks/ --videos_dir /path/to/videos \\
       --out_dir clips/
 Writes clips/VIDEO/VIDEO__LINES.mp4 and clips/clips.csv (one row per unit; status ok / no_clip_* / ...).
-A clip that already exists is not cut again, so a stopped run can resume.
+A clip that already exists is not cut again (a stopped run can resume), UNLESS the way it should be cut changed
+since (e.g. a check-page answer gave a new box): clips.csv keeps a `cut_key` per clip (times + boxes), and a clip
+whose key differs is cut again (user, 2026-12-10: cut everything first, check afterwards, then re-run).
 """
 import argparse
 import csv
@@ -183,6 +185,18 @@ def cut_shots_cmd(ff, video, start, end, parts, out):
             "-crf", "18", out]
 
 
+def cut_key(s2, e2, parts):
+    """How a clip is cut: times and boxes. A different key on a later run means: cut it again."""
+    return f"{s2:.3f}-{e2:.3f}|" + ";".join(f"{a:.3f}-{b:.3f}:" + ",".join(str(int(float(v))) for v in box)
+                                           for a, b, box in parts)
+
+
+def old_keys(path):
+    if not os.path.exists(path):
+        return {}
+    return {(r["video"], r["lines"]): r.get("cut_key", "") for r in csv.DictReader(open(path, encoding="utf-8"))}
+
+
 def plan_unit(shot_rows, answers, tracks):
     """All shot rows of one unit -> (manifest row, cut parts [(t0, t1, box)], clip start, clip end).
     No parts means no clip (status says why)."""
@@ -227,7 +241,7 @@ def plan_unit(shot_rows, answers, tracks):
 
 
 FIELDS = ["video", "lines", "signer", "target", "status", "clip", "clip_start", "clip_end", "start", "end",
-          "snapped", "n_shots", "shots", "track_id", "x1", "y1", "x2", "y2", "flags", "check_answer"]
+          "snapped", "n_shots", "shots", "track_id", "x1", "y1", "x2", "y2", "flags", "check_answer", "cut_key"]
 
 
 def main():
@@ -248,7 +262,8 @@ def main():
     for r in plan:
         units.setdefault((r["video"], r["lines"]), []).append(r)
     from collections import Counter
-    tracks_cache, out_rows = {}, []
+    tracks_cache, out_rows, recut = {}, [], 0
+    before = old_keys(os.path.join(a.out_dir, "clips.csv"))
     for (v, lines), shot_rows in units.items():
         if v not in tracks_cache:
             p = os.path.join(a.tracks_dir, f"{v}.csv")
@@ -257,7 +272,11 @@ def main():
         if parts:
             rel = os.path.join(v, clip_name(v, lines))
             row["clip"] = rel
+            row["cut_key"] = cut_key(s2, e2, parts)
             out = os.path.join(a.out_dir, rel)
+            if os.path.exists(out) and before.get((v, lines), row["cut_key"]) != row["cut_key"] and not a.dry_run:
+                os.remove(out)
+                recut += 1
             video = find_video(a.videos_dir, v)
             if not video:
                 row["status"] = "no_clip_video_not_found"
@@ -282,7 +301,7 @@ def main():
     c = Counter(r["status"] for r in out_rows)
     print(f"{len(out_rows)} units: " + ", ".join(f"{k} {n}" for k, n in c.most_common())
           + f"; snapped {sum(r['snapped'] == 'yes' for r in out_rows)}"
-          + f"; with several shots {sum(int(r['n_shots']) > 1 for r in out_rows)}")
+          + f"; with several shots {sum(int(r['n_shots']) > 1 for r in out_rows)}; cut again (changed) {recut}")
     print(f"Wrote {os.path.join(a.out_dir, 'clips.csv')}" + (" (dry run, no clips cut)" if a.dry_run else ""))
 
 

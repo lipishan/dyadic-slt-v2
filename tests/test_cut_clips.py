@@ -86,3 +86,13 @@ def test_unit_with_two_shots_is_cut_in_two_parts():
 def test_shot_answered_not_visible_is_left_out():
     row, parts, _, _ = cc.plan_unit([dict(r) for r in SHOTS], {("V", "13", "1"): "not_visible"}, {})
     assert len(parts) == 1 and row["status"] == "ok_some_shots_left_out" and parts[0][0] == 4.95
+
+
+def test_cut_key_changes_when_the_box_changes(tmp_path):
+    _, parts, s2, e2 = cc.plan_unit([dict(r) for r in SHOTS], {}, {})
+    k1 = cc.cut_key(s2, e2, parts)
+    _, parts2, _, _ = cc.plan_unit([dict(r) for r in SHOTS], {("V", "13", "2"): ("drawn", (0.0, 0.0, 50.0, 50.0))}, {})
+    assert k1 == cc.cut_key(s2, e2, parts) and k1 != cc.cut_key(s2, e2, parts2)
+    p = tmp_path / "clips.csv"
+    p.write_text("video,lines,cut_key\nV,13,abc\n", encoding="utf-8")
+    assert cc.old_keys(str(p)) == {("V", "13"): "abc"} and cc.old_keys(str(tmp_path / "none.csv")) == {}
