@@ -19,6 +19,8 @@ from people_index import find_ffmpeg, find_video  # noqa: E402
 
 OPTIONS = [("ok", "box on the signer"), ("wrong_person", "wrong person"),
            ("not_visible", "signer not visible"), ("unsure", "unsure")]
+# If the box is wrong, drag a new box on the MIDDLE picture: the answer becomes "drawn" with the box in
+# video pixels (x1 y1 x2 y2), and cut_clips.py uses it for that unit (user, 2026-12-10).
 
 
 def still_cmd(ff, video, t, box, out_jpg, width=360):
@@ -33,6 +35,25 @@ def cards_from_plan(rows):
     return [r for r in rows if r.get("flags")]
 
 
+def frame_size(video, ff=None):
+    """(width, height) of a video, from OpenCV if available, else from ffmpeg's stream line."""
+    try:
+        import cv2
+        cap = cv2.VideoCapture(video)
+        w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        if w and h:
+            return w, h
+    except Exception:
+        pass
+    if ff:
+        import re
+        err = subprocess.run([ff, "-i", video], capture_output=True, text=True).stderr
+        m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", err)
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    return None
+
+
 def times(r):
     s, e = float(r["start"]), float(r["end"])
     return [s + 0.1 * (e - s), (s + e) / 2, e - 0.1 * (e - s)]
@@ -43,7 +64,8 @@ def inline(path):
     return "data:image/jpeg;base64," + base64.b64encode(open(path, "rb").read()).decode()
 
 
-def build_page(cards, img):
+def build_page(cards, img, sizes=None):
+    sizes = sizes or {}
     js = """
 const KEY='crop_check_v1'; let A=JSON.parse(localStorage.getItem(KEY)||'{}');
 function save(){localStorage.setItem(KEY,JSON.stringify(A));count();}
@@ -54,12 +76,26 @@ function count(){const n=document.querySelectorAll('.card').length;
   const d=[...document.querySelectorAll('.card')].filter(c=>(A[c.dataset.id]||{}).answer).length;
   document.getElementById('n').textContent=d+' of '+n+' answered';
   document.querySelectorAll('.card').forEach(c=>c.classList.toggle('done',!!(A[c.dataset.id]||{}).answer));}
-function dl(){let s='video,lines,answer,note\\n';
-  for(const [id,a] of Object.entries(A)){const [v,l]=id.split('|');
-    s+=[v,l,a.answer||'',(a.note||'').replace(/"/g,'""')].map(x=>'"'+x+'"').join(',')+'\\n';}
+function dl(){let s='video,lines,answer,note,x1,y1,x2,y2\\n';
+  for(const [id,a] of Object.entries(A)){const [v,l]=id.split('|');const b=a.box||['','','',''];
+    s+=[v,l,a.answer||'',(a.note||'').replace(/"/g,'""'),...b].map(x=>'"'+x+'"').join(',')+'\\n';}
   const b=new Blob([s],{type:'text/csv'});const u=document.createElement('a');
   u.href=URL.createObjectURL(b);u.download='crop_check_answers.csv';u.click();}
-window.onload=()=>{for(const [id,a] of Object.entries(A)){if(a.answer)pick(id,a.answer);
+// drag a box on the middle picture -> answer "drawn", box in video pixels
+let drag=null;
+function down(e,id){const im=e.target;const r=im.getBoundingClientRect();
+  drag={id,im,x:e.clientX-r.left,y:e.clientY-r.top};e.preventDefault();}
+function up(e){if(!drag)return;const im=drag.im,r=im.getBoundingClientRect();
+  const x2=e.clientX-r.left,y2=e.clientY-r.top,vw=+im.dataset.vw,vh=+im.dataset.vh;
+  if(!vw){alert('video size unknown: cannot use a drawn box');drag=null;return;}
+  const sx=vw/r.width,sy=vh/r.height,c=v=>Math.max(0,Math.round(v));
+  const b=[c(Math.min(drag.x,x2)*sx),c(Math.min(drag.y,y2)*sy),c(Math.max(drag.x,x2)*sx),c(Math.max(drag.y,y2)*sy)];
+  if(b[2]-b[0]>10&&b[3]-b[1]>10){A[drag.id]=Object.assign(A[drag.id]||{},{box:b});pick(drag.id,'drawn');show(drag.id);}
+  drag=null;}
+function show(id){const a=A[id]||{},el=document.querySelector('[data-id="'+id+'"] .bx');
+  if(el)el.textContent=a.box?('your box: '+a.box.join(' ')):'';}
+document.addEventListener('mouseup',up);
+window.onload=()=>{for(const [id,a] of Object.entries(A)){if(a.answer)pick(id,a.answer);show(id);
   const t=document.querySelector('[data-id="'+id+'"] input');if(t&&a.note)t.value=a.note;}count();};
 """
     css = """body{font-family:sans-serif;margin:20px}.card{border:2px solid #e0a000;border-radius:8px;padding:10px;
@@ -67,18 +103,23 @@ margin:12px 0}.card.done{border-color:#2a2}.imgs img{margin-right:6px;border:1px
 button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color:#a00}"""
     parts = [f"<html><head><meta charset='utf-8'><title>Crop check</title><style>{css}</style>"
              f"<script>{js}</script></head><body><h2>Crop check</h2>"
-             f"<p>Is the red box on the person who is signing (the name shown)? <span id='n'></span> "
+             "<p>Is the red box on the person who is signing (the name shown)? If not, drag a new box around "
+             "them on the <b>middle</b> picture. <span id='n'></span> "
              f"<button onclick='dl()'>Download answers</button></p>"]
     for r in cards:
         cid = f"{r['video']}|{r['lines']}"
-        ims = "".join(f"<img src='{html.escape(p)}'>" for p in img.get(cid, []))
+        vw, vh = sizes.get(r["video"], (0, 0))
+        pics = img.get(cid, [])
+        ims = "".join(f"<img src='{html.escape(p)}'" + (f" data-vw='{vw}' data-vh='{vh}' style='cursor:crosshair'"
+                      f" onmousedown=\"down(event,'{html.escape(cid)}')\" title='drag a box here if the red box is wrong'"
+                      if k == 1 else "") + ">" for k, p in enumerate(pics))
         btn = "".join(f"<button data-v='{v}' onclick=\"pick('{html.escape(cid)}','{v}')\">{lab}</button>"
                       for v, lab in OPTIONS)
         parts.append(f"<div class='card' data-id='{html.escape(cid)}'><b>{html.escape(r['video'])} line "
                      f"{html.escape(r['lines'])}</b>: {html.escape(r['signer'])} "
                      f"({float(r['start']):.1f}–{float(r['end']):.1f} s) <span class='f'>{html.escape(r['flags'])}"
                      f"</span><div class='imgs'>{ims or '<i>no pictures</i>'}</div>{btn} "
-                     f"<input placeholder='note' oninput=\"note('{html.escape(cid)}',this.value)\"></div>")
+                     f"<input placeholder='note' oninput=\"note('{html.escape(cid)}',this.value)\"> <span class='bx'></span></div>")
     return "\n".join(parts) + "</body></html>"
 
 
@@ -93,7 +134,7 @@ def main():
     ff = find_ffmpeg(a.ffmpeg)
     img_dir = os.path.splitext(a.out)[0] + "_img"
     os.makedirs(img_dir, exist_ok=True)
-    img, no_video, failed = {}, set(), 0
+    img, no_video, failed, sizes = {}, set(), 0, {}
     if not ff:
         print("NO PICTURES: ffmpeg not found. In this environment run  pip install imageio-ffmpeg  "
               "or give --ffmpeg /path/to/ffmpeg")
@@ -104,6 +145,8 @@ def main():
             no_video.add(r["video"])
         if not (ff and video and r["x1"] != ""):
             continue
+        if r["video"] not in sizes:
+            sizes[r["video"]] = frame_size(video, ff) or (0, 0)
         for k, t in enumerate(times(r)):
             name = f"{r['video']}_{r['lines'].replace(' ', '')}_{k}.jpg"
             out = os.path.join(img_dir, name)
@@ -115,7 +158,7 @@ def main():
                 failed += res.returncode != 0
             if os.path.exists(out):
                 img.setdefault(cid, []).append(inline(out))
-    open(a.out, "w", encoding="utf-8").write(build_page(cards, img))
+    open(a.out, "w", encoding="utf-8").write(build_page(cards, img, sizes))
     if no_video:
         print(f"NO PICTURES for {len(no_video)} video(s): not found in {a.videos_dir}: {' '.join(sorted(no_video))}")
     print(f"Wrote {a.out}: {len(cards)} flagged units, pictures for {len(img)} (ffmpeg: {ff})")

@@ -44,3 +44,16 @@ def test_snap_does_not_pull_into_a_previous_sentence():
     """The signer moves straight through the start (previous sentence of the same turn): start is kept."""
     s, e, _ = cc.snap(person(1, 0.0, True, T), 3.0, 6.0)
     assert s == 3.0
+
+
+def test_drawn_box_is_used_with_padding(tmp_path):
+    d = tmp_path / "cc"
+    d.mkdir()
+    (d / "a.csv").write_text('video,lines,answer,note,x1,y1,x2,y2\n"V","40","drawn","","10","20","110","220"\n'
+                             '"V","41","ok","","","","",""\n', encoding="utf-8")
+    ans = cc.read_answers(str(d))
+    assert ans[("V", "40")] == ("drawn", (10.0, 20.0, 110.0, 220.0)) and ans[("V", "41")] == "ok"
+    tracks = {1: person(1, 0.0, False, T), 2: person(2, 400.0, False, T)}
+    r, st = cc.apply_answer(dict(ROW), ans[("V", "40")], tracks)
+    assert st == "ok_drawn_box" and (r["x1"], r["y1"], r["x2"], r["y2"]) == (0.0, 0.0, 125.0, 250.0)
+    assert r["track_id"] == 1                                       # the person under the drawn box

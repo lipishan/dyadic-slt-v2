@@ -37,11 +37,14 @@ MIN_LEN = 0.3   # a snapped clip shorter than this keeps the original times
 
 
 def read_answers(folder=ANSWERS):
+    """{(video, lines): answer}; a drawn box comes back as ('drawn', (x1, y1, x2, y2))."""
     out = {}
     for fn in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if fn.endswith(".csv"):
             for r in csv.DictReader(open(os.path.join(folder, fn), encoding="utf-8")):
-                if r.get("answer"):
+                if r.get("answer") == "drawn" and r.get("x2"):
+                    out[(r["video"], r["lines"])] = ("drawn", tuple(float(r[k]) for k in ("x1", "y1", "x2", "y2")))
+                elif r.get("answer"):
                     out[(r["video"], r["lines"])] = r["answer"]
     return out
 
@@ -50,6 +53,19 @@ def apply_answer(row, answer, tracks):
     """-> (row with track/box possibly changed, status). Status 'no_clip_*' means: do not cut."""
     if not answer or answer == "ok":
         return row, "ok"
+    if isinstance(answer, tuple) and answer[0] == "drawn":
+        x1, y1, x2, y2 = answer[1]
+        pw, ph = (x2 - x1) * cs.PAD, (y2 - y1) * cs.PAD
+        row = dict(row, x1=round(max(0.0, x1 - pw), 1), y1=round(max(0.0, y1 - ph), 1),
+                   x2=round(x2 + pw, 1), y2=round(y2 + ph, 1))
+        # the snap still needs a person: take the tracked person whose box overlaps the drawn one most
+        cand = cs.candidates(tracks, float(row["start"]), float(row["end"]))
+        def ov(b):
+            return max(0.0, min(b[2], x2) - max(b[0], x1)) * max(0.0, min(b[3], y2) - max(b[1], y1))
+        if cand:
+            best = max(cand, key=lambda t: ov(cand[t]))
+            row["track_id"] = best if ov(cand[best]) > 0 else row["track_id"]
+        return row, "ok_drawn_box"
     if answer == "not_visible":
         return row, "no_clip_signer_not_visible"
     if answer == "unsure":
@@ -141,12 +157,13 @@ def main():
         tracks = tracks_cache[v]
         ans = answers.get((v, r["lines"]), "")
         r, status = apply_answer(r, ans, tracks)
-        row = dict(r, status=status, check_answer=ans, clip="", clip_start="", clip_end="", snapped="")
-        if r["track_id"] == "" and not status.startswith("no_clip"):
+        row = dict(r, status=status, check_answer=ans[0] if isinstance(ans, tuple) else ans,
+                   clip="", clip_start="", clip_end="", snapped="")
+        if r["track_id"] == "" and r["x1"] == "" and not status.startswith("no_clip"):
             row["status"] = "no_clip_nobody_tracked"
         if not row["status"].startswith("no_clip"):
             s, e = float(r["start"]), float(r["end"])
-            s2, e2, snapped = snap(tracks.get(int(r["track_id"]), []), s, e)
+            s2, e2, snapped = snap(tracks.get(int(r["track_id"]), []) if r["track_id"] != "" else [], s, e)
             s2, e2 = max(0.0, s2 - PAD_S), e2 + PAD_S
             rel = os.path.join(v, clip_name(v, r["lines"]))
             row.update(clip=rel, clip_start=f"{s2:.3f}", clip_end=f"{e2:.3f}", snapped="yes" if snapped else "")
