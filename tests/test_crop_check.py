@@ -26,6 +26,7 @@ def test_page_has_cards_buttons_and_download():
     page = cc.build_page(cc.cards_from_plan(ROWS), {"V|82-83": ["a.jpg", "b.jpg", "c.jpg"]}, {"V": (1280, 720)})
     assert page.count("class='card'") == 1 and "tracking_lost" in page and "b.jpg" in page
     assert page.count("data-vw='1280'") == 1 and "onmousedown" in page          # only the middle picture
+    assert page.count("class='ov'") == 1 and "border:3px solid #0af" in page    # your box is drawn in blue
     assert all(v in page for v, _ in cc.OPTIONS) and "crop_check_answers.csv" in page
 
 

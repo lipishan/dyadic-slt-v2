@@ -83,8 +83,14 @@ function dl(){let s='video,lines,answer,note,x1,y1,x2,y2\\n';
   u.href=URL.createObjectURL(b);u.download='crop_check_answers.csv';u.click();}
 // drag a box on the middle picture -> answer "drawn", box in video pixels
 let drag=null;
+function ov(im){return im.parentNode.querySelector('.ov');}
+function place(o,x1,y1,x2,y2){o.style.display='block';o.style.left=Math.min(x1,x2)+'px';o.style.top=Math.min(y1,y2)+'px';
+  o.style.width=Math.abs(x2-x1)+'px';o.style.height=Math.abs(y2-y1)+'px';}
 function down(e,id){const im=e.target;const r=im.getBoundingClientRect();
-  drag={id,im,x:e.clientX-r.left,y:e.clientY-r.top};e.preventDefault();}
+  drag={id,im,x:e.clientX-r.left,y:e.clientY-r.top};place(ov(im),drag.x,drag.y,drag.x,drag.y);e.preventDefault();}
+function move(e){if(!drag)return;const r=drag.im.getBoundingClientRect();
+  place(ov(drag.im),drag.x,drag.y,Math.min(Math.max(e.clientX-r.left,0),r.width),Math.min(Math.max(e.clientY-r.top,0),r.height));}
+document.addEventListener('mousemove',move);
 function up(e){if(!drag)return;const im=drag.im,r=im.getBoundingClientRect();
   const x2=e.clientX-r.left,y2=e.clientY-r.top,vw=+im.dataset.vw,vh=+im.dataset.vh;
   if(!vw){alert('video size unknown: cannot use a drawn box');drag=null;return;}
@@ -92,15 +98,19 @@ function up(e){if(!drag)return;const im=drag.im,r=im.getBoundingClientRect();
   const b=[c(Math.min(drag.x,x2)*sx),c(Math.min(drag.y,y2)*sy),c(Math.max(drag.x,x2)*sx),c(Math.max(drag.y,y2)*sy)];
   if(b[2]-b[0]>10&&b[3]-b[1]>10){A[drag.id]=Object.assign(A[drag.id]||{},{box:b});pick(drag.id,'drawn');show(drag.id);}
   drag=null;}
-function show(id){const a=A[id]||{},el=document.querySelector('[data-id="'+id+'"] .bx');
-  if(el)el.textContent=a.box?('your box: '+a.box.join(' ')):'';}
+function show(id){const a=A[id]||{},card=document.querySelector('[data-id="'+id+'"]');if(!card)return;
+  const el=card.querySelector('.bx');if(el)el.textContent=a.box?('your box (blue): '+a.box.join(' ')):'';
+  const im=card.querySelector('img[data-vw]');if(!im||!a.box)return;
+  const k=im.clientWidth/(+im.dataset.vw);place(ov(im),a.box[0]*k,a.box[1]*k,a.box[2]*k,a.box[3]*k);}
 document.addEventListener('mouseup',up);
 window.onload=()=>{for(const [id,a] of Object.entries(A)){if(a.answer)pick(id,a.answer);show(id);
   const t=document.querySelector('[data-id="'+id+'"] input');if(t&&a.note)t.value=a.note;}count();};
 """
     css = """body{font-family:sans-serif;margin:20px}.card{border:2px solid #e0a000;border-radius:8px;padding:10px;
 margin:12px 0}.card.done{border-color:#2a2}.imgs img{margin-right:6px;border:1px solid #ccc}
-button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color:#a00}"""
+button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color:#a00}
+.wrap{position:relative;display:inline-block;margin-right:6px}.wrap img{display:block;margin:0}
+.ov{position:absolute;display:none;border:3px solid #0af;background:rgba(0,170,255,.12);pointer-events:none}"""
     parts = [f"<html><head><meta charset='utf-8'><title>Crop check</title><style>{css}</style>"
              f"<script>{js}</script></head><body><h2>Crop check</h2>"
              "<p>Is the red box on the person who is signing (the name shown)? If not, drag a new box around "
@@ -110,9 +120,13 @@ button{margin:4px;padding:6px 10px}button.on{background:#2a2;color:#fff}.f{color
         cid = f"{r['video']}|{r['lines']}"
         vw, vh = sizes.get(r["video"], (0, 0))
         pics = img.get(cid, [])
-        ims = "".join(f"<img src='{html.escape(p)}'" + (f" data-vw='{vw}' data-vh='{vh}' style='cursor:crosshair'"
-                      f" onmousedown=\"down(event,'{html.escape(cid)}')\" title='drag a box here if the red box is wrong'"
-                      if k == 1 else "") + ">" for k, p in enumerate(pics))
+        def tag(k, p):
+            if k != 1:
+                return f"<img src='{html.escape(p)}'>"
+            return (f"<span class='wrap'><img src='{html.escape(p)}' data-vw='{vw}' data-vh='{vh}' "
+                    f"style='cursor:crosshair' draggable='false' onmousedown=\"down(event,'{html.escape(cid)}')\" "
+                    f"title='drag a box here if the red box is wrong'><div class='ov'></div></span>")
+        ims = "".join(tag(k, p) for k, p in enumerate(pics))
         btn = "".join(f"<button data-v='{v}' onclick=\"pick('{html.escape(cid)}','{v}')\">{lab}</button>"
                       for v, lab in OPTIONS)
         parts.append(f"<div class='card' data-id='{html.escape(cid)}'><b>{html.escape(r['video'])} line "
