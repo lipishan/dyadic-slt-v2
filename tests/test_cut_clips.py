@@ -96,3 +96,8 @@ def test_cut_key_changes_when_the_box_changes(tmp_path):
     p = tmp_path / "clips.csv"
     p.write_text("video,lines,cut_key\nV,13,abc\n", encoding="utf-8")
     assert cc.old_keys(str(p)) == {("V", "13"): "abc"} and cc.old_keys(str(tmp_path / "none.csv")) == {}
+
+
+def test_one_unsure_shot_makes_the_unit_unsure():
+    row, parts, _, _ = cc.plan_unit([dict(r) for r in SHOTS], {("V", "13", "2"): "unsure"}, {})
+    assert row["status"] == "check_unsure" and len(parts) == 2               # clip still cut, for memory

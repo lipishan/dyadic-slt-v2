@@ -218,9 +218,11 @@ def plan_unit(shot_rows, answers, tracks):
                shots="; ".join(f"{r.get('shot_start', r['start'])}-{r.get('shot_end', r['end'])}:{st}"
                                for r, st in zip(shot_rows, statuses)) if len(shot_rows) > 1 else "",
                clip="", clip_start="", clip_end="", snapped="")
+    if kept and "check_unsure" in statuses:            # any unsure shot -> the whole unit counts as unsure
+        row["status"] = "check_unsure"
     if not kept:
         return row, [], None, None
-    if len(kept) < len(shot_rows) and row["status"] == "ok":
+    if len(kept) < len(shot_rows) and row["status"] == "ok":  # (unsure stays unsure)
         row["status"] = "ok_some_shots_left_out"
     s, e = float(first["start"]), float(first["end"])
     trk = lambda r: tracks.get(int(r["track_id"]), []) if r["track_id"] != "" else []
