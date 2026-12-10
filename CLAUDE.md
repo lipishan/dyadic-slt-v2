@@ -83,6 +83,22 @@ text edits) and all review answers in `decisions/review_answers/`. Memory-only v
 OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes go into a new file
 (v1.1: tool second opinion for the 47 annotator-2-only train videos, automatic rules, no review).
 
+## Dataset v1.1 and crops (2026-12-10): the data we train on
+- `dataset/dyadasl_v1.1.csv` (`data/build_v1_1.py`): v1 + the tool's second opinion for 43 annotator-2-only
+  train videos, automatic rules (disputed -> annotator 2; tool-only kept; suspicious -> memory only; names
+  follow annotator 2). MzoVgNGuDrs left out (`decisions/v1_1_drop_videos.csv`). Valid/test units as in v1.
+  Still without a tool file: D9dLrRJzRhw, IuLwR6dbj7E, yi95GoEt0bM (and -wHM55tu2wE, memory-only).
+  Annotation errors found later go to `decisions/v1.1_annotation_issues.csv`.
+- Crops: YOLO tracks -> `features/choose_signer.py` (one box per camera shot; cut = all person numbers
+  change in a new place, or the number of people changes for >= 1 s; edge trim at a cut <= 2.5 s from a unit
+  edge next to another signer's turn) -> crop check answers in `decisions/crop_check/` -> `features/cut_clips.py`
+  -> `clips/` + `clips/clips.csv` (re-cuts only what changed). Method tested on a fixed 40-unit answer key
+  (`decisions/crop_sample/`, `features/crop_sample.py --score`).
+- Lists: `data/build_lists.py --dataset dataset/dyadasl_v1.1.csv --clips clips/clips.csv` -> train 2,239 /
+  valid 317 / test 732 targets. Left out completely (no target, not in memory): no clip, unsure crops, and
+  units in `decisions/left_out_units.csv` (signing hidden in a left-out shot).
+- Next: SHuBERT on `clips/` (user, all layers), model code (Claude).
+
 ## Data status (2026-11-25)
 - **Annotation sources:** annotator 2 (a student, not fully trusted) and annotator 1 (an automatic
   tool, 1 s off on average, never marks overlaps). Neither is the answer key by default.
