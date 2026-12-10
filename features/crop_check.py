@@ -179,7 +179,9 @@ def main():
     if not ff:
         print("NO PICTURES: ffmpeg not found. In this environment run  pip install imageio-ffmpeg  "
               "or give --ffmpeg /path/to/ffmpeg")
-    for r in cards:
+    for i, r in enumerate(cards, 1):
+        if i % 25 == 0 or i == len(cards):
+            print(f"pictures: {i}/{len(cards)} cards", flush=True)
         cid = card_id(r)
         video = find_video(a.videos_dir, r["video"])
         if not video:

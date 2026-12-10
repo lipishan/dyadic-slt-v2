@@ -264,8 +264,17 @@ def main():
     from collections import Counter
     tracks_cache, out_rows, recut = {}, [], 0
     before = old_keys(os.path.join(a.out_dir, "clips.csv"))
+    import time
+    videos = list(dict.fromkeys(v for v, _ in units))
+    t0, done_units, cut_now = time.time(), 0, 0
     for (v, lines), shot_rows in units.items():
         if v not in tracks_cache:
+            if tracks_cache:
+                k = videos.index(v)
+                el = time.time() - t0
+                eta = el / k * (len(videos) - k)
+                print(f"[{k}/{len(videos)} videos] {done_units}/{len(units)} units, cut {cut_now} new clips; "
+                      f"{el / 60:.1f} min so far, about {eta / 60:.0f} min left", flush=True)
             p = os.path.join(a.tracks_dir, f"{v}.csv")
             tracks_cache = {v: cs.load_tracks(p) if os.path.exists(p) else {}}
         row, parts, s2, e2 = plan_unit(shot_rows, answers, tracks_cache[v])
@@ -288,11 +297,13 @@ def main():
                 res = subprocess.run(cmd, capture_output=True, text=True)
                 if res.returncode == 0:
                     os.replace(out + ".part.mp4", out)
+                    cut_now += 1
                 else:
                     row["status"] = "no_clip_ffmpeg_error"
                     row["clip"] = ""
                     print(f"{v} {lines}: ffmpeg error: {res.stderr.strip()[:200]}")
         out_rows.append(row)
+        done_units += 1
     os.makedirs(a.out_dir, exist_ok=True)
     with open(os.path.join(a.out_dir, "clips.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS, extrasaction="ignore")

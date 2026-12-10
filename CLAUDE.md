@@ -29,6 +29,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     only where it is needed; no long explanations.
 13. **Plan before fixing** (user, 2026-12-10): when a step keeps producing new mistakes, stop patching case
     by case. List the possible failure types, test the method on a fixed sample, decide, then build.
+14. **Progress output in every long-running script** (user, 2026-12-10): print progress while it runs
+    (done / total, time so far, time left), with flush, so the user can see it is working.
 
 ## Paper motivation and citations
 Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
