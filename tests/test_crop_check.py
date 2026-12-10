@@ -77,3 +77,19 @@ def test_page_can_play_the_video_piece():
     page = cc.build_page(cc.cards_from_plan(ROWS), {"V|82-83": ["a.jpg", "b.jpg", "c.jpg"]}, {"V": (640, 360)},
                          {"V|82-83": "data:video/mp4;base64,AAAA"})
     assert "<video controls" in page and "data:video/mp4;base64,AAAA" in page
+
+
+def test_new_only_skips_shots_with_a_saved_answer(tmp_path):
+    """Runs the script: 0LHRu1v8Jsg 17 has a saved answer in decisions/crop_check/, V 99 does not."""
+    import subprocess
+    plan = tmp_path / "plan.csv"
+    plan.write_text("video,lines,signer,start,end,x1,y1,x2,y2,flags,shot,n_shots,shot_start,shot_end\n"
+                    "0LHRu1v8Jsg,17,A,1,5,0,0,30,30,unclear_signer,1,1,1,5\nV,99,A,1,5,0,0,30,30,low_motion,1,1,1,5\n",
+                    encoding="utf-8")
+    out = tmp_path / "p.html"
+    script = os.path.join(os.path.dirname(__file__), "..", "features", "crop_check.py")
+    res = subprocess.run([sys.executable, script, "--plan", str(plan), "--videos_dir", str(tmp_path), "--out", str(out),
+                          "--new_only", "--ffmpeg", "none"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    page = out.read_text(encoding="utf-8")
+    assert "data-id='V|99'" in page and "0LHRu1v8Jsg" not in page

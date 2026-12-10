@@ -181,11 +181,19 @@ def main():
     ap.add_argument("--only", help="answers csv: make cards only for shots with --answer there (e.g. to draw boxes)")
     ap.add_argument("--answer", default="wrong_person")
     ap.add_argument("--with_video", action="store_true", help="also play the video piece with the box drawn")
+    ap.add_argument("--new_only", action="store_true",
+                    help="only shots without a saved answer in decisions/crop_check/ (e.g. after a new plan)")
     a = ap.parse_args()
     from cut_clips import read_answers
     old = {(v, l) for (v, l, sh) in read_answers() if sh == ""}
     plan = list(csv.DictReader(open(a.plan, encoding="utf-8")))
     cards = only_answered(plan, a.only, a.answer) if a.only else cards_from_plan(plan, old)
+    if a.new_only:
+        from cut_clips import answer_for
+        saved = read_answers()
+        before = len(cards)
+        cards = [c for c in cards if answer_for(c, saved) == ""]
+        print(f"new only: {len(cards)} of {before} flagged shots have no saved answer", flush=True)
     drop_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "decisions", "v1_1_drop_videos.csv")
     if os.path.exists(drop_csv):                                   # videos removed from the dataset: no cards
         dropped = {r["video"] for r in csv.DictReader(open(drop_csv, encoding="utf-8"))}
