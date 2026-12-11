@@ -27,8 +27,14 @@ def main():
         if not torch.cuda.is_available():
             sys.exit("no GPU visible to torch")
         dev = "cuda"
-        print(f"GPU: {torch.cuda.get_device_name(0)}, capability sm_{''.join(map(str, torch.cuda.get_device_capability(0)))}, "
-              f"torch built for: {' '.join(torch.cuda.get_arch_list())}")
+        sm = "sm_" + "".join(map(str, torch.cuda.get_device_capability(0)))
+        print(f"GPU: {torch.cuda.get_device_name(0)}, capability {sm}, torch built for: {' '.join(torch.cuda.get_arch_list())}")
+        if sm not in torch.cuda.get_arch_list():
+            sys.exit(f"This torch cannot use this GPU ({sm} missing). Wrong env? Run: conda activate shubert_gpu")
+    code = os.path.join(a.shubert_repo, "fairseq", "examples", "shubert")
+    if not os.path.isdir(code):
+        sys.exit(f"SHuBERT code not found at {a.shubert_repo} (looked for {code}). "
+                 "Clone it there (setup step 1), or give --shubert_repo")
     sys.path.insert(0, os.path.join(a.shubert_repo, "fairseq"))
     from examples.shubert.models.shubert import SHubertModel, SHubertConfig
     m = SHubertModel(SHubertConfig()).eval().to(dev)
