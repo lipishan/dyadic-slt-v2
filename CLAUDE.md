@@ -55,7 +55,8 @@ tracker** (every citation with what it supports and whether it is checked) are i
 - **§1 Data:** per-video annotation files; count check (annotated stretches vs transcript lines);
   back-channel labels; fixed padding added in code; six per-turn tags for RQ2; automatic person
   boxes; OpenASL pseudo-dialogue; SHuBERT features per stream + MediaPipe keypoints.
-  **Causality rule:** a turn may enter memory only if it ended before the current turn starts.
+  **Causality rule:** a turn may enter memory only if it ended before the current turn starts; plus
+  (2026-12-11) the earlier units of the current turn by the same signer that ended before the current unit starts.
 - **§1b Long turns:** sentence segmentation by monotonic DP alignment (training data only), checked
   against an OpenASL answer key, with a go/no-go rule. At test, segmentation never uses reference
   text; scoring is at whole-turn level.
