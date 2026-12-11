@@ -7,3 +7,4 @@ data-bin/
 archive/
 *.html
 yolo11n-pose.pt
+third_party/

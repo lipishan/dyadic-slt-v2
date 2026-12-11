@@ -101,6 +101,8 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   point here): `clips/` (final crops `VIDEO/VIDEO__LINES.mp4` + `clips.csv`), `lists/` (training lists),
   `crops/` (`tracks/`, `crops_plan.csv`), `annotations/` (merges, tool files, agreement, signer names).
   In git (small, versioned, read by the code): `dataset/`, `splits/`, `decisions/`.
+  Outside code and weights (not ours, not data; ignored by git): `third_party/` (`SHuBERT/` official code,
+  `shubert_weights/` SHuBERT + DINO checkpoints + MediaPipe .task files). Never put tools or models in data-bin.
 - Next: SHuBERT on `data-bin/dyadasl/clips/` (user, all layers), model code (Claude).
 
 ## Data status (2026-11-25)

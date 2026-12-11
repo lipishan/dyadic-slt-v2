@@ -3,7 +3,7 @@
 Runs SHuBERT (random weights) and DINOv2 ViT-S/14-reg on random input on the GPU and prints the shapes.
 Expected: SHuBERT 12 layers x (frames, 768); DINO (n, 384).
 
-Usage:  python features/check_shubert_env.py --shubert_repo data-bin/models/SHuBERT
+Usage:  python features/check_shubert_env.py --shubert_repo third_party/SHuBERT
 """
 import argparse
 import os
@@ -15,7 +15,7 @@ warnings.filterwarnings("ignore")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--shubert_repo", default="data-bin/models/SHuBERT")
+    ap.add_argument("--shubert_repo", default="third_party/SHuBERT")
     ap.add_argument("--dinov2", default="facebookresearch/dinov2", help="torch hub repo, or a local clone")
     ap.add_argument("--cpu", action="store_true", help="test on the CPU (no GPU check)")
     a = ap.parse_args()
