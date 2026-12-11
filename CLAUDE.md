@@ -26,7 +26,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     run commands; they bury the discussion. Give them when the user asks or says they are ready to run.
 11. **Commands start with `git pull`**, never with `cd` (user, 2026-12-10).
 12. **Plain, short language** (user, 2026-12-10): simple words a non-specialist understands; give context
-    only where it is needed; no long explanations.
+    only where it is needed; no long explanations. **Give the full picture** (user, 2026-12-11): when raising
+    a point, state (1) the fact or finding, (2) why it matters for this project, (3) what to do. Do not leave
+    out the key fact the user needs to judge it.
 13. **Plan before fixing** (user, 2026-12-10): when a step keeps producing new mistakes, stop patching case
     by case. List the possible failure types, test the method on a fixed sample, decide, then build.
 14. **Progress output in every long-running script** (user, 2026-12-10): print progress while it runs
