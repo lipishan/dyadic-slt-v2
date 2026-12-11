@@ -64,6 +64,11 @@ tracker** (every citation with what it supports and whether it is checked) are i
   whole conversation (MTS / Mamba-style / GRU, chosen on valid). Ablations: no memory, bank only,
   compressed only, bank size. Two decoders behind one interface: T5-base (dev, ablations) and
   Qwen3-4B-Base + LoRA (main, soft prefix, Base checkpoint only).
+  **SHuBERT fine-tuned only in the YouTube-ASL stage** (small LR), then frozen and OpenASL/dyadic features
+  re-extracted (2026-12-11). **Earlier turns are stored compressed** (2026-12-11, literature-based): each turn
+  precomputed once to K=16 pieces by merging the most similar neighbouring frames (MA-LMM style), all 12 layers
+  kept; the model learns the layer mix + attention over the pieces -> one bank entry. Reasons and citations:
+  project docs `DECISIONS_architecture_2026-12-09.md` and `PAPER_motivation_related_work.md`.
 - **§3 Training stages (updated 2026-12-09):** (1) YouTube-ASL pretraining, no memory (overlap with
   dyadic/OpenASL valid+test already removed; captions filtered for junk and implausible speed);
   (2) OpenASL fine-tune + evaluation **with self-memory**; (3) dyadic fine-tune + evaluation with
