@@ -19,8 +19,11 @@ def test_causality_overlap_and_labels():
     ex = {e["lines"]: e for e in bl.build(ROWS)["test"]}
     assert "4" not in ex                                            # not a target
     assert [h["turn_id"] for h in ex["1"]["history"]] == []
-    # unit 3 is in turn 2, which started at 4.5: only turn 1 (ended 4.0) may be remembered
-    assert [h["turn_id"] for h in ex["3"]["history"]] == ["1"]
+    # unit 3 is in turn 2 (started 4.5): Bo's own unit 2 of the same turn (dist 0), then turn 1 (ended 4.0)
+    three = ex["3"]["history"]
+    assert [(h["turn_id"], h["dist"], h["same_turn"], h["units"]) for h in three] == [
+        ("2", 0, True, ["V__2"]), ("1", 1, False, ["V__1"])]
+    assert [h["turn_id"] for h in ex["2"]["history"]] == ["1"]      # first unit of its turn: no same-turn entry
     six = ex["6"]["history"]
     assert [h["turn_id"] for h in six] == ["4", "3", "2", "1"]     # nearest first
     assert [h["rel"] for h in six] == ["partner", "partner", "self", "partner"]
@@ -32,7 +35,14 @@ def test_no_memory_turn_ends_after_the_current_turn_starts():
     for split in bl.build(ROWS).values():
         for e in split:
             cur_start = min(float(r["start"]) for r in ROWS if r["turn_id"] == e["turn_id"])
-            assert all(h["end"] < cur_start for h in e["history"])
+            assert all(h["end"] < cur_start for h in e["history"] if not h["same_turn"])
+            assert all(h["end"] <= e["start"] and h["rel"] == "self" for h in e["history"] if h["same_turn"])
+
+
+def test_partner_back_channel_inside_the_turn_is_not_same_turn_memory():
+    rows = [U("1", "1", "Alex", 0, 5), U("2", "1", "Bo", 5, 5.5, target="no"), U("3", "1", "Alex", 6, 9)]
+    three = {e["lines"]: e for e in bl.build(rows)["test"]}["3"]["history"]
+    assert [(h["dist"], h["units"]) for h in three] == [(0, ["V__1"])]
 
 
 def test_repo_dataset_builds():
@@ -47,7 +57,8 @@ def test_repo_dataset_builds():
         turn_start[k] = min(turn_start.get(k, 1e9), float(r["start"]))
     for split in out.values():
         for e in split:
-            assert all(h["end"] < turn_start[(e["video"], e["turn_id"])] for h in e["history"])
+            assert all(h["end"] < turn_start[(e["video"], e["turn_id"])] for h in e["history"] if not h["same_turn"])
+            assert all(h["end"] <= e["start"] for h in e["history"] if h["same_turn"])
 
 
 def test_clips_decide_targets_and_memory():

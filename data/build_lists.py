@@ -44,13 +44,24 @@ def turns_of(units):
     return turns
 
 
-def history_for(unit, turns):
-    """Earlier turns that ended before the current turn started, nearest first."""
+def history_for(unit, turns, units=()):
+    """Memory of one target, nearest first (user, 2026-12-11):
+    - dist 0: earlier units of the CURRENT turn by the same signer that ended before this unit starts
+      (one entry, rel self, same_turn true); a partner's back-channel inside the turn is not used;
+    - dist 1..: earlier turns that ended before the current turn started (overlapping turns stay out)."""
     cur = next(t for t in turns if t["turn_id"] == unit["turn_id"])
     past = [t for t in turns if t["turn_id"] != cur["turn_id"] and t["end"] < cur["start"]]
     past.sort(key=lambda t: t["end"], reverse=True)
-    return [dict(turn_id=t["turn_id"], signer=t["signer"], rel="self" if t["signer"] == unit["signer"] else "partner",
-                 dist=i + 1, start=t["start"], end=t["end"], units=t["units"]) for i, t in enumerate(past)]
+    out = [dict(turn_id=t["turn_id"], signer=t["signer"], rel="self" if t["signer"] == unit["signer"] else "partner",
+                dist=i + 1, start=t["start"], end=t["end"], units=t["units"], same_turn=False)
+           for i, t in enumerate(past)]
+    same = sorted((u for u in units if u["turn_id"] == unit["turn_id"] and u["signer"] == unit["signer"]
+                   and u is not unit and float(u["end"]) <= float(unit["start"])), key=lambda u: float(u["start"]))
+    if same:
+        out.insert(0, dict(turn_id=unit["turn_id"], signer=unit["signer"], rel="self", dist=0,
+                           start=float(same[0]["start"]), end=max(float(u["end"]) for u in same),
+                           units=[unit_id(u["video"], u["lines"]) for u in same], same_turn=True))
+    return out
 
 
 def read_clips(path):
@@ -96,7 +107,7 @@ def build(rows):
             out[u["split"]].append(dict(
                 id=unit_id(v, u["lines"]), video=v, lines=u["lines"], signer=u["signer"], turn_id=u["turn_id"],
                 start=float(u["start"]), end=float(u["end"]), text=u["text"], confidence=u["confidence"],
-                history=history_for(u, turns)))
+                history=history_for(u, turns, us)))
     return out
 
 
