@@ -1,5 +1,6 @@
 """Check the SHuBERT GPU env before the long run (user, 2026-12-10).
 
+Env: feature_extraction (upgraded to torch 2.7.1 cu128 for this GPU; user 2026-12-11).
 Runs SHuBERT (random weights) and DINOv2 ViT-S/14-reg on random input on the GPU and prints the shapes.
 Expected: SHuBERT 12 layers x (frames, 768); DINO (n, 384).
 
@@ -30,7 +31,7 @@ def main():
         sm = "sm_" + "".join(map(str, torch.cuda.get_device_capability(0)))
         print(f"GPU: {torch.cuda.get_device_name(0)}, capability {sm}, torch built for: {' '.join(torch.cuda.get_arch_list())}")
         if sm not in torch.cuda.get_arch_list():
-            sys.exit(f"This torch cannot use this GPU ({sm} missing). Wrong env? Run: conda activate shubert_gpu")
+            sys.exit(f"This torch cannot use this GPU ({sm} missing). Wrong env, or torch not upgraded yet? Use the feature_extraction env with torch built for cu128")
     code = os.path.join(a.shubert_repo, "fairseq", "examples", "shubert")
     if not os.path.isdir(code):
         sys.exit(f"SHuBERT code not found at {a.shubert_repo} (looked for {code}). "
