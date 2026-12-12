@@ -114,3 +114,27 @@ def test_text_memory_with_all_texts_empty(kind):
     b = fake_batch()
     b["mem_texts"] = [["", "", ""], [""]]
     assert torch.isfinite(m(b)["loss"])
+
+
+REPO = os.environ.get("SHUBERT_REPO", os.path.join(os.path.dirname(__file__), "..", "third_party", "SHuBERT"))
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "fairseq")), reason="SHuBERT code not in third_party/")
+@pytest.mark.parametrize("freeze", [False, True])
+def test_stage1_streams_mode_trains_shubert_unless_frozen(freeze):
+    torch.manual_seed(0)
+    m = Translator(config("t5", memory=None, video_mode="streams", shubert_repo=REPO, shubert_ckpt=None,
+                          freeze_shubert=freeze), tokenizer("t5")).train()
+    T = (9, 6)
+    mask = torch.zeros(2, 9, dtype=torch.bool)
+    for b, t in enumerate(T):
+        mask[b, :t] = True
+    batch = dict(texts=["hello world", "thank you"], target_mask=mask, face=torch.randn(2, 9, 384),
+                 left_hand=torch.randn(2, 9, 384), right_hand=torch.randn(2, 9, 384), body=torch.randn(2, 9, 14))
+    m(batch)["loss"].backward()
+    g = [p.grad for p in m.video.streams.parameters()]
+    if freeze:
+        assert all(x is None for x in g) and not any(p.requires_grad for p in m.video.streams.parameters())
+    else:
+        assert any(x is not None and x.abs().sum() > 0 for x in g)
+    assert m.video.mix.w.grad.abs().sum() > 0

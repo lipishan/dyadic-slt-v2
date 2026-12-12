@@ -84,3 +84,10 @@ def test_init_from_previous_stage(tmp_path):
     train.main([cfg, "--seed", "1"])
     with pytest.raises(SystemExit):
         train.main([cfg, "--seed", "2"])                              # seed 2 of the earlier stage does not exist
+
+
+def test_freeze_shubert_option_is_wired():
+    cfg = load_config(os.path.join(ROOT, "configs", "stage1a_ytasl_single_t5_frozen_shubert.yaml"))
+    assert cfg["model"]["freeze_shubert"] is True and cfg["model"]["video_mode"] == "streams"
+    src = open(os.path.join(ROOT, "model", "translator.py")).read()
+    assert 'cfg.get("freeze_shubert")' in src

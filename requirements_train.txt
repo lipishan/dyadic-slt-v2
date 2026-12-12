@@ -1,0 +1,14 @@
+# Training / evaluation libraries, installed INTO the existing feature_extraction env (torch 2.7.1 cu128 already there).
+#   pip install -r requirements_train.txt
+# numpy stays < 2 (fairseq / SHuBERT need it). transformers 4.53.3: has Qwen3 and still works with bleurt-pytorch.
+numpy<2
+transformers==4.53.3
+peft>=0.15
+sacrebleu>=2.4
+rouge-score
+pyyaml
+pandas
+sentencepiece
+tokenizers
+bleurt-pytorch @ git+https://github.com/lucadiliello/bleurt-pytorch.git
+# optional, only for configs/abl_mamba_official.yaml:  pip install mamba-ssm

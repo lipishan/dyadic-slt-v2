@@ -181,6 +181,9 @@ class Translator(nn.Module):
                 ck = find_weights(cfg.get("shubert_weights", "third_party/shubert_weights"))["shubert"]
             shubert = load_shubert(cfg["shubert_repo"], ck)
         self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert)
+        if shubert is not None and cfg.get("freeze_shubert"):   # stage-1 comparison: SHuBERT not fine-tuned
+            for p in self.video.streams.parameters():
+                p.requires_grad_(False)
         self.type_emb = nn.Embedding(2, d)                     # 0 memory, 1 video
         self.memory = None
         if cfg["memory"] is not None:

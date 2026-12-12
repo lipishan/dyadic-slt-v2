@@ -111,7 +111,7 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   In git (small, versioned, read by the code): `dataset/`, `splits/`, `decisions/`.
   Outside code and weights (not ours, not data; ignored by git): `third_party/` (`SHuBERT/` official code,
   `shubert_weights/` SHuBERT + DINO checkpoints + MediaPipe .task files). Never put tools or models in data-bin.
-- Next: SHuBERT on `data-bin/dyadasl/clips/` (user, all layers), model code (Claude).
+- Next: SHuBERT on `data-bin/dyadasl/clips/` (user, all layers; running). Model code: done (see Code layout).
 
 ## Data status (2026-11-25)
 - **Annotation sources:** annotator 2 (a student, not fully trusted) and annotator 1 (an automatic
@@ -136,10 +136,29 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   "long unit" threshold (placeholder 40 words).
 - **Next:** person boxes + features (SHuBERT per stream, MediaPipe), people index for name checks.
 
-## Code layout
-- `data/` manifests, split script, causal history builder, count check, long-turn DP, tests
-- `features/` person tracking, SHuBERT per stream, MediaPipe
-- `model/` shared adapter + memory; `decoders/t5.py`, `decoders/qwen.py`
-- `train.py` + one config file per experiment (no ad-hoc flags)
-- `eval/`, `analysis/`
-- `tests/` causality, alignment, shapes, no-reference-at-test, no conversation overlap in split
+## Code layout (full pipeline built 2026-12-12; run order in `configs/README.md`)
+- `data/` dyadic lists (`build_lists.py`: lists + `*_units.csv`), OpenASL / YouTube-ASL lists (`build_corpus_lists.py`),
+  split, dataset building and review scripts
+- `features/` crops, SHuBERT extraction (`shubert_extract.py`), `index_features.py` (features.csv / streams.csv),
+  `reextract_shubert.py` (after stage 1), `compress_memory.py` (K pieces per unit, MA-LMM merging)
+- `model/` `encoder.py` (layer mix, adapter, SHuBERT streams), `memory.py` (bank + state + persistent tokens, text
+  content, memory dropout), `state_cores.py` (mamba, mts, gru, titans), `translator.py` (T5 / Qwen3+LoRA, prefix,
+  score / translate / attention), `data.py` (loader), `build.py`, `config.py`
+- `train.py` + `configs/` (one YAML per experiment, `base:` inheritance; 43 configs)
+- `eval/` `evaluate.py` (translations, NLL real / no / swapped memory, swapped video, tokens, attention, surprise,
+  bank curve, pause-cut windows), `metrics.py` (BLEU-1..4, chrF, ROUGE-L, BLEURT-20, NLL, bootstrap), `analyses.py`
+  (CXMI, P-CXMI, attention, surprise), `windows.py`
+- `tests/` causality, shapes, padding invariance, end-to-end train -> evaluate -> metrics -> analyses (tiny offline
+  models); torch tests skip without torch/transformers/peft
+- Training libraries: `requirements_train.txt`, installed into the `feature_extraction` env (no new env).
+
+## Implementation notes (2026-12-12)
+- Memory compressed per **unit** (K=16); a turn entry = attention over its units' pieces (serves the same-turn entry).
+- Compressed-state cores: **Mamba** (main default; real Mamba block: causal conv + selective scan; optional official
+  `mamba_ssm`), MTS (copied from DyMem v1, repo `lipishan/dyadic-slt-memory`), GRU, Titans neural memory. Final core
+  chosen on valid. At initialisation Mamba/GRU barely react to the oldest of 30 turns (as DyMem v1 found); MTS 5%.
+- Text memory (ablations): each entry's English is embedded with the decoder's embeddings and attention-pooled.
+  Predicted English = the dyadic no-memory model's translation of every unit (`evaluate.py --all_units`); note: on
+  TRAIN units these predictions come from a model trained on them (closer to gold than at test).
+- Long test units: cut where both wrists rest (SHuBERT body features) into pieces <= 30 s; forced cuts counted.
+- Model selection: valid NLL. Gates logged each validation: video gap, memory gap.

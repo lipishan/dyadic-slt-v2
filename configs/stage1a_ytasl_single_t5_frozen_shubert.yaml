@@ -1,0 +1,4 @@
+# Optional comparison (if time): stage 1a with SHuBERT FROZEN (not fine-tuned), everything else as stage1a
+base: stage1a_ytasl_single_t5.yaml
+model:
+  freeze_shubert: true
