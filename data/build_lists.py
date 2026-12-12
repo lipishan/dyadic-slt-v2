@@ -17,6 +17,8 @@ With --clips (clips/clips.csv from features/cut_clips.py; user, 2026-12-10):
 
 Usage:  python data/build_lists.py --dataset dataset/dyadasl_v1.1.csv --clips clips/clips.csv --out_dir lists/
 Writes  lists/dyadasl_v1_{train,valid,test}.jsonl
+        lists/dyadasl_v1_units.csv   every kept unit (id, video, split, signer, start, end, target, text): the English
+                                     of memory entries for the gold-text oracle, and unit times for long-unit windows
 """
 import argparse
 import csv
@@ -111,6 +113,18 @@ def build(rows):
     return out
 
 
+UNIT_FIELDS = ["id", "video", "split", "signer", "turn_id", "start", "end", "target", "text"]
+
+
+def write_units(rows, path):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=UNIT_FIELDS)
+        w.writeheader()
+        for r in sorted(rows, key=lambda r: (r["video"], float(r["start"]))):
+            w.writerow(dict(id=unit_id(r["video"], r["lines"]), video=r["video"], split=r["split"], signer=r["signer"],
+                            turn_id=r["turn_id"], start=r["start"], end=r["end"], target=r["target"], text=r["text"]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv")
@@ -125,6 +139,7 @@ def main():
         print("clips: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
     name = os.path.splitext(os.path.basename(a.dataset))[0]
     os.makedirs(a.out_dir, exist_ok=True)
+    write_units(rows, os.path.join(a.out_dir, f"{name}_units.csv"))
     for split, ex in sorted(build(rows).items()):
         p = os.path.join(a.out_dir, f"{name}_{split}.jsonl")
         with open(p, "w", encoding="utf-8") as f:

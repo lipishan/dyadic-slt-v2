@@ -77,3 +77,13 @@ def test_listed_units_are_left_out():
     assert [(r["lines"], r["target"]) for r in out] == [("1", "yes")]
     assert n["hidden signing -> left out"] == 1
     assert ("Kg_IAycuXfs", "22") in bl.read_memory_only()
+
+
+def test_units_table_lists_every_kept_unit(tmp_path):
+    import csv as _csv
+    from data.build_lists import write_units
+    rows = [dict(video="V", lines="2", split="train", signer="A", turn_id="1", start="5", end="6", target="no", text="b"),
+            dict(video="V", lines="1 3", split="train", signer="B", turn_id="0", start="1", end="2", target="yes", text="a")]
+    write_units(rows, tmp_path / "u.csv")
+    got = list(_csv.DictReader(open(tmp_path / "u.csv")))
+    assert [(r["id"], r["target"], r["text"]) for r in got] == [("V__1_3", "yes", "a"), ("V__2", "no", "b")]

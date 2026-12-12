@@ -1,21 +1,27 @@
-"""Loader: one training example = the target clip (all frames) + its memory (earlier turns, compressed pieces).
+"""Loader for all three datasets (DyadASL, OpenASL, YouTube-ASL): target clip + memory of earlier turns.
 
-Reads
-  lists/*.jsonl                    one target per line (data/build_lists.py): id, text, history (nearest first;
-                                   each entry: units, rel self/partner, dist, same_turn)
-  shubert/features.csv             id, frames, file  -> the target's SHuBERT features (12, T, 768)
-  memory_k16/ID.npz                each memory unit's 16 pieces (features/compress_memory.py)
-Gives per example: target (12, T, 768), and per memory entry (one per earlier turn) the pieces of its units joined
-in time order (12, P, 768), rel (0 self, 1 partner), dist, same_turn.
+List file (*.jsonl), one target per line:
+  id, video, text, start, end, history (nearest first; entry: units, rel self/partner, dist, same_turn)
+  optional parts: [unit ids] -> the target is these units joined in time (YouTube-ASL multi-caption spans)
+Features
+  mode "features": features.csv (id, frames, file) -> SHuBERT layers (12, T, 768) per unit (frozen SHuBERT)
+  mode "streams" : streams.csv (id, frames, face, hand1, hand2, body) -> SHuBERT's per-stream inputs (stage 1,
+                   SHuBERT fine-tuned): face (T, 384), hand1 = left, hand2 = right (T, 384), body (T, 14)
+Memory: memory_dir/ID.npz per unit (features/compress_memory.py); one entry per earlier turn = its units' pieces
+joined in time order (12, P, 768).
 
 Options
   max_seconds   training cap on target length (decision 2026-12-12: 60 s); longer targets are skipped as targets
                 (they stay in other targets' memory)
-  bank_cap      load only the nearest N memory entries. Normally leave unset: the compressed state must see the
-                whole conversation; the bank cap is applied in model/memory.py (Memory(bank_cap=...))
+  max_history   load only the nearest N earlier turns (state AND bank see at most these). Dyadic: unset (max 52 turns);
+                OpenASL videos can have hundreds of earlier sentences, so cap there (e.g. 64). The bank cap itself is
+                applied in model/memory.py
   memory        False -> no memory at all (the no-memory baseline)
-  swap_memory   True -> each target gets the memory of a target from ANOTHER conversation (test-time shuffled-memory
-                check; decision 2026-12-11)
+  mem_texts     {unit id: English} -> each entry also carries its English (joined over its units): gold (oracle) or the
+                predictions of a no-memory model (eval/translate.py --all_units). Needed for content video+text / text
+  swap_memory   each target gets the memory of a target from ANOTHER conversation (test-time shuffled-memory check)
+  swap_video    each target gets the video of a target from ANOTHER conversation (real-vs-shuffled video gate)
+  seed          for the swaps
 """
 import csv
 import json
@@ -26,37 +32,81 @@ import numpy as np
 import torch
 
 
-def read_features(features_csv):
-    base = os.path.dirname(os.path.abspath(features_csv))
-    return {r["id"]: os.path.join(base, r["file"]) for r in csv.DictReader(open(features_csv, encoding="utf-8"))}
+def read_index(path):
+    """features.csv / streams.csv -> {id: {column: absolute path or value}}"""
+    base = os.path.dirname(os.path.abspath(path))
+    out = {}
+    for r in csv.DictReader(open(path, encoding="utf-8")):
+        out[r["id"]] = {k: (os.path.join(base, v) if k not in ("id", "frames") else v) for k, v in r.items()}
+    return out
+
+
+def read_texts(path, column=None):
+    """CSV with id + a text column (text, hyp, ...) -> {id: text}"""
+    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    col = column or next(c for c in ("hyp", "text") if c in rows[0])
+    return {r["id"]: r[col] for r in rows}
+
+
+def other_conversation_pick(items, key, rng):
+    """For each item, the `key` value of a random item from another video (None if there is none)."""
+    pool = [(r["video"], r[key]) for r in items if r.get(key)]
+    out = []
+    for r in items:
+        others = [v for vid, v in pool if vid != r["video"]]
+        out.append(rng.choice(others) if others else None)
+    return out
 
 
 class DyadDataset(torch.utils.data.Dataset):
-    def __init__(self, list_path, features_csv, memory_dir=None, max_seconds=None, bank_cap=None, memory=True,
-                 swap_memory=False, seed=0):
-        self.feats = read_features(features_csv)
-        self.memory_dir, self.bank_cap, self.memory = memory_dir, bank_cap, memory
-        rows = [json.loads(l) for l in open(list_path, encoding="utf-8") if l.strip()]
+    def __init__(self, list_path, features_csv, memory_dir=None, mode="features", max_seconds=None, max_history=None,
+                 memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None):
+        self.mode = mode
+        self.index = read_index(features_csv)
+        self.memory_dir, self.max_history, self.memory, self.mem_texts = memory_dir, max_history, memory, mem_texts
+        rows = items if items is not None else [json.loads(l) for l in open(list_path, encoding="utf-8") if l.strip()]
         self.skipped = {"no features": 0, "too long": 0}
         self.items = []
         for r in rows:
-            if r["id"] not in self.feats:
+            r = dict(r)
+            r.setdefault("parts", [r["id"]])
+            r.setdefault("history", [])
+            if not all(p in self.index for p in r["parts"]):
                 self.skipped["no features"] += 1
             elif max_seconds and float(r["end"]) - float(r["start"]) > max_seconds:
                 self.skipped["too long"] += 1
             else:
                 self.items.append(r)
+        rng = random.Random(seed)
         if swap_memory:
-            rng = random.Random(seed)
-            original = [(r["video"], r["history"]) for r in self.items if r["history"]]   # pick from the originals
-            for r in self.items:
-                others = [h for v, h in original if v != r["video"]]
-                if others:
-                    r["history"] = rng.choice(others)
-                    r["memory_from"] = "swapped"
+            for r, h in zip(self.items, other_conversation_pick(self.items, "history", rng)):
+                if h is not None:
+                    r["history"], r["memory_from"] = h, "swapped"
+        if swap_video:
+            for r, p in zip(self.items, other_conversation_pick(self.items, "parts", rng)):
+                if p is not None:
+                    r["parts"], r["video_from"] = p, "swapped"
 
     def __len__(self):
         return len(self.items)
+
+    def frames(self, i):
+        """Number of target frames (for length-bucketed batches)."""
+        return sum(int(self.index[p]["frames"]) for p in self.items[i]["parts"])
+
+    def _target(self, parts):
+        if self.mode == "features":
+            return {"target": torch.from_numpy(np.concatenate(
+                [np.load(self.index[p]["file"]).astype(np.float32) for p in parts], axis=1))}
+        streams = {"face": [], "left_hand": [], "right_hand": [], "body": []}
+        for p in parts:
+            f = self.index[p]
+            arr = {"face": np.load(f["face"]), "left_hand": np.load(f["hand1"]), "right_hand": np.load(f["hand2"]),
+                   "body": np.load(f["body"])}
+            T = min(len(a) for a in arr.values())                  # streams can differ by a frame
+            for k, a in arr.items():
+                streams[k].append(a[:T].reshape(T, -1).astype(np.float32))
+        return {k: torch.from_numpy(np.concatenate(v, 0)) for k, v in streams.items()}
 
     def _pieces(self, unit_ids):
         parts = []
@@ -68,32 +118,46 @@ class DyadDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, i):
         r = self.items[i]
-        target = torch.from_numpy(np.load(self.feats[r["id"]]).astype(np.float32))
-        entries = []
+        ex = dict(id=r["id"], video=r["video"], text=r["text"], memory=[], **self._target(r["parts"]))
         if self.memory and self.memory_dir:
-            hist = r["history"][: self.bank_cap] if self.bank_cap else r["history"]
+            hist = r["history"][: self.max_history] if self.max_history else r["history"]
             for h in hist:
                 p = self._pieces(h["units"])
-                if p is not None:
-                    entries.append(dict(pieces=torch.from_numpy(p.astype(np.float32)), rel=int(h["rel"] == "partner"),
-                                        dist=int(h["dist"]), same_turn=bool(h.get("same_turn"))))
-        return dict(id=r["id"], video=r["video"], text=r["text"], target=target, memory=entries)
+                if p is None:
+                    continue
+                e = dict(pieces=torch.from_numpy(p.astype(np.float32)), rel=int(h["rel"] == "partner"),
+                         dist=int(h["dist"]), same_turn=bool(h.get("same_turn")))
+                if self.mem_texts is not None:
+                    e["text"] = " ".join(self.mem_texts.get(u, "") for u in h["units"]).strip()
+                ex["memory"].append(e)
+        return ex
+
+
+def _pad_time(xs):
+    """list of (L, T, D) or (T, D) tensors -> padded (B, ..., Tmax, D) + mask (B, Tmax)"""
+    T = max(x.shape[-2] for x in xs)
+    out = xs[0].new_zeros((len(xs),) + xs[0].shape[:-2] + (T, xs[0].shape[-1]))
+    mask = torch.zeros(len(xs), T, dtype=torch.bool)
+    for k, x in enumerate(xs):
+        out[k, ..., :x.shape[-2], :] = x
+        mask[k, :x.shape[-2]] = True
+    return out, mask
 
 
 def collate(batch):
-    """-> dict: target (B, L, T, D) + target_mask (B, T); mem (B, E, L, P, D) + mem_piece_mask (B, E, P) +
-    mem_mask (B, E) + rel / dist / same_turn (B, E); texts, ids. E = 0 when there is no memory."""
+    """-> target (B, L, T, D) or streams face/left_hand/right_hand/body (B, T, d) + target_mask (B, T);
+    mem (B, E, L, P, D) + mem_piece_mask (B, E, P) + mem_mask (B, E) + rel / dist / same_turn (B, E);
+    mem_texts (B lists of E strings, when present); texts, ids, videos. E = 0 when there is no memory."""
+    out = dict(ids=[b["id"] for b in batch], videos=[b["video"] for b in batch], texts=[b["text"] for b in batch])
+    if "target" in batch[0]:
+        out["target"], out["target_mask"] = _pad_time([b["target"] for b in batch])
+    else:
+        for k in ("face", "left_hand", "right_hand", "body"):
+            out[k], out["target_mask"] = _pad_time([b[k] for b in batch])
     B = len(batch)
-    L, _, D = batch[0]["target"].shape
-    T = max(b["target"].shape[1] for b in batch)
-    target = torch.zeros(B, L, T, D)
-    tmask = torch.zeros(B, T, dtype=torch.bool)
-    for k, b in enumerate(batch):
-        n = b["target"].shape[1]
-        target[k, :, :n] = b["target"]
-        tmask[k, :n] = True
     E = max(len(b["memory"]) for b in batch)
     P = max((e["pieces"].shape[1] for b in batch for e in b["memory"]), default=0)
+    L, D = next(e["pieces"] for b in batch for e in b["memory"]).shape[::2] if E else (12, 768)
     mem = torch.zeros(B, E, L, P, D)
     pmask = torch.zeros(B, E, P, dtype=torch.bool)
     emask = torch.zeros(B, E, dtype=torch.bool)
@@ -107,5 +171,44 @@ def collate(batch):
             pmask[k, j, :n] = True
             emask[k, j] = True
             rel[k, j], dist[k, j], same[k, j] = e["rel"], e["dist"], e["same_turn"]
-    return dict(ids=[b["id"] for b in batch], texts=[b["text"] for b in batch], target=target, target_mask=tmask,
-                mem=mem, mem_piece_mask=pmask, mem_mask=emask, rel=rel, dist=dist, same_turn=same)
+    out.update(mem=mem, mem_piece_mask=pmask, mem_mask=emask, rel=rel, dist=dist, same_turn=same)
+    if any("text" in e for b in batch for e in b["memory"]):
+        out["mem_texts"] = [[e.get("text", "") for e in b["memory"]] for b in batch]
+    return out
+
+
+class LengthBatches(torch.utils.data.Sampler):
+    """Batches of similar target length, capped by a frame budget (batch_frames) and a size (batch_size);
+    shuffled each epoch (training) or in a fixed order (evaluation)."""
+
+    def __init__(self, ds, batch_size, batch_frames=None, shuffle=True, seed=0):
+        self.lengths = [ds.frames(i) for i in range(len(ds))]
+        self.bs, self.budget, self.shuffle, self.seed, self.epoch = batch_size, batch_frames, shuffle, seed, 0
+        self.batches = self._make(random.Random(seed))
+
+    def _make(self, rng):
+        idx = sorted(range(len(self.lengths)), key=lambda i: (self.lengths[i], rng.random() if self.shuffle else i))
+        batches, cur, longest = [], [], 0
+        for i in idx:
+            L = max(longest, self.lengths[i])
+            if cur and (len(cur) >= self.bs or (self.budget and L * (len(cur) + 1) > self.budget)):
+                batches.append(cur)
+                cur, L = [], self.lengths[i]
+            cur.append(i)
+            longest = L
+        if cur:
+            batches.append(cur)
+        if self.shuffle:
+            rng.shuffle(batches)
+        return batches
+
+    def set_epoch(self, epoch):
+        self.epoch = epoch
+        if self.shuffle:
+            self.batches = self._make(random.Random(self.seed + epoch))
+
+    def __iter__(self):
+        return iter(self.batches)
+
+    def __len__(self):
+        return len(self.batches)
