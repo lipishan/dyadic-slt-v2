@@ -173,7 +173,13 @@ class Translator(nn.Module):
         tok = tokenizer or build_tokenizer(cfg)
         self.decoder = DECODERS[cfg["decoder"]](cfg, tok)
         d = self.decoder.d_model
-        shubert = load_shubert(cfg["shubert_repo"], cfg["shubert_ckpt"]) if cfg["video_mode"] == "streams" else None
+        shubert = None
+        if cfg["video_mode"] == "streams":
+            ck = cfg["shubert_ckpt"]
+            if ck == "auto":                                   # same file-name rule as features/shubert_extract.py
+                from features.shubert_extract import find_weights
+                ck = find_weights(cfg.get("shubert_weights", "third_party/shubert_weights"))["shubert"]
+            shubert = load_shubert(cfg["shubert_repo"], ck)
         self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert)
         self.type_emb = nn.Embedding(2, d)                     # 0 memory, 1 video
         self.memory = None

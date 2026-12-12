@@ -1,0 +1,4 @@
+# Stage 1b: YouTube-ASL single + multi-caption spans, from stage 1a
+base: [base_qwen.yaml, data_ytasl_mixed.yaml]
+train:
+  init_from: runs/stage1a_ytasl_single_qwen_s{seed}/best

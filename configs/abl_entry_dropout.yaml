@@ -1,0 +1,5 @@
+# Ablation: Memory dropout 0.2 (each earlier turn dropped with p = 0.2 in training)
+base: dyadic_mem_t5.yaml
+model:
+  memory:
+    entry_dropout: 0.2

@@ -1,0 +1,4 @@
+# Stage 2: OpenASL with self-memory (main memory), from stage 1b
+base: [base_t5.yaml, data_openasl.yaml, memory_main.yaml]
+train:
+  init_from: runs/stage1b_ytasl_mixed_t5_s{seed}/best

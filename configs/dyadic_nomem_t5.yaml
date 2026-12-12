@@ -1,0 +1,4 @@
+# Stage 3, RQ1 baseline: dyadic without memory, from OpenASL without memory
+base: [base_t5.yaml, data_dyadic.yaml]
+train:
+  init_from: runs/openasl_nomem_t5_s{seed}/best

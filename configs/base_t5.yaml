@@ -1,0 +1,21 @@
+# T5-base decoder (development + all ablations)
+model:
+  decoder: t5
+  decoder_name: t5-base
+  lora_r: 0                 # full fine-tune of T5
+  max_target_tokens: 256
+  beams: 5
+  max_new_tokens: 200
+  no_repeat_ngram: 3
+train:
+  epochs: 30
+  lr: 5.0e-4                # new modules (adapter, layer mix, memory)
+  lr_decoder: 1.0e-4
+  lr_shubert: 5.0e-5        # only used in stage 1 (video_mode: streams)
+  warmup_steps: 500
+  patience: 5
+  bf16: true
+data:
+  batch_size: 16
+  batch_frames: 16000       # frames per batch (long clips -> smaller batches)
+  num_workers: 4

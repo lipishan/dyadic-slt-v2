@@ -1,0 +1,2 @@
+# Stage 1a: YouTube-ASL single captions, no memory, SHuBERT fine-tuned (lr_shubert)
+base: [base_t5.yaml, data_ytasl_single.yaml]

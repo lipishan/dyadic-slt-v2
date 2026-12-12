@@ -1,0 +1,13 @@
+# Main memory (decisions 2026-12-09/11/12): bank of all earlier turns + compressed state + persistent tokens
+model:
+  memory:
+    state: mamba            # mamba | mts | gru | titans | none
+    state_impl: torch       # torch | official (mamba_ssm package)
+    mamba_layers: 2
+    mamba_d_state: 16
+    use_bank: true
+    bank_cap: null          # null = all earlier turns
+    n_persistent: 4
+    max_dist: 64
+    content: video          # video | video+text | text
+    entry_dropout: 0.0

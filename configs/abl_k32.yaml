@@ -1,0 +1,4 @@
+# Ablation: 32 pieces per earlier unit
+base: dyadic_mem_t5.yaml
+data:
+  memory_dir: data-bin/dyadasl/memory_ft_k32

@@ -1,0 +1,196 @@
+"""Train one experiment from its config file (one file per experiment; configs/README.md lists them).
+
+    python train.py configs/dyadic_mem_t5.yaml --seed 1
+
+Output: runs/<config name>_s<seed>/
+  config.yaml   the full config used (after inheritance)
+  log.jsonl     one line per validation: epoch, step, train loss, valid NLL/token, video gap, memory gap
+  best/         checkpoint with the lowest valid NLL (model selection on valid only)
+  last/         latest checkpoint + optimizer state (for --resume)
+
+At every validation (valid targets up to data.valid_max_seconds):
+  valid_nll   reference NLL per token (selection criterion)
+  video_gap   NLL with another conversation's video minus own (gate: real video must beat shuffled video)
+  memory_gap  NLL with another conversation's memory minus own (memory models only; > 0 = memory content is used)
+Learning rates (train.*): lr (new modules), lr_decoder (pretrained decoder or its LoRA), lr_shubert (stage 1).
+"""
+import argparse
+import json
+import math
+import os
+import random
+import sys
+import time
+
+import numpy as np
+import torch
+import yaml
+
+from model.build import data_cfg, make_dataset, make_loader, make_model, uses_memory
+from model.config import load_config
+
+TRAIN_DEFAULTS = dict(epochs=30, lr=5e-4, lr_decoder=1e-4, lr_shubert=5e-5, weight_decay=0.01, warmup_steps=500,
+                      grad_accum=1, max_grad_norm=1.0, bf16=True, init_from=None, eval_every=1, patience=5,
+                      gap_batches=20, shuffled_memory_training=False, log_every=50, runs_dir="runs")
+
+
+def param_groups(model, t):
+    groups = {"shubert": [], "decoder": [], "new": []}
+    for n, p in model.named_parameters():
+        if not p.requires_grad:
+            continue
+        if n.startswith("video.streams."):
+            groups["shubert"].append(p)
+        elif n.startswith("decoder.model."):
+            groups["decoder"].append(p)
+        else:
+            groups["new"].append(p)                     # adapter, layer mix, memory, type embeddings, Qwen start
+    lrs = {"shubert": t["lr_shubert"], "decoder": t["lr_decoder"], "new": t["lr"]}
+    return [dict(params=ps, lr=lrs[k], name=k) for k, ps in groups.items() if ps]
+
+
+def autocast(t, device):
+    on = t["bf16"] and device.type == "cuda"
+    return torch.autocast("cuda", dtype=torch.bfloat16, enabled=on)
+
+
+@torch.no_grad()
+def mean_nll(model, loader, t, device, max_batches=None):
+    model.eval()
+    lp = n = 0.0
+    for k, b in enumerate(loader):
+        if max_batches and k >= max_batches:
+            break
+        with autocast(t, device):
+            r = model.score(b)
+        lp += float(r["logp"].sum())
+        n += float(r["ntok"].sum())
+    return -lp / max(n, 1)
+
+
+def validate(model, cfg, loaders, t, device):
+    out = dict(valid_nll=mean_nll(model, loaders["valid"], t, device))
+    own = mean_nll(model, loaders["valid"], t, device, t["gap_batches"])
+    out["video_gap"] = mean_nll(model, loaders["valid_swap_video"], t, device, t["gap_batches"]) - own
+    if "valid_swap_memory" in loaders:
+        out["memory_gap"] = mean_nll(model, loaders["valid_swap_memory"], t, device, t["gap_batches"]) - own
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("config")
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--resume", action="store_true", help="continue from runs/<name>_s<seed>/last")
+    ap.add_argument("--max_steps", type=int, default=None, help="stop after this many steps (smoke tests only)")
+    a = ap.parse_args(argv)
+    cfg = load_config(a.config)
+    t = {**TRAIN_DEFAULTS, **cfg.get("train", {})}
+    d = data_cfg(cfg)
+    out = os.path.join(t["runs_dir"], f"{cfg['name']}_s{a.seed}")
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "config.yaml"), "w") as f:
+        yaml.safe_dump(dict(cfg, seed=a.seed), f, sort_keys=False)
+    random.seed(a.seed)
+    np.random.seed(a.seed)
+    torch.manual_seed(a.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    train_ds = make_dataset(cfg, d["train"], max_seconds=d["max_seconds"],
+                            swap_memory=t["shuffled_memory_training"], seed=a.seed)
+    valid_ds = make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"])
+    print(f"train: {len(train_ds)} targets (skipped {train_ds.skipped}); valid: {len(valid_ds)} (skipped {valid_ds.skipped})",
+          flush=True)
+    loaders = dict(train=make_loader(cfg, train_ds, shuffle=True, seed=a.seed),
+                   valid=make_loader(cfg, valid_ds, shuffle=False),
+                   valid_swap_video=make_loader(cfg, make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"],
+                                                                  swap_video=True), shuffle=False))
+    if uses_memory(cfg):
+        loaders["valid_swap_memory"] = make_loader(cfg, make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"],
+                                                                     swap_memory=True), shuffle=False)
+
+    model = make_model(cfg)
+    if t["init_from"]:
+        t["init_from"] = t["init_from"].format(seed=a.seed)
+        if not os.path.exists(t["init_from"]):
+            raise SystemExit(f"init_from {t['init_from']} not found: train that stage first")
+        loaded, skipped = model.load(t["init_from"])
+        print(f"init from {t['init_from']}: {len(loaded)} tensors loaded, {len(skipped)} skipped (shape/name)", flush=True)
+    model.to(device)
+    n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    print(f"model: {cfg['model'].get('decoder', 't5')}, memory {cfg['model'].get('memory')}, "
+          f"{n_train / 1e6:.1f} M trained parameters, device {device}", flush=True)
+    opt = torch.optim.AdamW(param_groups(model, t), weight_decay=t["weight_decay"])
+    steps_per_epoch = math.ceil(len(loaders["train"]) / t["grad_accum"])
+    total = steps_per_epoch * t["epochs"]
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: min(1.0, (s + 1) / t["warmup_steps"]) * max(0.0, 1 - s / max(total, 1)) ** 0.5 if total else 1.0)
+    state = dict(epoch=0, step=0, best=float("inf"), bad=0)
+    if a.resume and os.path.exists(os.path.join(out, "last", "train_state.pt")):
+        model.load(os.path.join(out, "last"))
+        ts = torch.load(os.path.join(out, "last", "train_state.pt"), weights_only=False)
+        opt.load_state_dict(ts["opt"])
+        sched.load_state_dict(ts["sched"])
+        state = ts["state"]
+        print(f"resumed at epoch {state['epoch']}, step {state['step']}", flush=True)
+    elif state["epoch"] == 0:
+        v = validate(model, cfg, loaders, t, device)
+        print("before training: " + ", ".join(f"{k} {x:.3f}" for k, x in v.items()), flush=True)
+
+    t0 = time.time()
+    done_steps = 0
+    for epoch in range(state["epoch"], t["epochs"]):
+        model.train()
+        loaders["train"].batch_sampler.set_epoch(epoch)
+        run_loss, run_n = 0.0, 0
+        for k, b in enumerate(loaders["train"]):
+            with autocast(t, device):
+                loss = model(b)["loss"] / t["grad_accum"]
+            loss.backward()
+            run_loss += float(loss) * t["grad_accum"]
+            run_n += 1
+            if (k + 1) % t["grad_accum"] and k + 1 != len(loaders["train"]):
+                continue
+            torch.nn.utils.clip_grad_norm_(model.parameters(), t["max_grad_norm"])
+            opt.step()
+            sched.step()
+            opt.zero_grad(set_to_none=True)
+            state["step"] += 1
+            done_steps += 1
+            if state["step"] % t["log_every"] == 0:
+                el = time.time() - t0
+                left = el / done_steps * (total - state["step"])
+                print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {run_loss / run_n:.3f} "
+                      f"| {el / 60:.1f} min so far, about {left / 60:.0f} min left", flush=True)
+            if a.max_steps and done_steps >= a.max_steps:
+                break
+        state["epoch"] = epoch + 1
+        if (epoch + 1) % t["eval_every"] == 0 or epoch + 1 == t["epochs"] or a.max_steps:
+            v = validate(model, cfg, loaders, t, device)
+            rec = dict(epoch=epoch + 1, step=state["step"], train_loss=run_loss / max(run_n, 1), **v,
+                       minutes=(time.time() - t0) / 60)
+            with open(os.path.join(out, "log.jsonl"), "a") as f:
+                f.write(json.dumps(rec) + "\n")
+            better = v["valid_nll"] < state["best"]
+            print(f"epoch {epoch + 1}: " + ", ".join(f"{k} {x:.3f}" for k, x in v.items())
+                  + (" (best)" if better else ""), flush=True)
+            if v["video_gap"] < 0.05 and epoch + 1 >= 3:
+                print("  WARNING: video_gap < 0.05: the model barely uses the video (gate fails)", flush=True)
+            if better:
+                state["best"], state["bad"] = v["valid_nll"], 0
+                model.save(os.path.join(out, "best"), extra=dict(epoch=epoch + 1, **v))
+            else:
+                state["bad"] += 1
+        model.save(os.path.join(out, "last"))
+        torch.save(dict(opt=opt.state_dict(), sched=sched.state_dict(), state=state),
+                   os.path.join(out, "last", "train_state.pt"))
+        if a.max_steps and done_steps >= a.max_steps:
+            break
+        if state["bad"] >= t["patience"]:
+            print(f"stopping: no valid improvement for {t['patience']} validations", flush=True)
+            break
+    print(f"done: best valid NLL {state['best']:.3f} -> {out}/best", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

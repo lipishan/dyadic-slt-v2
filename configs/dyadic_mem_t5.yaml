@@ -1,0 +1,4 @@
+# Stage 3, main system: dyadic with self + partner memory, from OpenASL with memory
+base: [base_t5.yaml, data_dyadic.yaml, memory_main.yaml]
+train:
+  init_from: runs/openasl_mem_t5_s{seed}/best

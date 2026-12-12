@@ -1,0 +1,4 @@
+# Ablation: 8 pieces per earlier unit (run features/compress_memory.py --k 8 on the ft features)
+base: dyadic_mem_t5.yaml
+data:
+  memory_dir: data-bin/dyadasl/memory_ft_k8

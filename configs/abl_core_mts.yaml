@@ -1,0 +1,5 @@
+# Ablation: Bank + MTS state
+base: dyadic_mem_t5.yaml
+model:
+  memory:
+    state: mts

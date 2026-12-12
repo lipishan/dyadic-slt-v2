@@ -1,0 +1,26 @@
+# Qwen3-4B-Base + LoRA decoder (main system). Base checkpoint only (no chat template).
+model:
+  decoder: qwen
+  decoder_name: Qwen/Qwen3-4B-Base
+  decoder_dtype: bfloat16
+  lora_r: 16
+  lora_targets: [q_proj, k_proj, v_proj, o_proj]
+  gradient_checkpointing: true
+  attn_impl: sdpa
+  max_target_tokens: 256
+  beams: 5
+  max_new_tokens: 200
+  no_repeat_ngram: 3
+train:
+  epochs: 20
+  lr: 5.0e-4
+  lr_decoder: 2.0e-4        # LoRA
+  lr_shubert: 5.0e-5
+  warmup_steps: 500
+  patience: 4
+  bf16: true
+  grad_accum: 2
+data:
+  batch_size: 8
+  batch_frames: 8000
+  num_workers: 4

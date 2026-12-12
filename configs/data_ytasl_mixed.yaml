@@ -1,0 +1,5 @@
+# Stage 1b data: single captions + an equal number of multi-caption spans (tanzer2024youtubesl25)
+base: data_ytasl_single.yaml
+data:
+  train: data-bin/ytasl/lists/ytasl_train_mixed.jsonl
+  max_seconds: 60

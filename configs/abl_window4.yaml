@@ -1,0 +1,7 @@
+# Ablation: RQ1 short window: last 4 turns only, bank only
+base: dyadic_mem_t5.yaml
+data:
+  max_history: 4
+model:
+  memory:
+    state: none

@@ -1,0 +1,5 @@
+# Ablation: Memory: compressed state only (Mamba)
+base: dyadic_mem_t5.yaml
+model:
+  memory:
+    use_bank: false

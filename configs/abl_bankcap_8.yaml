@@ -1,0 +1,5 @@
+# Ablation: Bank size cap 8 (state still sees all turns)
+base: dyadic_mem_t5.yaml
+model:
+  memory:
+    bank_cap: 8

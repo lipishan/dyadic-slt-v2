@@ -1,0 +1,5 @@
+# Ablation: Memory: bank only (no compressed state)
+base: dyadic_mem_t5.yaml
+model:
+  memory:
+    state: none

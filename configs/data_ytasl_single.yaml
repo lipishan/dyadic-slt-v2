@@ -1,0 +1,12 @@
+# Stage 1 data: YouTube-ASL single captions, SHuBERT per-stream inputs (SHuBERT is fine-tuned)
+data:
+  train: data-bin/ytasl/lists/ytasl_train.jsonl
+  valid: data-bin/ytasl/lists/ytasl_valid.jsonl
+  features: data-bin/ytasl/shubert/streams.csv
+  mode: streams
+  max_seconds: 30
+  valid_max_seconds: 30
+model:
+  video_mode: streams
+  shubert_repo: third_party/SHuBERT
+  shubert_ckpt: auto        # the SHuBERT checkpoint in third_party/shubert_weights

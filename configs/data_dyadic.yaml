@@ -1,0 +1,13 @@
+# Stage 3 data: DyadASL v1.1, self + partner memory; features re-extracted with the stage-1 SHuBERT
+data:
+  train: data-bin/dyadasl/lists/dyadasl_v1.1_train.jsonl
+  valid: data-bin/dyadasl/lists/dyadasl_v1.1_valid.jsonl
+  test: data-bin/dyadasl/lists/dyadasl_v1.1_test.jsonl
+  units: data-bin/dyadasl/lists/dyadasl_v1.1_units.csv
+  features: data-bin/dyadasl/shubert_ft/features.csv
+  memory_dir: data-bin/dyadasl/memory_ft_k16
+  mode: features
+  max_seconds: 60           # longer targets: memory only in training; windows at test
+  max_history: null         # all earlier turns (max 52)
+model:
+  video_mode: features
