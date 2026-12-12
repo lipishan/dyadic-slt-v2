@@ -1,0 +1,101 @@
+import csv
+import json
+import os
+import sys
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("peft")
+pytest.importorskip("rouge_score")
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers_pipeline import make_data, write_config  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def trained(tmp_path_factory):
+    import train
+    root = make_data(str(tmp_path_factory.mktemp("pipe")))
+    train.main([write_config(root, "mem", memory=dict(state="titans", n_persistent=2)), "--seed", "1"])
+    train.main([write_config(root, "nomem", memory=False), "--seed", "1"])
+    return root
+
+
+def read(p):
+    return list(csv.DictReader(open(p)))
+
+
+def test_evaluate_writes_everything(trained):
+    from eval import evaluate
+    run = f"{trained}/runs/mem_s1"
+    evaluate.main(["--run", run, "--split", "test", "--tokens", "--attention", "--bank_curve", "1", "all",
+                   "--window_seconds", "2", "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "1"])
+    out = f"{run}/eval_test"
+    u = read(f"{out}/units.csv")
+    assert len(u) == 10 and all(r["hyp"] is not None for r in u)
+    longs = [r for r in u if float(r["seconds"]) > 3]
+    assert len(longs) == 2 and all(int(r["pieces"]) >= 2 and r["logp"] == "" for r in longs)                 # windows, and no NLL above 3 s
+    short = [r for r in u if r["logp"] != ""]
+    assert all(r["logp_nomem"] != "" and r["logp_swapmem"] != "" and r["logp_swapvid"] != "" for r in short)
+    toks = [json.loads(l) for l in open(f"{out}/tokens.jsonl")]
+    assert len(toks) == len(short) and all(len(t["lp"]) == len(t["lp_nomem"]) == len(t["offsets"]) for t in toks)
+    att = [json.loads(l) for l in open(f"{out}/attn.jsonl")]
+    a0 = next(a for a in att if a["attn"] and a["attn"][0]["bank"])
+    s = a0["attn"][0]
+    assert abs(s["video"] + s["persistent"] + s["state"] + sum(s["bank"]) - 1) < 1e-3   # T5 cross-attention sums to 1
+    mem = [json.loads(l) for l in open(f"{out}/memory.jsonl")]
+    assert any(e.get("surprise") is not None and "novelty" in e for m in mem for e in m["entries"])
+    assert [r["bank_size"] for r in read(f"{out}/bank_curve.csv")] == ["1", "all"]
+    summ = json.load(open(f"{out}/summary.json"))
+    assert {"cxmi", "content_gain", "video_gap", "long_units", "forced_cuts"} <= set(summ)
+
+
+def test_metrics_single_and_paired(trained, capsys):
+    from eval import evaluate, metrics
+    for r in ("mem", "nomem"):
+        if not os.path.exists(f"{trained}/runs/{r}_s1/eval_test/units.csv"):
+            evaluate.main(["--run", f"{trained}/runs/{r}_s1", "--split", "test", "--tokens", "--window_seconds", "2",
+                           "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "1"])
+    metrics.main(["--a", f"{trained}/runs/mem_s1/eval_test", "--n", "50", "--json", f"{trained}/m.json"])
+    m = json.load(open(f"{trained}/m.json"))["metrics"]
+    assert {"BLEU-1", "BLEU-4", "chrF", "ROUGE-L", "NLL"} <= set(m) and m["BLEU-1"]["lo"] <= m["BLEU-1"]["score"]
+    metrics.main(["--a", f"{trained}/runs/nomem_s1/eval_test", "--b", f"{trained}/runs/mem_s1/eval_test", "--n", "50",
+                  "--json", f"{trained}/p.json"])
+    p = json.load(open(f"{trained}/p.json"))["metrics"]
+    assert abs(p["chrF"]["diff"] - (p["chrF"]["b"] - p["chrF"]["a"])) < 1e-9
+
+
+def test_analyses_run(trained, capsys):
+    from eval import analyses, evaluate
+    out = f"{trained}/runs/mem_s1/eval_test"
+    if not os.path.exists(f"{out}/attn.jsonl"):
+        evaluate.main(["--run", f"{trained}/runs/mem_s1", "--split", "test", "--tokens", "--attention",
+                       "--window_seconds", "2", "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "1"])
+    res = analyses.main(["cxmi", "--eval", out])
+    assert "CXMI (no memory - real)" in res
+    analyses.main(["pcxmi", "--eval", out])
+    analyses.main(["attention", "--eval", out])
+    analyses.main(["surprise", "--eval", out])
+    analyses.main(["surprise", "--eval", out, "--measure", "novelty"])
+    text = capsys.readouterr().out
+    assert "content: repeated" in text and "first-mention" in text and "Spearman" in text
+
+
+def test_predicted_text_memory_pipeline(trained):
+    import train
+    from eval import evaluate
+    evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--all_units", "--window_seconds", "2", "--body_dir", "none",
+                   "--beams", "1"])
+    pred = read(f"{trained}/runs/nomem_s1/all_units/pred.csv")
+    assert len(pred) == 30
+    with pytest.raises(SystemExit):
+        evaluate.main(["--run", f"{trained}/runs/mem_s1", "--all_units"])
+    cfg = write_config(trained, "vtext", memory=dict(state="gru", content="video+text"),
+                       extra=dict(data=dict(mem_texts=f"{trained}/runs/nomem_s1/all_units/pred.csv"), train=dict(epochs=1)))
+    train.main([cfg, "--seed", "1"])
+    evaluate.main(["--run", f"{trained}/runs/vtext_s1", "--split", "test", "--window_seconds", "2",
+                   "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "1"])
+    assert len(read(f"{trained}/runs/vtext_s1/eval_test/units.csv")) == 10

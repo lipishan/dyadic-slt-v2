@@ -10,7 +10,7 @@ import yaml
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "features"))
 sys.path.insert(0, os.path.dirname(__file__))
 
-SENT = ["hello world", "we are signing today", "the news is good", "my name alex", "thank you", "yes no"]
+SENT = ["hello alex", "we are signing today", "alex the news is good", "my name alex", "thank you alex", "good news today"]
 
 
 def make_data(root, n_videos=6, units_per_video=5, seed=0):

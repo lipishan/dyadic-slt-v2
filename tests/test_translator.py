@@ -106,3 +106,11 @@ def test_tiny_t5_learns_a_sentence_from_the_video():
         opt.step()
     m.eval()
     assert m.translate(b) == ["hello world", "thank you alex"]
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_text_memory_with_all_texts_empty(kind):
+    m = make(kind, dict(state="gru", content="video+text"))
+    b = fake_batch()
+    b["mem_texts"] = [["", "", ""], [""]]
+    assert torch.isfinite(m(b)["loss"])

@@ -20,8 +20,10 @@ def uses_memory(cfg):
 def make_dataset(cfg, list_path, max_seconds=None, **kw):
     d = data_cfg(cfg)
     mem_texts = read_texts(d["mem_texts"], d["mem_texts_column"]) if d["mem_texts"] else None
-    return DyadDataset(list_path, d["features"], d["memory_dir"], mode=d["mode"], max_seconds=max_seconds,
-                       max_history=d["max_history"], memory=uses_memory(cfg), mem_texts=mem_texts, **kw)
+    opts = dict(mode=d["mode"], max_seconds=max_seconds, max_history=d["max_history"], memory=uses_memory(cfg),
+                mem_texts=mem_texts)
+    opts.update(kw)                                        # e.g. memory=False, swap_memory=True, items=[...]
+    return DyadDataset(list_path, d["features"], d["memory_dir"], **opts)
 
 
 def make_loader(cfg, ds, shuffle, seed=0, batch_size=None):

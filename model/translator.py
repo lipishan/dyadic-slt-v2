@@ -218,14 +218,18 @@ class Translator(nn.Module):
         keys = ["mem", "mem_piece_mask", "mem_mask", "rel", "dist"]
         args = {k: batch[k].to(dev) for k in keys}
         if self.memory.content != "video":
-            texts = batch["mem_texts"]                           # list (B) of lists (E) of strings
             B, E = args["mem_mask"].shape
+            texts = batch.get("mem_texts") or [[] for _ in range(B)]   # list (B) of lists (E) of strings
             flat = [t for row in texts for t in (row + [""] * (E - len(row)))[:E]] or [""]
             t = self.decoder.tok(flat, padding=True, truncation=True, max_length=64, add_special_tokens=False,
                                  return_tensors="pt")
-            Lt = max(t.input_ids.shape[1], 1)
-            args["mem_text_ids"] = t.input_ids.view(B, E, -1).to(dev) if E else torch.zeros(B, 0, Lt, dtype=torch.long, device=dev)
-            args["mem_text_mask"] = t.attention_mask.bool().view(B, E, -1).to(dev) if E else torch.zeros(B, 0, Lt, dtype=torch.bool, device=dev)
+            ids, tm = t.input_ids.long(), t.attention_mask.bool()
+            if ids.shape[1] == 0:                                # every text empty: one masked pad token
+                ids = torch.full((len(flat), 1), self.decoder.tok.pad_token_id, dtype=torch.long)
+                tm = torch.zeros(len(flat), 1, dtype=torch.bool)
+            Lt = ids.shape[1]
+            args["mem_text_ids"] = ids.view(B, E, Lt).to(dev) if E else torch.zeros(B, 0, Lt, dtype=torch.long, device=dev)
+            args["mem_text_mask"] = tm.view(B, E, Lt).to(dev) if E else torch.zeros(B, 0, Lt, dtype=torch.bool, device=dev)
         tok, mask, info = self.memory(**args)
         E = args["mem_mask"].shape[1]
         n_p = 0 if self.memory.persistent is None else self.memory.persistent.shape[0]
