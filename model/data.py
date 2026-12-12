@@ -11,7 +11,8 @@ in time order (12, P, 768), rel (0 self, 1 partner), dist, same_turn.
 Options
   max_seconds   training cap on target length (decision 2026-12-12: 60 s); longer targets are skipped as targets
                 (they stay in other targets' memory)
-  bank_cap      keep only the nearest N memory entries
+  bank_cap      load only the nearest N memory entries. Normally leave unset: the compressed state must see the
+                whole conversation; the bank cap is applied in model/memory.py (Memory(bank_cap=...))
   memory        False -> no memory at all (the no-memory baseline)
   swap_memory   True -> each target gets the memory of a target from ANOTHER conversation (test-time shuffled-memory
                 check; decision 2026-12-11)
