@@ -10,6 +10,16 @@ import yaml
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "features"))
 sys.path.insert(0, os.path.dirname(__file__))
 
+def load_train():
+    """Our train.py by file path (fairseq, once on sys.path, has a train.py too)."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(__file__), "..", "train.py")
+    spec = importlib.util.spec_from_file_location("echo_train", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 SENT = ["hello alex", "we are signing today", "alex the news is good", "my name alex", "thank you alex", "good news today"]
 
 

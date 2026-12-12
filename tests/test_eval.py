@@ -12,12 +12,12 @@ pytest.importorskip("rouge_score")
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers_pipeline import make_data, write_config  # noqa: E402
+from helpers_pipeline import load_train, make_data, write_config  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def trained(tmp_path_factory):
-    import train
+    train = load_train()
     root = make_data(str(tmp_path_factory.mktemp("pipe")))
     train.main([write_config(root, "mem", memory=dict(state="titans", n_persistent=2)), "--seed", "1"])
     train.main([write_config(root, "nomem", memory=False), "--seed", "1"])
@@ -85,7 +85,7 @@ def test_analyses_run(trained, capsys):
 
 
 def test_predicted_text_memory_pipeline(trained):
-    import train
+    train = load_train()
     from eval import evaluate
     evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--all_units", "--window_seconds", "2", "--body_dir", "none",
                    "--beams", "1"])

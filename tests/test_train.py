@@ -11,7 +11,7 @@ pytest.importorskip("peft")
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(__file__))
-from helpers_pipeline import make_data, write_config  # noqa: E402
+from helpers_pipeline import load_train, make_data, write_config  # noqa: E402
 from model.config import load_config  # noqa: E402
 
 EXPERIMENTS = sorted(p for p in glob.glob(os.path.join(ROOT, "configs", "*.yaml"))
@@ -57,7 +57,7 @@ def test_main_and_ablation_configs_differ_only_where_intended():
 
 @pytest.mark.parametrize("kind", ["t5", "qwen"])
 def test_train_end_to_end_and_resume(tmp_path, kind):
-    import train
+    train = load_train()
     root = make_data(str(tmp_path))
     cfg = write_config(root, f"tiny_{kind}", kind)
     train.main([cfg, "--seed", "1"])
@@ -77,7 +77,7 @@ def test_train_end_to_end_and_resume(tmp_path, kind):
 
 
 def test_init_from_previous_stage(tmp_path):
-    import train
+    train = load_train()
     root = make_data(str(tmp_path))
     train.main([write_config(root, "nomem", memory=False), "--seed", "1"])
     cfg = write_config(root, "mem", extra=dict(train=dict(init_from=f"{root}/runs/nomem_s{{seed}}/best", epochs=1)))

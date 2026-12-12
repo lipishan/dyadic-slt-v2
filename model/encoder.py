@@ -46,7 +46,7 @@ def load_shubert(repo, checkpoint=None):
     """SHuBERT from the official code (third_party/SHuBERT), loaded the way shubert_inference.py loads it."""
     path = os.path.join(repo, "fairseq")
     if path not in sys.path:
-        sys.path.insert(0, path)
+        sys.path.append(path)          # at the end: fairseq's own train.py etc. must not shadow ours
     from examples.shubert.models.shubert import SHubertModel, SHubertConfig
     model = SHubertModel(SHubertConfig())
     if checkpoint:
