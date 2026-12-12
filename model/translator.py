@@ -1,0 +1,294 @@
+"""ECHO translator: [persistent][memory][current video] prefix -> English, with a T5 or a Qwen3 decoder.
+
+Prefix (decisions 2026-12-11): memory tokens from model/memory.py, then the current clip's frames (SHuBERT layer mix +
+adapter, shared with the memory), each part marked by a learned type embedding (memory / video).
+  T5    (encoder-decoder): the prefix is the T5 encoder input (inputs_embeds); the decoder writes the English.
+  Qwen3 (decoder-only, Base checkpoint): [prefix][learned start vector] English <eos>, LoRA on the attention layers;
+        the prefix is left-padded so batched generation works.
+
+Main calls
+  forward(batch)          -> loss (mean over target tokens) + per-sample logp / ntok
+  score(batch)            -> per-sample logp, ntok, per-token logp and token ids (NLL, CXMI, P-CXMI)
+  translate(batch)        -> list of strings (beam search)
+  attention(batch)        -> per-sample attention from each target token to each prefix position, with the layout of
+                             the prefix (which positions are persistent / state / bank entry j / video)
+Memory settings (cfg["memory"] = None for the no-memory baseline) are in model/memory.py.
+"""
+import os
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from model.encoder import VideoEncoder, load_shubert
+from model.memory import Memory
+
+# prefix layout codes (per position): >= 0 bank entry index (nearest = 0); negative codes below
+PERSISTENT, STATE, VIDEO, PAD = -1, -2, -3, -9
+
+
+def build_tokenizer(cfg):
+    from transformers import AutoTokenizer
+    tok = AutoTokenizer.from_pretrained(cfg["tokenizer"] or cfg["decoder_name"])
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    return tok
+
+
+class T5Decoder(nn.Module):
+    kind = "t5"
+
+    def __init__(self, cfg, tokenizer):
+        super().__init__()
+        from transformers import AutoConfig, T5ForConditionalGeneration
+        if cfg.get("decoder_random_init"):                       # tests / sanity runs: no download
+            m = T5ForConditionalGeneration(AutoConfig.for_model("t5", **cfg["decoder_random_init"]))
+        else:
+            m = T5ForConditionalGeneration.from_pretrained(cfg["decoder_name"])
+        if cfg.get("lora_r"):
+            from peft import LoraConfig, TaskType, get_peft_model
+            m = get_peft_model(m, LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, r=cfg["lora_r"],
+                                             lora_alpha=2 * cfg["lora_r"], lora_dropout=0.05,
+                                             target_modules=["q", "k", "v", "o"]))
+        self.model, self.tok = m, tokenizer
+        self.d_model = (m.config.d_model)
+
+    def embed(self):
+        return self.model.get_input_embeddings()
+
+    def labels(self, texts, max_len):
+        t = self.tok(texts, padding=True, truncation=True, max_length=max_len, return_tensors="pt")
+        return t.input_ids, t.attention_mask.bool()
+
+    def token_logp(self, prefix, pmask, ids, idmask, attentions=False):
+        labels = ids.masked_fill(~idmask, -100)
+        out = self.model(inputs_embeds=prefix, attention_mask=pmask.long(), labels=labels,
+                         output_attentions=attentions)
+        lp = torch.log_softmax(out.logits.float(), -1).gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
+        att = None
+        if attentions:                                           # cross-attention: (B, tgt, src), mean over layers/heads
+            att = torch.stack([a.float().mean(1) for a in out.cross_attentions]).mean(0)
+        return lp, att
+
+    @torch.no_grad()
+    def generate(self, prefix, pmask, beams, max_new, no_repeat):
+        out = self.model.generate(inputs_embeds=prefix, attention_mask=pmask.long(), num_beams=beams,
+                                  max_new_tokens=max_new, no_repeat_ngram_size=no_repeat or 0)
+        return self.tok.batch_decode(out, skip_special_tokens=True)
+
+
+class QwenDecoder(nn.Module):
+    kind = "qwen"
+
+    def __init__(self, cfg, tokenizer):
+        super().__init__()
+        from transformers import AutoConfig, AutoModelForCausalLM
+        dtype = getattr(torch, cfg.get("decoder_dtype", "bfloat16"))
+        if cfg.get("decoder_random_init"):
+            m = AutoModelForCausalLM.from_config(AutoConfig.for_model("qwen3", **cfg["decoder_random_init"]),
+                                                 torch_dtype=dtype)
+        else:
+            m = AutoModelForCausalLM.from_pretrained(cfg["decoder_name"], torch_dtype=dtype,
+                                                     attn_implementation=cfg.get("attn_impl", "sdpa"))
+        if cfg.get("gradient_checkpointing"):
+            m.gradient_checkpointing_enable()
+            m.enable_input_require_grads()
+        for p in m.parameters():
+            p.requires_grad_(False)
+        if cfg.get("lora_r", 16):
+            from peft import LoraConfig, TaskType, get_peft_model
+            m = get_peft_model(m, LoraConfig(task_type=TaskType.CAUSAL_LM, r=cfg.get("lora_r", 16),
+                                             lora_alpha=2 * cfg.get("lora_r", 16), lora_dropout=0.05,
+                                             target_modules=cfg.get("lora_targets",
+                                                                    ["q_proj", "k_proj", "v_proj", "o_proj"])))
+        self.model, self.tok = m, tokenizer
+        self.d_model = m.config.hidden_size
+        self.start = nn.Parameter(torch.randn(self.d_model) * 0.02)   # Qwen Base has no BOS: learned start vector
+
+    def embed(self):
+        return self.model.get_input_embeddings()
+
+    def labels(self, texts, max_len):
+        t = self.tok([s + self.tok.eos_token for s in texts], padding=True, truncation=True, max_length=max_len,
+                     add_special_tokens=False, return_tensors="pt")
+        return t.input_ids, t.attention_mask.bool()
+
+    def _inputs(self, prefix, pmask, ids=None, idmask=None):
+        dt = self.embed().weight.dtype
+        B = prefix.shape[0]
+        x = [prefix.to(dt), self.start.to(dt).view(1, 1, -1).expand(B, 1, -1)]
+        m = [pmask, torch.ones(B, 1, dtype=torch.bool, device=prefix.device)]
+        if ids is not None:
+            x.append(self.embed()(ids))
+            m.append(idmask)
+        mask = torch.cat(m, 1)
+        pos = (mask.long().cumsum(1) - 1).clamp(min=0)
+        return torch.cat(x, 1), mask, pos
+
+    def token_logp(self, prefix, pmask, ids, idmask, attentions=False):
+        x, mask, pos = self._inputs(prefix, pmask, ids, idmask)
+        cfg = self.model.config
+        old = cfg._attn_implementation
+        if attentions:
+            cfg._attn_implementation = "eager"
+        try:
+            out = self.model(inputs_embeds=x, attention_mask=mask.long(), position_ids=pos,
+                             output_attentions=attentions)
+        finally:
+            cfg._attn_implementation = old
+        P = prefix.shape[1]
+        logits = out.logits[:, P:P + ids.shape[1]].float()       # position P (start) predicts token 0, ...
+        lp = torch.log_softmax(logits, -1).gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
+        att = None
+        if attentions:                                           # from each target-predicting position to the prefix
+            a = torch.stack([t.float().mean(1) for t in out.attentions]).mean(0)    # (B, S, S)
+            att = a[:, P:P + ids.shape[1], :P]
+        return lp, att
+
+    @torch.no_grad()
+    def generate(self, prefix, pmask, beams, max_new, no_repeat):
+        x, mask, _ = self._inputs(prefix, pmask)
+        out = self.model.generate(inputs_embeds=x, attention_mask=mask.long(), num_beams=beams,
+                                  max_new_tokens=max_new, no_repeat_ngram_size=no_repeat or 0,
+                                  eos_token_id=self.tok.eos_token_id, pad_token_id=self.tok.pad_token_id)
+        return [s.strip() for s in self.tok.batch_decode(out, skip_special_tokens=True)]
+
+
+DECODERS = {"t5": T5Decoder, "qwen": QwenDecoder}
+
+DEFAULTS = dict(
+    decoder="t5", decoder_name="t5-base", tokenizer=None, decoder_random_init=None, lora_r=0,
+    video_mode="features",            # features (frozen SHuBERT features) | streams (SHuBERT fine-tuned, stage 1)
+    shubert_repo="third_party/SHuBERT", shubert_ckpt=None, video_stride=1, adapter_dropout=0.1,
+    max_target_tokens=256,
+    memory=None,                      # None = no memory; else a dict of Memory options (see model/memory.py)
+    beams=5, max_new_tokens=200, no_repeat_ngram=3,
+)
+
+
+class Translator(nn.Module):
+    def __init__(self, cfg, tokenizer=None):
+        super().__init__()
+        self.cfg = cfg = {**DEFAULTS, **cfg}
+        tok = tokenizer or build_tokenizer(cfg)
+        self.decoder = DECODERS[cfg["decoder"]](cfg, tok)
+        d = self.decoder.d_model
+        shubert = load_shubert(cfg["shubert_repo"], cfg["shubert_ckpt"]) if cfg["video_mode"] == "streams" else None
+        self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert)
+        self.type_emb = nn.Embedding(2, d)                     # 0 memory, 1 video
+        self.memory = None
+        if cfg["memory"] is not None:
+            mc = dict(cfg["memory"])
+            text = mc.get("content", "video") != "video"
+            self.memory = Memory(self.video.mix, self.video.adapter, d_model=d,
+                                 text_embed=self.decoder.embed() if text else None,
+                                 text_dim=self.decoder.embed().weight.shape[1] if text else None, **mc)
+
+    @property
+    def device(self):
+        return self.type_emb.weight.device
+
+    # ------------------------------------------------------------------ prefix
+    def _video(self, batch):
+        dev = self.device
+        m = batch["target_mask"].to(dev)
+        if self.cfg["video_mode"] == "streams":
+            x, m = self.video(m, face=batch["face"].to(dev), left_hand=batch["left_hand"].to(dev),
+                              right_hand=batch["right_hand"].to(dev), body=batch["body"].to(dev))
+        else:
+            x, m = self.video(m, features=batch["target"].to(dev))
+        s = self.cfg["video_stride"]
+        if s > 1:                                                # mean over s neighbouring frames (setting only)
+            B, T, d = x.shape
+            pad = (-T) % s
+            x = F.pad(x, (0, 0, 0, pad)).view(B, -1, s, d)
+            mm = F.pad(m, (0, pad)).view(B, -1, s)
+            x = (x * mm.unsqueeze(-1)).sum(2) / mm.sum(2, keepdim=True).clamp(min=1)
+            m = mm.any(2)
+        return x + self.type_emb.weight[1], m
+
+    def _memory(self, batch):
+        dev = self.device
+        keys = ["mem", "mem_piece_mask", "mem_mask", "rel", "dist"]
+        args = {k: batch[k].to(dev) for k in keys}
+        if self.memory.content != "video":
+            texts = batch["mem_texts"]                           # list (B) of lists (E) of strings
+            B, E = args["mem_mask"].shape
+            flat = [t for row in texts for t in (row + [""] * (E - len(row)))[:E]] or [""]
+            t = self.decoder.tok(flat, padding=True, truncation=True, max_length=64, add_special_tokens=False,
+                                 return_tensors="pt")
+            Lt = max(t.input_ids.shape[1], 1)
+            args["mem_text_ids"] = t.input_ids.view(B, E, -1).to(dev) if E else torch.zeros(B, 0, Lt, dtype=torch.long, device=dev)
+            args["mem_text_mask"] = t.attention_mask.bool().view(B, E, -1).to(dev) if E else torch.zeros(B, 0, Lt, dtype=torch.bool, device=dev)
+        tok, mask, info = self.memory(**args)
+        E = args["mem_mask"].shape[1]
+        n_p = 0 if self.memory.persistent is None else self.memory.persistent.shape[0]
+        codes = [PERSISTENT] * n_p
+        if E and self.memory.core is not None:
+            codes.append(STATE)
+        if E and self.memory.use_bank:
+            codes += list(range(E - 1, -1, -1))                  # bank is farthest -> nearest
+        codes = torch.tensor(codes, device=dev, dtype=torch.long).unsqueeze(0).expand(tok.shape[0], -1)
+        return tok + self.type_emb.weight[0], mask, codes, info
+
+    def prefix(self, batch):
+        """-> prefix (B, S, d), mask (B, S), layout codes (B, S), memory info. Real positions packed together:
+        right-padded for T5, left-padded for Qwen."""
+        v, vm = self._video(batch)
+        parts = []
+        info = {}
+        if self.memory is not None:
+            mt, mm, codes, info = self._memory(batch)
+            parts.append((mt, mm, codes))
+        parts.append((v, vm, torch.full(vm.shape, VIDEO, device=v.device, dtype=torch.long)))
+        X = torch.cat([p[0] for p in parts], 1)
+        M = torch.cat([p[1] for p in parts], 1)
+        C = torch.cat([p[2] for p in parts], 1)
+        n = M.sum(1)
+        S = int(n.max())
+        left = self.decoder.kind == "qwen"
+        rank = M.long().cumsum(1) - 1
+        pos = rank + (S - n).unsqueeze(1) if left else rank
+        pos = torch.where(M, pos, torch.full_like(pos, S))       # dropped positions go to a spare slot
+        B, _, d = X.shape
+        out = X.new_zeros(B, S + 1, d).scatter(1, pos.unsqueeze(-1).expand(-1, -1, d), X)[:, :S]
+        mask = torch.zeros(B, S + 1, dtype=torch.bool, device=X.device).scatter(1, pos, M)[:, :S]
+        code = torch.full((B, S + 1), PAD, dtype=torch.long, device=X.device).scatter(1, pos, C)[:, :S]
+        return out, mask, code.masked_fill(~mask, PAD), info
+
+    # ------------------------------------------------------------------ calls
+    def score(self, batch, attentions=False):
+        prefix, pmask, layout, info = self.prefix(batch)
+        ids, idmask = self.decoder.labels(batch["texts"], self.cfg["max_target_tokens"])
+        ids, idmask = ids.to(self.device), idmask.to(self.device)
+        lp, att = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
+        return dict(logp=lp.sum(1), ntok=idmask.sum(1), tok_logp=lp, ids=ids, idmask=idmask, attn=att,
+                    layout=layout, info=info)
+
+    def forward(self, batch):
+        r = self.score(batch)
+        return dict(loss=-(r["logp"].sum() / r["ntok"].sum().clamp(min=1)), logp=r["logp"], ntok=r["ntok"])
+
+    @torch.no_grad()
+    def translate(self, batch, beams=None, max_new=None):
+        prefix, pmask, _, _ = self.prefix(batch)
+        return self.decoder.generate(prefix, pmask, beams or self.cfg["beams"], max_new or self.cfg["max_new_tokens"],
+                                     self.cfg["no_repeat_ngram"])
+
+    # ------------------------------------------------------------------ checkpoints
+    def trainable_state(self):
+        names = {n for n, p in self.named_parameters() if p.requires_grad}
+        return {k: v.detach().cpu() for k, v in self.state_dict().items() if k in names}
+
+    def save(self, path, extra=None):
+        os.makedirs(path, exist_ok=True)
+        torch.save(dict(state=self.trainable_state(), cfg=self.cfg, extra=extra or {}), os.path.join(path, "model.pt"))
+
+    def load(self, path, strict_shapes=True):
+        """Load matching weights (e.g. from an earlier stage). -> (loaded, skipped) name lists."""
+        ck = torch.load(os.path.join(path, "model.pt") if os.path.isdir(path) else path, map_location="cpu",
+                        weights_only=False)
+        own = self.state_dict()
+        ok = {k: v for k, v in ck["state"].items() if k in own and own[k].shape == v.shape}
+        self.load_state_dict(ok, strict=False)
+        return sorted(ok), sorted(set(ck["state"]) - set(ok))

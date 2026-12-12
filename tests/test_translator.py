@@ -1,0 +1,108 @@
+import os
+import sys
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("peft")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers_model import config, fake_batch, take, tokenizer  # noqa: E402
+from model.translator import PERSISTENT, STATE, VIDEO, Translator  # noqa: E402
+
+MEM = dict(state="mamba", n_persistent=2)
+
+
+def make(kind, memory=MEM, **kw):
+    torch.manual_seed(0)
+    return Translator(config(kind, memory=memory, **kw), tokenizer(kind)).eval()
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+@pytest.mark.parametrize("memory", [None, MEM, dict(state="titans", n_persistent=0), dict(state="none")])
+def test_a_sample_scores_the_same_alone_and_in_a_padded_batch(kind, memory):
+    m = make(kind, memory)
+    b = fake_batch()
+    with torch.no_grad():
+        both = m.score(b)
+        for i in range(2):
+            alone = m.score(take(b, i))
+            assert torch.allclose(both["logp"][i], alone["logp"][0], atol=1e-3), (kind, memory, i)
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_training_step_reaches_video_memory_and_decoder(kind):
+    m = make(kind).train()
+    out = m(fake_batch())
+    assert torch.isfinite(out["loss"])
+    out["loss"].backward()
+    assert m.video.mix.w.grad.abs().sum() > 0
+    assert m.memory.persistent.grad.abs().sum() > 0 and m.type_emb.weight.grad.abs().sum() > 0
+    trained = [n for n, p in m.decoder.named_parameters() if p.grad is not None]
+    if kind == "qwen":                                         # base frozen, LoRA + start vector trained
+        assert trained and all("lora" in n or n == "start" for n in trained)
+        assert m.decoder.start.grad.abs().sum() > 0
+    else:
+        assert any("encoder" in n for n in trained)
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_prefix_layout_and_attention(kind):
+    m = make(kind)
+    b = fake_batch()
+    with torch.no_grad():
+        prefix, pmask, layout, _ = m.prefix(b)
+        r = m.score(b, attentions=True)
+    # sample 0: [persistent x2][state][bank 2,1,0][video x7]; sample 1: [p x2][state][bank 0][video x4]
+    real0 = layout[0][pmask[0]].tolist()
+    assert real0 == [PERSISTENT] * 2 + [STATE, 2, 1, 0] + [VIDEO] * 7
+    assert layout[1][pmask[1]].tolist() == [PERSISTENT] * 2 + [STATE, 0] + [VIDEO] * 4
+    assert r["attn"].shape[:2] == r["ids"].shape and r["attn"].shape[2] == prefix.shape[1]
+    assert r["attn"][1][:, ~pmask[1]].abs().sum() < 1e-6       # no attention to padding
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_translate_and_text_memory(kind):
+    m = make(kind, dict(state="gru", content="video+text"))
+    out = m.translate(fake_batch())
+    assert len(out) == 2 and all(isinstance(s, str) for s in out)
+    m2 = make(kind, dict(state="mts", content="text", n_persistent=0))
+    assert torch.isfinite(m2(fake_batch())["loss"])
+
+
+def test_save_and_load_only_trained_parts(tmp_path):
+    m = make("qwen")
+    m.save(tmp_path / "ck")
+    saved = torch.load(tmp_path / "ck" / "model.pt", weights_only=False)["state"]
+    assert not any("embed_tokens" in k for k in saved)                 # frozen Qwen weights not saved
+    m2 = make("qwen")
+    for p in m2.parameters():
+        if p.requires_grad:
+            torch.nn.init.normal_(p)
+    loaded, skipped = m2.load(tmp_path / "ck")
+    assert loaded and not skipped
+    b = fake_batch()
+    with torch.no_grad():
+        assert torch.allclose(m.score(b)["logp"], m2.score(b)["logp"], atol=1e-4)
+
+
+def test_video_stride_option():
+    m = make("t5", None, video_stride=2)
+    prefix, pmask, _, _ = m.prefix(fake_batch())
+    assert pmask.sum(1).tolist() == [4, 2]
+
+
+def test_tiny_t5_learns_a_sentence_from_the_video():
+    """Overfit check: two clips, two sentences; after training the right sentence comes out for each clip."""
+    torch.manual_seed(0)
+    m = Translator(config("t5", memory=None, beams=1, max_new_tokens=8), tokenizer("t5"))
+    b = fake_batch(texts=["hello world", "thank you alex"])
+    opt = torch.optim.AdamW(m.parameters(), lr=3e-3)
+    m.train()
+    for _ in range(150):
+        opt.zero_grad()
+        m(b)["loss"].backward()
+        opt.step()
+    m.eval()
+    assert m.translate(b) == ["hello world", "thank you alex"]
