@@ -1,27 +1,32 @@
 """Interaction memory (decisions 2026-12-09/11/12): bank + compressed state + persistent tokens.
 
 Input (from model/data.py collate): per earlier turn (entry) its compressed pieces (B, E, L, P, D), nearest turn first,
-with self/partner (rel) and turn distance (dist; 0 = earlier units of the current turn).
+with self/partner (rel) and turn distance (dist; 0 = earlier units of the current turn). Optionally the English of
+each earlier turn (token ids, B, E, Lt) for the text-memory ablations.
 
-1. Each piece goes through the SAME layer mix + adapter as the current video (shared, so memory and video live in
-   one space).
-2. Bank: a small learned attention over a turn's pieces -> one vector per turn, plus a self/partner embedding and a
-   distance embedding. Only the nearest `bank_cap` turns are kept in the bank.
-3. Compressed state: a running summary over ALL earlier turns (oldest -> newest), not capped. Core "gru" now;
-   "mts" / "mamba" are named candidates still to build; "none" turns it off.
-4. Persistent tokens (behrouz2024titans): `n_persistent` learned tokens, the same for every input, placed first.
+1. Each piece goes through the SAME layer mix + adapter as the current video (shared: memory and video in one space).
+2. Entry vector per turn:
+     content "video"       learned attention over the turn's pieces -> one vector (main system)
+     content "video+text"  + attention-pooled embedding of the turn's English (predicted; gold only as oracle)
+     content "text"        English only (text-history ablation)
+   plus a self/partner embedding and a distance embedding.
+3. Bank: the nearest `bank_cap` entries (None = all), read by the decoder's attention.
+4. Compressed state: a running summary over ALL earlier turns (oldest -> newest), not capped by bank_cap.
+   Cores (model/state_cores.py): mts, mamba, gru, titans; "none" turns it off.
+5. Persistent tokens (behrouz2024titans): `n_persistent` learned tokens, the same for every input, placed first.
+6. Memory dropout (training only): each earlier turn is dropped with probability `entry_dropout`.
 
-Output: tokens (B, N, d_model) + mask (B, N) in the order [persistent][state][bank, farthest -> nearest], ready to put
-before the current video in the decoder's prefix. Also `piece_attn` (B, E, P) for the attention analyses.
-Ablations: bank only (state="none"), state only (use_bank=False), no persistent tokens (n_persistent=0), no memory
-(the decoder simply gets no memory tokens).
+Output: tokens (B, N, d_model), mask (B, N) in the order [persistent][state][bank, farthest -> nearest], and info:
+piece_attn (B, E, P), surprise (B, E; titans core), entry_vectors (B, E, d) - all nearest first, for the analyses.
 """
 import torch
 import torch.nn as nn
 
+from model.state_cores import make_core
+
 
 class AttnPool(nn.Module):
-    """One learned query attends over a turn's pieces -> one vector."""
+    """One learned query attends over a set (a turn's pieces or tokens) -> one vector."""
 
     def __init__(self, d):
         super().__init__()
@@ -31,64 +36,95 @@ class AttnPool(nn.Module):
     def forward(self, x, mask):                                   # x (N, P, d), mask (N, P)
         s = self.k(x) @ self.q / x.shape[-1] ** 0.5
         s = s.masked_fill(~mask, float("-inf"))
-        a = torch.softmax(s, -1).nan_to_num(0.0)                 # rows with no pieces -> all zeros
+        a = torch.softmax(s, -1).nan_to_num(0.0)                 # rows with nothing -> all zeros
         return (a.unsqueeze(-1) * x).sum(1), a
 
 
 class Memory(nn.Module):
-    def __init__(self, mix, adapter, d_model=768, state="gru", use_bank=True, bank_cap=None, n_persistent=4,
-                 max_dist=64):
+    def __init__(self, mix, adapter, d_model=768, state="mamba", use_bank=True, bank_cap=None, n_persistent=4,
+                 max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, **core_kw):
         super().__init__()
-        if state not in ("gru", "none"):
-            raise NotImplementedError(f"compressed state '{state}' is not built yet (built: gru, none)")
         if not use_bank and state == "none":
-            raise ValueError("bank and state both off: use the no-memory setting instead")
+            raise ValueError("bank and state both off: use memory 'none' instead")
+        if content not in ("video", "video+text", "text"):
+            raise ValueError(f"unknown memory content {content}")
+        if content != "video" and text_embed is None:
+            raise ValueError("text memory needs the decoder's token embedding (text_embed)")
         self.mix, self.adapter = mix, adapter
+        self.content = content
+        self.text_embed = text_embed                               # the decoder's embedding layer (not owned here)
         self.pool = AttnPool(d_model)
+        if content != "video":
+            self.text_in = nn.Linear(text_dim or d_model, d_model)
+            self.text_pool = AttnPool(d_model)
         self.rel = nn.Embedding(2, d_model)
         self.dist = nn.Embedding(max_dist, d_model)
         self.max_dist, self.use_bank, self.bank_cap, self.state_kind = max_dist, use_bank, bank_cap, state
+        self.entry_dropout = entry_dropout
         self.norm = nn.LayerNorm(d_model)
-        self.gru = nn.GRU(d_model, d_model, batch_first=True) if state == "gru" else None
+        self.core = None if state == "none" else make_core(state, d_model, **core_kw)
         self.persistent = nn.Parameter(torch.randn(n_persistent, d_model) * 0.02) if n_persistent else None
+        self.d_model = d_model
 
-    def entries(self, mem, piece_mask, mem_mask, rel, dist):
-        B, E, L, P, D = mem.shape
-        x = self.adapter(self.mix(mem.reshape(B * E, L, P, D)))           # (B*E, P, d)
-        v, a = self.pool(x, piece_mask.reshape(B * E, P))
-        v = v.reshape(B, E, -1) + self.rel(rel) + self.dist(dist.clamp(max=self.max_dist - 1))
-        return self.norm(v) * mem_mask.unsqueeze(-1), a.reshape(B, E, P)
+    def __setattr__(self, name, value):
+        if name == "text_embed":                                   # keep a plain reference, not a submodule
+            object.__setattr__(self, name, value)
+        else:
+            super().__setattr__(name, value)
 
-    def run_state(self, v, mem_mask):
-        """GRU over the turns oldest -> newest; the final hidden state is the summary. Rows without memory -> 0."""
-        B, E, d = v.shape
-        n = mem_mask.sum(1)
-        idx = (n.unsqueeze(1) - 1 - torch.arange(E, device=v.device)).clamp(min=0)   # reverse the valid part
-        seq = v.gather(1, idx.unsqueeze(-1).expand(B, E, d))
-        lengths = n.clamp(min=1).cpu()
-        packed = nn.utils.rnn.pack_padded_sequence(seq, lengths, batch_first=True, enforce_sorted=False)
-        _, h = self.gru(packed)
-        return h[-1] * (n > 0).unsqueeze(-1)
+    def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None):
+        B, E = mem_mask.shape
+        v = torch.zeros(B, E, self.d_model, device=mem_mask.device)
+        attn = None
+        if self.content in ("video", "video+text"):
+            L, P, D = mem.shape[2:]
+            x = self.adapter(self.mix(mem.reshape(B * E, L, P, D)))           # (B*E, P, d)
+            pv, attn = self.pool(x, piece_mask.reshape(B * E, P))
+            v = v + pv.reshape(B, E, -1)
+            attn = attn.reshape(B, E, P)
+        if self.content in ("video+text", "text"):
+            if text_ids is None:
+                raise ValueError(f"memory content '{self.content}' needs mem_text_ids in the batch")
+            Lt = text_ids.shape[-1]
+            t = self.text_in(self.text_embed(text_ids.reshape(B * E, Lt)).float())
+            pt, _ = self.text_pool(t, text_mask.reshape(B * E, Lt))
+            v = v + pt.reshape(B, E, -1)
+        v = v + self.rel(rel) + self.dist(dist.clamp(max=self.max_dist - 1))
+        return self.norm(v) * mem_mask.unsqueeze(-1), attn
 
-    def forward(self, mem, mem_piece_mask, mem_mask, rel, dist, **_):
-        B = mem.shape[0]
-        tokens, masks, piece_attn = [], [], None
-        dev = mem.device
+    def forward(self, mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids=None, mem_text_mask=None, **_):
+        B = mem_mask.shape[0]
+        dev = mem_mask.device
+        info = {}
+        tokens, masks = [], []
         if self.persistent is not None:
             tokens.append(self.persistent.unsqueeze(0).expand(B, -1, -1))
             masks.append(torch.ones(B, self.persistent.shape[0], dtype=torch.bool, device=dev))
-        if mem.shape[1] > 0:
-            v, piece_attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist)
-            if self.gru is not None:
-                tokens.append(self.run_state(v, mem_mask).unsqueeze(1))
-                masks.append(mem_mask.any(1, keepdim=True))
+        if mem_mask.shape[1] > 0:
+            if self.training and self.entry_dropout > 0:
+                mem_mask = mem_mask & (torch.rand(mem_mask.shape, device=dev) >= self.entry_dropout)
+            v, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask)
+            info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask)
+            if self.core is not None:
+                E = v.shape[1]
+                n = mem_mask.sum(1)
+                order = mem_mask.long().cumsum(1) - 1                     # rank of each real entry, nearest = 0
+                # oldest first, real entries at the start: position (n-1-rank)
+                pos = torch.where(mem_mask, n.unsqueeze(1) - 1 - order, torch.full_like(order, E))
+                u = torch.zeros(B, E + 1, v.shape[-1], device=dev, dtype=v.dtype)
+                u.scatter_(1, pos.unsqueeze(-1).expand(-1, -1, v.shape[-1]), v)
+                summary, extra = self.core(u[:, :E], n)
+                tokens.append(summary.unsqueeze(1))
+                masks.append((n > 0).unsqueeze(1))
+                if "surprise" in extra:                                    # back to nearest-first entry order
+                    s = torch.cat([extra["surprise"], extra["surprise"].new_zeros(B, 1)], 1)
+                    info["surprise"] = s.gather(1, pos) * mem_mask
             if self.use_bank:
                 keep = mem_mask.clone()
                 if self.bank_cap:
-                    keep[:, self.bank_cap:] = False                         # nearest first in the lists
-                tokens.append(v.flip(1))                                     # farthest -> nearest (nearest next to video)
+                    keep &= (mem_mask.long().cumsum(1) <= self.bank_cap)    # nearest real entries first
+                tokens.append(v.flip(1))                                    # farthest -> nearest (nearest next to video)
                 masks.append(keep.flip(1))
         if not tokens:
-            d = self.norm.normalized_shape[0]
-            return torch.zeros(B, 0, d, device=dev), torch.zeros(B, 0, dtype=torch.bool, device=dev), None
-        return torch.cat(tokens, 1), torch.cat(masks, 1), piece_attn
+            return torch.zeros(B, 0, self.d_model, device=dev), torch.zeros(B, 0, dtype=torch.bool, device=dev), info
+        return torch.cat(tokens, 1), torch.cat(masks, 1), info
