@@ -15,10 +15,16 @@ arguments (defaults = OpenASL's openasl-v1.0.tsv: vid, yid, start, end, raw-text
   --exclude_videos files with one YouTube id per line (e.g. our dyadic videos; OpenASL valid/test) -> dropped.
   --min_wps/--max_wps optional speed filter (words per second).
 
+Split files instead of one table (our YouTube-ASL copy): --jsonl train=PATH valid=PATH, each line {"id", "text"};
+  the clip id is VIDEO-HH:MM:SS.mmm-HH:MM:SS.mmm, so video, start and end are read from it. A video found in two
+  split files is reported (leakage check). --streams streams.csv reports captions without a feature file.
+
 Writes  OUT/{name}_{split}.jsonl, OUT/{name}_units.csv (id, video, split, start, end, text)
 Usage
   python data/build_corpus_lists.py --name openasl --table /OpenASL/openasl-v1.0.tsv --history self \
       --exclude_videos decisions/dyadic_videos.txt --out_dir data-bin/openasl/lists
+  python data/build_corpus_lists.py --name ytasl --jsonl train=data-bin/ytasl/ytasl_final_merged/train.jsonl \
+      valid=data-bin/ytasl/ytasl_final_merged/valid.jsonl --history none --spans --out_dir data-bin/ytasl/lists
   python data/build_corpus_lists.py --name ytasl --table captions.csv --id_col clip --video_col video \
       --text_col text --split_col "" --history none --spans --out_dir data-bin/ytasl/lists
 """
@@ -27,6 +33,7 @@ import csv
 import json
 import os
 import random
+import re
 import sys
 from collections import defaultdict
 
@@ -54,6 +61,30 @@ def read_table(path, a):
     return [dict(id=r[a.id_col], video=r[a.video_col], start=seconds(r[a.start_col]), end=seconds(r[a.end_col]),
                  text=r[a.text_col].strip(), split=r[a.split_col].strip().lower() if a.split_col else "")
             for r in rows]
+
+
+CLIP_ID = re.compile(r"^(?P<video>.+)-(?P<start>\d+:\d\d:\d\d(?:\.\d+)?)-(?P<end>\d+:\d\d:\d\d(?:\.\d+)?)$")
+
+
+def read_jsonl_splits(specs):
+    """['train=PATH', 'valid=PATH'] -> units; video/start/end from the clip id."""
+    units, bad = [], []
+    for spec in specs:
+        split, path = spec.split("=", 1)
+        split = SPLITS.get(split.lower(), split.lower())
+        for line in open(path, encoding="utf-8"):
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            m = CLIP_ID.match(r["id"])
+            if not m:
+                bad.append(r["id"])
+                continue
+            units.append(dict(id=r["id"], video=m["video"], start=seconds(m["start"]), end=seconds(m["end"]),
+                              text=str(r.get("text", "")).strip(), split=split))
+    if bad:
+        print(f"{len(bad)} clip ids without VIDEO-start-end, skipped, e.g. {bad[:3]}")
+    return units
 
 
 def assign_splits(units, valid_fraction, seed):
@@ -105,7 +136,10 @@ def make_spans(units, span_max, span_gap, span_seconds, n_wanted, seed):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", required=True)
-    ap.add_argument("--table", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--table")
+    src.add_argument("--jsonl", nargs="+", help="split=PATH ... (one jsonl per split)")
+    ap.add_argument("--streams", help="streams.csv / features.csv: report captions without a feature file")
     ap.add_argument("--out_dir", required=True)
     ap.add_argument("--id_col", default="vid")
     ap.add_argument("--video_col", default="yid")
@@ -124,7 +158,7 @@ def main(argv=None):
     ap.add_argument("--span_seconds", type=float, default=60.0)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
-    units = read_table(a.table, a)
+    units = read_jsonl_splits(a.jsonl) if a.jsonl else read_table(a.table, a)
     n = defaultdict(int)
     n["captions"] = len(units)
     excl = set()
@@ -143,7 +177,9 @@ def main(argv=None):
         else:
             keep.append(u)
     units = keep
-    if a.split_col:
+    if a.jsonl:
+        pass                                              # splits come from the split files
+    elif a.split_col:
         for u in units:
             u["split"] = SPLITS.get(u["split"], u["split"])
     else:
@@ -151,6 +187,16 @@ def main(argv=None):
     by = defaultdict(list)
     for u in units:
         by[u["video"]].append(u)
+    shared = sorted(v for v, us in by.items() if len({u["split"] for u in us}) > 1)
+    if shared:
+        print(f"WARNING: {len(shared)} videos are in more than one split (leakage), e.g. {shared[:3]}")
+    else:
+        print(f"split check: no video is in two splits ({len(by)} videos)")
+    if a.streams:
+        have = {r["id"] for r in csv.DictReader(open(a.streams, encoding="utf-8"))}
+        miss = [u["id"] for u in units if u["id"] not in have]
+        print(f"feature files: {len(units) - len(miss)} of {len(units)} captions have one"
+              + (f"; missing e.g. {miss[:3]}" if miss else ""))
     hist = {}
     if a.history == "self":
         for i, us in enumerate(by.values(), 1):

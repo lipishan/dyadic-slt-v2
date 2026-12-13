@@ -59,3 +59,27 @@ def test_ytasl_spans_and_video_split(tmp_path):
 
 def test_seconds():
     assert bc.seconds("01:02:03.5") == 3723.5 and bc.seconds("7.25") == 7.25
+
+
+def test_jsonl_split_files_with_ids_holding_video_and_times(tmp_path, capsys):
+    tr = tmp_path / "train.jsonl"
+    va = tmp_path / "valid.jsonl"
+    tr.write_text("\n".join(json.dumps(r) for r in [
+        {"id": "--6bmFM9wT4-00:00:06.320-00:00:07.440", "text": "hello everyone.", "num_frames": 33},
+        {"id": "--6bmFM9wT4-00:00:07.440-00:00:10.020", "text": "welcome.", "num_frames": 78},
+        {"id": "AAA-00:00:01.000-00:00:02.000", "text": "shared video", "num_frames": 30},
+        {"id": "no-times-here", "text": "x"}]) + "\n")
+    va.write_text(json.dumps({"id": "AAA-00:00:05.000-00:00:06.000", "text": "leak", "num_frames": 30}) + "\n")
+    st = tmp_path / "streams.csv"
+    st.write_text("id,frames,npz,crop_ok\n--6bmFM9wT4-00:00:06.320-00:00:07.440,33,x.npz,True\n")
+    bc.main(["--name", "y", "--jsonl", f"train={tr}", f"valid={va}", "--history", "none", "--spans",
+             "--streams", str(st), "--out_dir", str(tmp_path / "out")])
+    out = capsys.readouterr().out
+    assert "1 clip ids without" in out and "WARNING: 1 videos are in more than one split" in out
+    assert "1 of 4 captions have one" in out
+    t = {e["id"]: e for e in read(tmp_path / "out" / "y_train.jsonl")}
+    e = t["--6bmFM9wT4-00:00:07.440-00:00:10.020"]
+    assert e["video"] == "--6bmFM9wT4" and e["start"] == 7.44 and e["end"] == 10.02 and e["history"] == []
+    assert [x["id"] for x in read(tmp_path / "out" / "y_valid.jsonl")] == ["AAA-00:00:05.000-00:00:06.000"]
+    spans = [x for x in read(tmp_path / "out" / "y_train_mixed.jsonl") if "parts" in x]
+    assert spans and spans[0]["text"] == "hello everyone. welcome."
