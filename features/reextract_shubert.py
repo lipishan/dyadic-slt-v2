@@ -24,7 +24,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from model.data import read_index  # noqa: E402
+from model.data import read_index, read_streams  # noqa: E402
 from model.encoder import SHuBERTStreams, load_shubert  # noqa: E402
 
 PREFIX = "video.streams.shubert."
@@ -44,9 +44,8 @@ def shubert_from_run(repo, ckpt):
 
 
 def load_streams(f):
-    arr = [np.load(f["face"]), np.load(f["hand1"]), np.load(f["hand2"]), np.load(f["body"])]
-    T = min(len(x) for x in arr)
-    return [torch.from_numpy(x[:T].reshape(T, -1).astype(np.float32)) for x in arr]
+    s = read_streams(f)
+    return [torch.from_numpy(s[k]) for k in ("face", "left_hand", "right_hand", "body")]
 
 
 def main(argv=None):

@@ -5,8 +5,10 @@ List file (*.jsonl), one target per line:
   optional parts: [unit ids] -> the target is these units joined in time (YouTube-ASL multi-caption spans)
 Features
   mode "features": features.csv (id, frames, file) -> SHuBERT layers (12, T, 768) per unit (frozen SHuBERT)
-  mode "streams" : streams.csv (id, frames, face, hand1, hand2, body) -> SHuBERT's per-stream inputs (stage 1,
-                   SHuBERT fine-tuned): face (T, 384), hand1 = left, hand2 = right (T, 384), body (T, 14)
+  mode "streams" : streams.csv -> SHuBERT's per-stream inputs (stage 1, SHuBERT fine-tuned): face (T, 384),
+                   left hand (T, 384), right hand (T, 384), body (T, 14). Two layouts (features/index_features.py):
+                   SHuBERT's own (columns face, hand1 = left, hand2 = right, body: one .npy each) or one .npz per clip
+                   (column npz; keys face, left_hand, right_hand, body_posture; other keys are ignored)
 Memory: memory_dir/ID.npz per unit (features/compress_memory.py); one entry per earlier turn = its units' pieces
 joined in time order (12, P, 768).
 
@@ -32,13 +34,29 @@ import numpy as np
 import torch
 
 
+PATH_COLUMNS = ("file", "face", "hand1", "hand2", "body", "npz")
+NPZ_KEYS = {"face": "face", "left_hand": "left_hand", "right_hand": "right_hand", "body": "body_posture"}
+
+
 def read_index(path):
-    """features.csv / streams.csv -> {id: {column: absolute path or value}}"""
+    """features.csv / streams.csv -> {id: {column: absolute path (file columns) or value}}"""
     base = os.path.dirname(os.path.abspath(path))
     out = {}
     for r in csv.DictReader(open(path, encoding="utf-8")):
-        out[r["id"]] = {k: (os.path.join(base, v) if k not in ("id", "frames") else v) for k, v in r.items()}
+        out[r["id"]] = {k: (os.path.join(base, v) if k in PATH_COLUMNS else v) for k, v in r.items()}
     return out
+
+
+def read_streams(row):
+    """one streams.csv row -> {face, left_hand, right_hand, body}: float32 (T, d), cut to the shortest stream"""
+    if row.get("npz"):
+        with np.load(row["npz"]) as z:
+            arr = {k: z[key] for k, key in NPZ_KEYS.items()}
+    else:
+        arr = {"face": np.load(row["face"]), "left_hand": np.load(row["hand1"]), "right_hand": np.load(row["hand2"]),
+               "body": np.load(row["body"])}
+    T = min(len(a) for a in arr.values())                      # streams can differ by a frame
+    return {k: a[:T].reshape(T, -1).astype(np.float32) for k, a in arr.items()}
 
 
 def read_texts(path, column=None):
@@ -100,12 +118,8 @@ class DyadDataset(torch.utils.data.Dataset):
                 [np.load(self.index[p]["file"]).astype(np.float32) for p in parts], axis=1))}
         streams = {"face": [], "left_hand": [], "right_hand": [], "body": []}
         for p in parts:
-            f = self.index[p]
-            arr = {"face": np.load(f["face"]), "left_hand": np.load(f["hand1"]), "right_hand": np.load(f["hand2"]),
-                   "body": np.load(f["body"])}
-            T = min(len(a) for a in arr.values())                  # streams can differ by a frame
-            for k, a in arr.items():
-                streams[k].append(a[:T].reshape(T, -1).astype(np.float32))
+            for k, a in read_streams(self.index[p]).items():
+                streams[k].append(a)
         return {k: torch.from_numpy(np.concatenate(v, 0)) for k, v in streams.items()}
 
     def _pieces(self, unit_ids):

@@ -130,3 +130,22 @@ def test_length_batches_respect_size_and_frame_budget(tmp_path):
     t = LengthBatches(ds, batch_size=2, batch_frames=110, shuffle=True)
     t.set_epoch(3)
     assert sorted(i for b in t for i in b) == list(range(6))
+
+
+def test_streams_mode_reads_npz_clips(tmp_path):
+    s = tmp_path / "s"
+    s.mkdir()
+    for uid, T in (("c1", 6), ("c2", 4)):
+        np.savez(s / f"{uid}.npz", face=np.ones((T, 384), np.float16), left_hand=np.ones((T, 384), np.float16),
+                 right_hand=np.ones((T, 384), np.float16), body_posture=np.ones((T, 14), np.float32),
+                 mouth=np.zeros((T, 384), np.float16))
+    with open(s / "streams.csv", "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["id", "frames", "npz", "crop_ok"])
+        w.writerows([("c1", 6, "c1.npz", "True"), ("c2", 4, "c2.npz", "True")])
+    items = [dict(id="c1", video="Y", text="x", start=0, end=1),
+             dict(id="c1+c2", video="Y", text="x y", start=0, end=2, parts=["c1", "c2"])]
+    ds = DyadDataset(None, str(s / "streams.csv"), mode="streams", items=items)
+    b = collate([ds[0], ds[1]])
+    assert b["face"].shape == (2, 10, 384) and b["body"].shape == (2, 10, 14)
+    assert b["target_mask"].sum(1).tolist() == [6, 10]
