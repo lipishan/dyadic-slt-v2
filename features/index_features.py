@@ -67,7 +67,7 @@ def index_npz(root, out):
     for n, (i, f) in enumerate(zip(ids, files), 1):
         T, ok = npz_info(f)
         bad += ok == "False"
-        rows.append(dict(id=i, frames=T, npz=os.path.relpath(f, root), crop_ok=ok))
+        rows.append(dict(id=i, frames=T, npz=os.path.relpath(f, os.path.dirname(os.path.abspath(out))), crop_ok=ok))
         if n % 5000 == 0 or n == len(files):
             el = time.time() - t0
             print(f"[{n}/{len(files)}] {el:.0f} s so far, about {el / n * (len(files) - n):.0f} s left", flush=True)

@@ -23,7 +23,7 @@ The compressed-state core of the final system is chosen on **valid** from `dyadi
 1. **Dyadic lists** (adds same-turn memory + the units table): `python data/build_lists.py`
 2. **Stage 1 data**: YouTube-ASL lists (`data/build_corpus_lists.py --name ytasl ... --history none --spans --split_col ""`,
    column names of your caption table as arguments) and `python features/index_features.py --dir <ytasl shubert dir> --kind streams`.
-   Link or copy so that `data-bin/ytasl/lists/` and `data-bin/ytasl/shubert/streams.csv` exist (paths in `data_ytasl_single.yaml`).
+   Link or copy so that `data-bin/ytasl/lists/` and `data-bin/ytasl/ytasl/streams.csv` exist (paths in `data_ytasl_single.yaml`).
 3. **Stage 1**: `train.py configs/stage1a_ytasl_single_t5.yaml`, then `stage1b_ytasl_mixed_t5.yaml`. Gate: `video_gap` in the log must be clearly > 0.
 4. **Re-extract with the fine-tuned SHuBERT** (dyadic and OpenASL):
    `python features/index_features.py --dir data-bin/dyadasl/shubert --kind streams`, then
