@@ -12,6 +12,7 @@ At every validation (valid targets up to data.valid_max_seconds):
   valid_nll   reference NLL per token (selection criterion)
   video_gap   NLL with another conversation's video minus own (gate: real video must beat shuffled video)
   memory_gap  NLL with another conversation's memory minus own (memory models only; > 0 = memory content is used)
+  (both gaps: the same fixed set of valid targets, train.gap_batches batches, scored each way)
 Learning rates (train.*): lr (new modules), lr_decoder (pretrained decoder or its LoRA), lr_shubert (stage 1).
 """
 import argparse
@@ -68,12 +69,25 @@ def mean_nll(model, loader, t, device, max_batches=None):
     return -lp / max(n, 1)
 
 
+def gap_loaders(cfg, valid_ds, valid_loader, n_batches, max_seconds):
+    """The gap checks score ONE fixed set of valid targets (the first n_batches valid batches) three ways: own video
+    and memory, another conversation's video, another conversation's memory. Same targets -> same reference tokens,
+    so the NLL difference is only the effect of the swap."""
+    idx = [i for b in list(valid_loader.batch_sampler)[:n_batches] for i in b]
+    sub = [valid_ds.items[i] for i in idx]
+    mk = lambda **kw: make_loader(cfg, make_dataset(cfg, None, max_seconds=max_seconds, items=sub, **kw), shuffle=False)
+    out = dict(gap_own=mk(), gap_swap_video=mk(swap_video=True))
+    if uses_memory(cfg):
+        out["gap_swap_memory"] = mk(swap_memory=True)
+    return out
+
+
 def validate(model, cfg, loaders, t, device):
     out = dict(valid_nll=mean_nll(model, loaders["valid"], t, device))
-    own = mean_nll(model, loaders["valid"], t, device, t["gap_batches"])
-    out["video_gap"] = mean_nll(model, loaders["valid_swap_video"], t, device, t["gap_batches"]) - own
-    if "valid_swap_memory" in loaders:
-        out["memory_gap"] = mean_nll(model, loaders["valid_swap_memory"], t, device, t["gap_batches"]) - own
+    own = mean_nll(model, loaders["gap_own"], t, device)
+    out["video_gap"] = mean_nll(model, loaders["gap_swap_video"], t, device) - own
+    if "gap_swap_memory" in loaders:
+        out["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
     return out
 
 
@@ -102,12 +116,8 @@ def main(argv=None):
     print(f"train: {len(train_ds)} targets (skipped {train_ds.skipped}); valid: {len(valid_ds)} (skipped {valid_ds.skipped})",
           flush=True)
     loaders = dict(train=make_loader(cfg, train_ds, shuffle=True, seed=a.seed),
-                   valid=make_loader(cfg, valid_ds, shuffle=False),
-                   valid_swap_video=make_loader(cfg, make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"],
-                                                                  swap_video=True), shuffle=False))
-    if uses_memory(cfg):
-        loaders["valid_swap_memory"] = make_loader(cfg, make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"],
-                                                                     swap_memory=True), shuffle=False)
+                   valid=make_loader(cfg, valid_ds, shuffle=False))
+    loaders.update(gap_loaders(cfg, valid_ds, loaders["valid"], t["gap_batches"], d["valid_max_seconds"]))
 
     model = make_model(cfg)
     if t["init_from"]:

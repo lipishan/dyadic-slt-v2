@@ -91,3 +91,21 @@ def test_freeze_shubert_option_is_wired():
     assert cfg["model"]["freeze_shubert"] is True and cfg["model"]["video_mode"] == "streams"
     src = open(os.path.join(ROOT, "model", "translator.py")).read()
     assert 'cfg.get("freeze_shubert")' in src
+
+
+def test_gap_checks_score_exactly_the_same_targets(tmp_path):
+    train = load_train()
+    from model.build import make_dataset, make_loader
+    root = make_data(str(tmp_path))
+    cfg = load_config(write_config(root, "g"))
+    d = cfg["data"]
+    valid_ds = make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"])
+    vl = make_loader(cfg, valid_ds, shuffle=False)
+    gl = train.gap_loaders(cfg, valid_ds, vl, 2, d["valid_max_seconds"])
+    ids = {k: sorted(i for b in L for i in b["ids"]) for k, L in gl.items()}
+    first2 = sorted(valid_ds.items[i]["id"] for b in list(vl.batch_sampler)[:2] for i in b)
+    assert ids["gap_own"] == ids["gap_swap_video"] == ids["gap_swap_memory"] == first2
+    texts = {k: sorted(t for b in L for t in b["texts"]) for k, L in gl.items()}
+    assert texts["gap_own"] == texts["gap_swap_video"]                 # same references, only the video differs
+    sw = gl["gap_swap_video"].dataset
+    assert all(r.get("video_from") == "swapped" for r in sw.items)
