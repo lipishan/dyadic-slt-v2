@@ -30,6 +30,7 @@ import torch
 import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import model.quiet  # noqa: F401,E402  (silences two harmless warnings)
 from eval.windows import cut_points, even_cuts, wrist_motion  # noqa: E402
 from features.compress_memory import compress  # noqa: E402
 from model.build import data_cfg, make_dataset, make_loader, make_model, uses_memory  # noqa: E402

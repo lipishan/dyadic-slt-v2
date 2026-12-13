@@ -24,6 +24,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import model.quiet  # noqa: F401,E402  (silences two harmless warnings)
 from model.data import read_index, read_streams  # noqa: E402
 from model.encoder import SHuBERTStreams, load_shubert  # noqa: E402
 

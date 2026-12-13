@@ -15,6 +15,7 @@ At every validation (valid targets up to data.valid_max_seconds):
   (both gaps: the same fixed set of valid targets, train.gap_batches batches, scored each way)
 Learning rates (train.*): lr (new modules), lr_decoder (pretrained decoder or its LoRA), lr_shubert (stage 1).
 """
+import model.quiet  # noqa: F401  (first: silences two harmless warnings)
 import argparse
 import json
 import math
