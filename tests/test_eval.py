@@ -61,7 +61,11 @@ def test_metrics_single_and_paired(trained, capsys):
                            "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "1"])
     metrics.main(["--a", f"{trained}/runs/mem_s1/eval_test", "--n", "50", "--json", f"{trained}/m.json"])
     m = json.load(open(f"{trained}/m.json"))["metrics"]
-    assert {"BLEU-1", "BLEU-4", "chrF", "ROUGE-L", "NLL"} <= set(m) and m["BLEU-1"]["lo"] <= m["BLEU-1"]["score"]
+    assert {"BLEU-1", "BLEU-4", "chrF", "ROUGE-L", "NLL", "NLL/word"} <= set(m) and m["BLEU-1"]["lo"] <= m["BLEU-1"]["score"]
+    import pandas as pd
+    u = pd.read_csv(f"{trained}/runs/mem_s1/eval_test/units.csv").dropna(subset=["logp"])
+    words = u["ref"].str.split().str.len().sum()
+    assert abs(m["NLL/word"]["score"] - (-u["logp"].sum() / words)) < 1e-6
     metrics.main(["--a", f"{trained}/runs/nomem_s1/eval_test", "--b", f"{trained}/runs/mem_s1/eval_test", "--n", "50",
                   "--json", f"{trained}/p.json"])
     p = json.load(open(f"{trained}/p.json"))["metrics"]

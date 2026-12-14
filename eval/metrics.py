@@ -1,7 +1,8 @@
 """Translation scores with conversation-level bootstrap CIs (decision 2026-12-12).
 
 Metrics: BLEU-1..4 (SacreBLEU, corpus), chrF (corpus), ROUGE-L (mean sentence F1 x 100), BLEURT (BLEURT-20, mean),
-NLL per reference token (forced decoding; targets with a likelihood only).
+NLL per reference token and NLL per reference WORD (forced decoding; targets with a likelihood only). Per token
+depends on the tokenizer, so compare T5 and Qwen with NLL/word (same total NLL, divided by the words of the reference).
 Resampling unit = conversation (video); seeds (several eval dirs per system) are averaged inside each resample.
 
   python eval/metrics.py --a runs/dyadic_mem_t5_s*/eval_test                  # one system: scores + 95% CIs
@@ -77,6 +78,8 @@ def load_system(dirs, hyp_col, where, bleurt):
         lp = pd.to_numeric(f["logp"], errors="coerce").to_numpy(float)
         nt = pd.to_numeric(f["ntok"], errors="coerce").to_numpy(float)
         s["NLL"] = np.stack([np.nan_to_num(-lp), np.where(np.isnan(lp), 0, nt)], 1)
+        nw = np.array([len(r.split()) for r in refs], dtype=float)
+        s["NLL/word"] = np.stack([np.nan_to_num(-lp), np.where(np.isnan(lp), 0, nw)], 1)
         seeds.append(s)
     return ids, base["video"].to_numpy(), seeds
 
@@ -87,7 +90,7 @@ def value(metric, seeds, idx):
         x = s[metric][idx]
         if metric in CORPUS:
             vals.append(corpus_score(CORPUS[metric], x))
-        elif metric == "NLL":
+        elif metric in ("NLL", "NLL/word"):
             vals.append(x[:, 0].sum() / max(x[:, 1].sum(), 1))
         else:
             vals.append(x.mean())
@@ -111,7 +114,7 @@ def main(argv=None):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
     ids, videos, A = load_system(a.a, a.hyp_col, a.where, a.bleurt)
-    metrics = list(CORPUS) + ["ROUGE-L"] + (["BLEURT"] if a.bleurt else []) + ["NLL"]
+    metrics = list(CORPUS) + ["ROUGE-L"] + (["BLEURT"] if a.bleurt else []) + ["NLL", "NLL/word"]
     D = draws(videos, a.n)
     alli = np.arange(len(ids))
     res = dict(units=len(ids), conversations=int(len(np.unique(videos))), seeds_a=len(A), metrics={})
@@ -130,16 +133,16 @@ def main(argv=None):
             va, vb = value(m, A, alli), value(m, B, alli)
             diffs = np.array([value(m, B, i) - value(m, A, i) for i in D])
             lo, hi = np.percentile(diffs, [2.5, 97.5])
-            better = np.mean(diffs < 0) if m == "NLL" else np.mean(diffs > 0)
+            better = np.mean(diffs < 0) if m.startswith("NLL") else np.mean(diffs > 0)
             res["metrics"][m] = dict(a=va, b=vb, diff=vb - va, lo=lo, hi=hi, p_b_better=better)
-            print(f"{m:8s} {va:8.2f} {vb:8.2f} {vb - va:+8.2f}  [{lo:+.2f}, {hi:+.2f}]  {better:.3f}")
+            print(f"{m:9s} {va:8.2f} {vb:8.2f} {vb - va:+8.2f}  [{lo:+.2f}, {hi:+.2f}]  {better:.3f}")
     else:
         print(f"{'metric':8s} {'score':>8s}  95% CI")
         for m in metrics:
             v = value(m, A, alli)
             lo, hi = np.percentile([value(m, A, i) for i in D], [2.5, 97.5])
             res["metrics"][m] = dict(score=v, lo=lo, hi=hi)
-            print(f"{m:8s} {v:8.2f}  [{lo:.2f}, {hi:.2f}]")
+            print(f"{m:9s} {v:8.2f}  [{lo:.2f}, {hi:.2f}]")
     if a.json:
         json.dump(res, open(a.json, "w"), indent=1)
 
