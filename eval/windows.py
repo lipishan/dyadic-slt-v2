@@ -39,7 +39,8 @@ def wrist_motion(body, fps, smooth_s=0.3, low_y=0.5):
 def cut_points(motion, fps, window=30.0, min_piece=5.0, pause_frac=0.3):
     """-> list of (start_frame, end_frame, forced) pieces covering all frames."""
     T = len(motion)
-    W, M = int(window * fps), int(min_piece * fps)
+    W = int(window * fps)
+    M = min(int(min_piece * fps), W // 2)                    # a minimum piece never longer than half the window
     thr = pause_frac * np.median(motion) if T else 0.0
     pieces, s = [], 0
     while T - s > W:

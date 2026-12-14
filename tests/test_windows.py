@@ -52,3 +52,8 @@ def test_lowered_hands_count_as_rest_and_missing_frames_are_safe():
 def test_even_cuts():
     assert even_cuts(1800, 30, 30) == [(0, 900, True), (900, 1800, False)]
     assert even_cuts(600, 30, 30) == [(0, 600, False)]
+
+
+def test_short_window_still_cuts():
+    p = cut_points(np.ones(100), 10, window=2, min_piece=5)
+    assert p[-1][1] == 100 and all(e - s <= 20 for s, e, _ in p)

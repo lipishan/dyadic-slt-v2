@@ -9,8 +9,11 @@ Features
                    left hand (T, 384), right hand (T, 384), body (T, 14). Two layouts (features/index_features.py):
                    SHuBERT's own (columns face, hand1 = left, hand2 = right, body: one .npy each) or one .npz per clip
                    (column npz; keys face, left_hand, right_hand, body_posture; other keys are ignored)
-Memory: memory_dir/ID.npz per unit (features/compress_memory.py); one entry per earlier turn = its units' pieces
-joined in time order (12, P, 768).
+Memory, one entry per earlier turn:
+  streams mode (main, decision 2026-12-14): the stream inputs of the turn's units (face / hands / body, like the
+                   target); the model runs its current SHuBERT on them at every step and reads ALL their frames
+  features mode:   memory_dir/ID.npz per unit (features/compress_memory.py, 16 pieces per unit); only for the later
+                   ablation with features precomputed by the stage-1 SHuBERT
 
 Options
   max_seconds   training cap on target length (decision 2026-12-12: 60 s); longer targets are skipped as targets
@@ -112,6 +115,16 @@ class DyadDataset(torch.utils.data.Dataset):
         """Number of target frames (for length-bucketed batches)."""
         return sum(int(self.index[p]["frames"]) for p in self.items[i]["parts"])
 
+    def history(self, i):
+        r = self.items[i]
+        return r["history"][: self.max_history] if self.max_history else r["history"]
+
+    def mem_frames(self, i):
+        """Frames of all memory units of target i (streams mode; for the memory budget per batch)."""
+        if not (self.memory and self.mode == "streams"):
+            return 0
+        return sum(int(self.index[u]["frames"]) for h in self.history(i) for u in h["units"] if u in self.index)
+
     def _target(self, parts):
         if self.mode == "features":
             return {"target": torch.from_numpy(np.concatenate(
@@ -130,17 +143,30 @@ class DyadDataset(torch.utils.data.Dataset):
                 parts.append(np.load(p)["pieces"])
         return np.concatenate(parts, axis=1) if parts else None
 
+    def _unit_streams(self, unit_ids):
+        """memory units in streams mode -> list of {face, left_hand, right_hand, body} float16 tensors"""
+        out = []
+        for u in unit_ids:
+            if u in self.index:
+                out.append({k: torch.from_numpy(a.astype(np.float16)) for k, a in read_streams(self.index[u]).items()})
+        return out
+
     def __getitem__(self, i):
         r = self.items[i]
         ex = dict(id=r["id"], video=r["video"], text=r["text"], memory=[], **self._target(r["parts"]))
-        if self.memory and self.memory_dir:
-            hist = r["history"][: self.max_history] if self.max_history else r["history"]
-            for h in hist:
-                p = self._pieces(h["units"])
-                if p is None:
-                    continue
-                e = dict(pieces=torch.from_numpy(p.astype(np.float32)), rel=int(h["rel"] == "partner"),
-                         dist=int(h["dist"]), same_turn=bool(h.get("same_turn")))
+        if self.memory and (self.mode == "streams" or self.memory_dir):
+            for h in self.history(i):
+                if self.mode == "streams":
+                    units = self._unit_streams(h["units"])
+                    if not units:
+                        continue
+                    e = dict(units=units)
+                else:
+                    p = self._pieces(h["units"])
+                    if p is None:
+                        continue
+                    e = dict(pieces=torch.from_numpy(p.astype(np.float32)))
+                e.update(rel=int(h["rel"] == "partner"), dist=int(h["dist"]), same_turn=bool(h.get("same_turn")))
                 if self.mem_texts is not None:
                     e["text"] = " ".join(self.mem_texts.get(u, "") for u in h["units"]).strip()
                 ex["memory"].append(e)
@@ -160,7 +186,9 @@ def _pad_time(xs):
 
 def collate(batch):
     """-> target (B, L, T, D) or streams face/left_hand/right_hand/body (B, T, d) + target_mask (B, T);
-    mem (B, E, L, P, D) + mem_piece_mask (B, E, P) + mem_mask (B, E) + rel / dist / same_turn (B, E);
+    memory, streams mode: mem_units (list of N unit stream dicts, entry by entry) + mem_unit_entry (N,) = b * E + e;
+    memory, features mode: mem (B, E, L, P, D) + mem_piece_mask (B, E, P);
+    both: mem_mask (B, E) + rel / dist / same_turn (B, E);
     mem_texts (B lists of E strings, when present); texts, ids, videos. E = 0 when there is no memory."""
     out = dict(ids=[b["id"] for b in batch], videos=[b["video"] for b in batch], texts=[b["text"] for b in batch])
     if "target" in batch[0]:
@@ -170,6 +198,24 @@ def collate(batch):
             out[k], out["target_mask"] = _pad_time([b[k] for b in batch])
     B = len(batch)
     E = max(len(b["memory"]) for b in batch)
+    if any("units" in e for b in batch for e in b["memory"]):        # streams mode memory: ragged list of units
+        units, entry = [], []
+        emask = torch.zeros(B, E, dtype=torch.bool)
+        rel = torch.zeros(B, E, dtype=torch.long)
+        dist = torch.zeros(B, E, dtype=torch.long)
+        same = torch.zeros(B, E, dtype=torch.bool)
+        for k, b in enumerate(batch):
+            for j, e in enumerate(b["memory"]):
+                for u in e["units"]:
+                    units.append(u)
+                    entry.append(k * E + j)
+                emask[k, j] = True
+                rel[k, j], dist[k, j], same[k, j] = e["rel"], e["dist"], e["same_turn"]
+        out.update(mem_units=units, mem_unit_entry=torch.tensor(entry, dtype=torch.long), mem_mask=emask, rel=rel,
+                   dist=dist, same_turn=same)
+        if any("text" in e for b in batch for e in b["memory"]):
+            out["mem_texts"] = [[e.get("text", "") for e in b["memory"]] for b in batch]
+        return out
     P = max((e["pieces"].shape[1] for b in batch for e in b["memory"]), default=0)
     L, D = next(e["pieces"] for b in batch for e in b["memory"]).shape[::2] if E else (12, 768)
     mem = torch.zeros(B, E, L, P, D)
@@ -192,24 +238,30 @@ def collate(batch):
 
 
 class LengthBatches(torch.utils.data.Sampler):
-    """Batches of similar target length, capped by a frame budget (batch_frames) and a size (batch_size);
-    shuffled each epoch (training) or in a fixed order (evaluation)."""
+    """Batches of similar target length, capped by a frame budget (batch_frames), a size (batch_size) and, for
+    memory read through SHuBERT, the total frames of the memory units (batch_mem_frames); shuffled each epoch
+    (training) or in a fixed order (evaluation)."""
 
-    def __init__(self, ds, batch_size, batch_frames=None, shuffle=True, seed=0):
+    def __init__(self, ds, batch_size, batch_frames=None, shuffle=True, seed=0, batch_mem_frames=None):
         self.lengths = [ds.frames(i) for i in range(len(ds))]
+        mf = getattr(ds, "mem_frames", None)
+        self.mem = [mf(i) for i in range(len(ds))] if (batch_mem_frames and mf) else [0] * len(ds)
+        self.mem_budget = batch_mem_frames
         self.bs, self.budget, self.shuffle, self.seed, self.epoch = batch_size, batch_frames, shuffle, seed, 0
         self.batches = self._make(random.Random(seed))
 
     def _make(self, rng):
         idx = sorted(range(len(self.lengths)), key=lambda i: (self.lengths[i], rng.random() if self.shuffle else i))
-        batches, cur, longest = [], [], 0
+        batches, cur, longest, mem = [], [], 0, 0
         for i in idx:
             L = max(longest, self.lengths[i])
-            if cur and (len(cur) >= self.bs or (self.budget and L * (len(cur) + 1) > self.budget)):
+            if cur and (len(cur) >= self.bs or (self.budget and L * (len(cur) + 1) > self.budget)
+                        or (self.mem_budget and mem + self.mem[i] > self.mem_budget)):
                 batches.append(cur)
-                cur, L = [], self.lengths[i]
+                cur, L, mem = [], self.lengths[i], 0
             cur.append(i)
             longest = L
+            mem += self.mem[i]
         if cur:
             batches.append(cur)
         if self.shuffle:

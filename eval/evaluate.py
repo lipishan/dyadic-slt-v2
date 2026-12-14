@@ -163,27 +163,32 @@ def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
     m = wrist_motion(ex["body"].numpy(), fps) if streams else body_motion(body_dir, r["id"], fps)
     pieces = cut_points(m[:T] if len(m) >= T else np.pad(m, (0, T - len(m)), mode="edge"), fps, window) \
         if m is not None else even_cuts(T, fps, window)
-    hyps, earlier = [], []
+    hyps, earlier = [], []                                    # earlier: pieces (features) or unit streams
     for a, z, _ in pieces:
         if streams:
-            e = dict(ex, memory=[], **{k: ex[k][a:z] for k in ("face", "left_hand", "right_hand", "body")})
+            e = dict(ex, memory=[dict(x) for x in ex["memory"]],
+                     **{k: ex[k][a:z] for k in ("face", "left_hand", "right_hand", "body")})
         else:
             e = dict(ex, target=ex["target"][:, a:z], memory=[dict(x) for x in ex["memory"]])
-        if model.memory is not None and earlier:
-            extra = torch.cat(earlier, dim=1)
+        if model.memory is not None and earlier:              # earlier pieces = same-turn memory (dist 0)
             same = next((x for x in e["memory"] if x["same_turn"]), None)
-            if same is None:
-                same = dict(pieces=extra, rel=0, dist=0, same_turn=True, text="")
+            if same is None:                                  # no earlier unit of this turn: a new same-turn entry
+                same = dict(rel=0, dist=0, same_turn=True, text="")
                 e["memory"].insert(0, same)
+            if streams:
+                same["units"] = list(same.get("units", [])) + earlier
             else:
-                same["pieces"] = torch.cat([same["pieces"], extra], dim=1)
+                same["pieces"] = torch.cat(([same["pieces"]] if "pieces" in same else []) + earlier, dim=1)
             if "text" in same or any("text" in x for x in e["memory"]):
                 same["text"] = (same.get("text", "") + " " + " ".join(hyps)).strip()
         with autocast(device):
             hyps.append(model.translate(collate([e]), beams=beams)[0])
-        if model.memory is not None and not streams:
-            p, _, _ = compress(ex["target"][:, a:z].numpy(), k_pieces)
-            earlier.append(torch.from_numpy(p.astype(np.float32)))
+        if model.memory is not None:
+            if streams:
+                earlier.append({k: ex[k][a:z].to(torch.float16) for k in ("face", "left_hand", "right_hand", "body")})
+            else:
+                p, _, _ = compress(ex["target"][:, a:z].numpy(), k_pieces)
+                earlier.append(torch.from_numpy(p.astype(np.float32)))
     return " ".join(h for h in hyps if h), len(pieces), sum(f for *_, f in pieces)
 
 

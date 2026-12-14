@@ -171,21 +171,23 @@ DEFAULTS = dict(
 
 
 class Translator(nn.Module):
-    def __init__(self, cfg, tokenizer=None):
+    def __init__(self, cfg, tokenizer=None, streams_module=None):
+        """streams_module: optional stand-in for SHuBERTStreams (tests); normally SHuBERT is loaded from cfg."""
         super().__init__()
         self.cfg = cfg = {**DEFAULTS, **cfg}
         tok = tokenizer or build_tokenizer(cfg)
         self.decoder = DECODERS[cfg["decoder"]](cfg, tok)
         d = self.decoder.d_model
         shubert = None
-        if cfg["video_mode"] == "streams":
+        if cfg["video_mode"] == "streams" and streams_module is None:
             ck = cfg["shubert_ckpt"]
             if ck == "auto":                                   # same file-name rule as features/shubert_extract.py
                 from features.shubert_extract import find_weights
                 ck = find_weights(cfg.get("shubert_weights", "third_party/shubert_weights"))["shubert"]
             shubert = load_shubert(cfg["shubert_repo"], ck)
-        self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert)
-        if shubert is not None and cfg.get("freeze_shubert"):   # stage-1 comparison: SHuBERT not fine-tuned
+        self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert,
+                                  streams_module=streams_module)
+        if self.video.streams is not None and cfg.get("freeze_shubert"):   # stage-1 comparison: SHuBERT not fine-tuned
             for p in self.video.streams.parameters():
                 p.requires_grad_(False)
         self.type_emb = nn.Embedding(2, d)                     # 0 memory, 1 video
@@ -195,7 +197,8 @@ class Translator(nn.Module):
             text = mc.get("content", "video") != "video"
             self.memory = Memory(self.video.mix, self.video.adapter, d_model=d,
                                  text_embed=self.decoder.embed() if text else None,
-                                 text_dim=self.decoder.embed().weight.shape[1] if text else None, **mc)
+                                 text_dim=self.decoder.embed().weight.shape[1] if text else None,
+                                 encoder=self.video.streams, **mc)
 
     @property
     def device(self):
@@ -222,8 +225,10 @@ class Translator(nn.Module):
 
     def _memory(self, batch):
         dev = self.device
-        keys = ["mem", "mem_piece_mask", "mem_mask", "rel", "dist"]
-        args = {k: batch[k].to(dev) for k in keys}
+        keys = ["mem", "mem_piece_mask", "mem_mask", "rel", "dist", "mem_unit_entry"]
+        args = {k: batch[k].to(dev) for k in keys if k in batch}
+        if "mem_units" in batch:                                 # memory read through SHuBERT (streams mode)
+            args["mem_units"] = batch["mem_units"]
         if self.memory.content != "video":
             B, E = args["mem_mask"].shape
             texts = batch.get("mem_texts") or [[] for _ in range(B)]   # list (B) of lists (E) of strings

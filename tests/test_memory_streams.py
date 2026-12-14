@@ -1,0 +1,239 @@
+"""Memory read live through SHuBERT from stream files (decision 2026-12-14), tested with a small SHuBERT stand-in."""
+import csv
+import json
+import os
+import sys
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("transformers")
+pytest.importorskip("peft")
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(__file__))
+from helpers_model import config, tokenizer  # noqa: E402
+from model.data import DyadDataset, LengthBatches, collate  # noqa: E402
+from model.translator import Translator  # noqa: E402
+
+nn = torch.nn
+
+
+class FakeStreams(nn.Module):
+    """Same interface as SHuBERTStreams: streams + mask -> (B, 12, T, 768). Has dropout and a masked mean over time
+    (so padding mistakes would change the result)."""
+
+    def __init__(self, L=12, D=768):
+        super().__init__()
+        self.inp = nn.ModuleDict({k: nn.Linear(n, D) for k, n in
+                                  (("face", 384), ("left_hand", 384), ("right_hand", 384), ("body", 14))})
+        self.layers = nn.ModuleList(nn.Linear(D, D) for _ in range(L))
+        self.drop = nn.Dropout(0.5)
+
+    def forward(self, face, left_hand, right_hand, body, mask):
+        x = self.inp["face"](face) + self.inp["left_hand"](left_hand) + self.inp["right_hand"](right_hand) \
+            + self.inp["body"](body)
+        x = self.drop(x)
+        m = mask.unsqueeze(-1).float()
+        out = []
+        for lin in self.layers:
+            ctx = (x * m).sum(1, keepdim=True) / m.sum(1, keepdim=True).clamp(min=1)
+            x = torch.tanh(lin(x) + 0.1 * ctx) * m
+            out.append(x)
+        return torch.stack(out, 1)
+
+
+def make_streams(tmp_path, lengths, seed=0):
+    rng = np.random.default_rng(seed)
+    rows = []
+    for uid, T in lengths.items():
+        np.savez(tmp_path / f"{uid}.npz", face=rng.normal(size=(T, 384)).astype("float16"),
+                 left_hand=rng.normal(size=(T, 384)).astype("float16"),
+                 right_hand=rng.normal(size=(T, 384)).astype("float16"),
+                 body_posture=rng.normal(size=(T, 14)).astype("float32"))
+        rows.append(f"{uid},{T},{uid}.npz,True")
+    (tmp_path / "streams.csv").write_text("id,frames,npz,crop_ok\n" + "\n".join(rows) + "\n")
+    return str(tmp_path / "streams.csv")
+
+
+def H(units, rel, dist, same=False):
+    return dict(units=units, rel=rel, dist=dist, same_turn=same)
+
+
+LENGTHS = {"A__1": 5, "A__2": 7, "A__3": 3, "A__4": 6, "B__1": 4, "B__2": 8}
+ITEMS = [dict(id="A__4", video="A", text="hello world we are signing", start=9, end=10,
+              history=[H(["A__3"], "self", 0, True), H(["A__1", "A__2"], "partner", 1)]),
+         dict(id="B__2", video="B", text="my name alex", start=5, end=6, history=[H(["B__1"], "partner", 1)])]
+
+
+def dataset(tmp_path, **kw):
+    return DyadDataset(None, make_streams(tmp_path, LENGTHS), mode="streams", items=[dict(r) for r in ITEMS], **kw)
+
+
+def model(kind="t5", **mem):
+    torch.manual_seed(0)
+    m = Translator(config(kind, video_mode="streams", memory=dict(dict(state="mamba", n_persistent=2), **mem)),
+                   tokenizer(kind), streams_module=FakeStreams())
+    return m.eval()
+
+
+def test_loader_gives_memory_units_and_budgets_memory_frames(tmp_path):
+    ds = dataset(tmp_path)
+    ex = ds[0]
+    assert [len(e["units"]) for e in ex["memory"]] == [1, 2] and ex["memory"][1]["units"][1]["face"].shape == (7, 384)
+    assert ds.mem_frames(0) == 3 + 5 + 7 and ds.mem_frames(1) == 4
+    b = collate([ds[0], ds[1]])
+    assert len(b["mem_units"]) == 4 and b["mem_unit_entry"].tolist() == [0, 1, 1, 2]
+    assert b["mem_mask"].tolist() == [[True, True], [True, False]] and "mem" not in b
+    s = LengthBatches(ds, batch_size=8, batch_mem_frames=15, shuffle=False)
+    assert sorted(len(x) for x in s) == [1, 1]                       # 15 + 4 > 15: two batches
+    assert len(LengthBatches(ds, batch_size=8, shuffle=False)) == 1
+    assert DyadDataset(None, str(tmp_path / "streams.csv"), mode="streams", items=[dict(r) for r in ITEMS],
+                       memory=False)[0]["memory"] == []
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_a_sample_scores_the_same_alone_and_in_a_batch(tmp_path, kind):
+    ds = dataset(tmp_path)
+    m = model(kind)
+    with torch.no_grad():
+        both = m.score(collate([ds[0], ds[1]]))["logp"]
+        for i in range(2):
+            assert torch.allclose(both[i], m.score(collate([ds[i]]))["logp"][0], atol=1e-3)
+
+
+def test_entry_is_attention_over_all_frames_of_its_units_and_chunking_changes_nothing(tmp_path):
+    ds = dataset(tmp_path)
+    m = model()
+    b = collate([ds[0]])
+    with torch.no_grad():
+        v, _ = m.memory.frame_entries(b["mem_units"], b["mem_unit_entry"], 2)
+        # by hand: entry 1 = units A__1 + A__2 -> SHuBERT per unit -> join frames -> mix + adapter -> attention
+        enc = m.video.streams
+        layers = []
+        for u in b["mem_units"][1:]:
+            T = u["face"].shape[0]
+            y = enc(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
+                    torch.ones(1, T, dtype=torch.bool))[0]
+            layers.append(y)
+        x = m.video.adapter(m.video.mix(torch.cat(layers, 1).unsqueeze(0)))[0]
+        p = m.memory.pool
+        a = torch.softmax(p.k(x) @ p.q / x.shape[-1] ** 0.5, 0)
+        assert torch.allclose(v[1], (a.unsqueeze(-1) * x).sum(0), atol=1e-5)
+        m.memory.mem_chunk_frames = 1                                 # one unit per SHuBERT call
+        v2, _ = m.memory.frame_entries(b["mem_units"], b["mem_unit_entry"], 2)
+    assert torch.allclose(v, v2, atol=1e-5)
+
+
+def test_shubert_learns_only_from_the_current_clip_and_memory_is_read_without_dropout(tmp_path):
+    ds = dataset(tmp_path)
+    m = model().train()
+    b = collate([ds[0], ds[1]])
+    args = {k: b[k] for k in ("mem_mask", "rel", "dist", "mem_unit_entry")}
+    tok, mask, info = m.memory(mem_units=b["mem_units"], **args)
+    tok.sum().backward()
+    assert all(p.grad is None for p in m.video.streams.parameters())     # memory path: no gradient into SHuBERT
+    assert m.video.mix.w.grad.abs().sum() > 0 and m.memory.pool.q.grad.abs().sum() > 0
+    assert m.video.streams.training                                       # training mode restored
+    v1, _ = m.memory.frame_entries(b["mem_units"], b["mem_unit_entry"], 4)
+    v2, _ = m.memory.frame_entries(b["mem_units"], b["mem_unit_entry"], 4)
+    assert torch.allclose(v1, v2)                                         # no dropout while reading memory
+    m.zero_grad()
+    m(b)["loss"].backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in m.video.streams.parameters())
+
+
+def test_training_and_evaluation_end_to_end_with_streams_memory(tmp_path):
+    """train.py and evaluate.py with memory read through SHuBERT (stand-in), including a long unit cut into pieces."""
+    from eval import evaluate
+    from helpers_pipeline import load_train
+    import yaml
+    rng = np.random.default_rng(1)
+    lengths, units = {}, []
+    for v in range(6):
+        split = "train" if v < 2 else ("valid" if v < 4 else "test")
+        t = 0.0
+        for k in range(4):
+            uid = f"V{v}__{k}"
+            T = 40 if (split == "test" and k == 3) else int(rng.integers(4, 9))
+            lengths[uid] = T
+            units.append(dict(id=uid, video=f"V{v}", split=split, signer="AB"[k % 2], start=t, end=t + T / 10,
+                              text=["hello alex", "thank you alex", "good news today", "my name alex"][(v + k) % 4]))
+            t += T / 10 + 0.5
+    streams = make_streams(tmp_path, lengths)
+    for split in ("train", "valid", "test"):
+        with open(tmp_path / f"{split}.jsonl", "w") as f:
+            for u in units:
+                if u["split"] != split:
+                    continue
+                earlier = [e for e in units if e["video"] == u["video"] and e["end"] <= u["start"]][::-1]
+                hist = [H([e["id"]], "self" if e["signer"] == u["signer"] else "partner", i + 1)
+                        for i, e in enumerate(earlier)]
+                f.write(json.dumps(dict(u, history=hist)) + "\n")
+    with open(tmp_path / "units.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(units[0]))
+        w.writeheader()
+        w.writerows(units)
+    tok_dir = tmp_path / "tok"
+    tokenizer("t5").save_pretrained(tok_dir)
+    cfg = dict(model=config("t5", tokenizer=str(tok_dir), video_mode="streams", shubert_ckpt=None,
+                            memory=dict(state="gru", n_persistent=2), beams=1, max_new_tokens=4),
+               data=dict(train=str(tmp_path / "train.jsonl"), valid=str(tmp_path / "valid.jsonl"),
+                         test=str(tmp_path / "test.jsonl"), units=str(tmp_path / "units.csv"), features=streams,
+                         mode="streams", batch_size=4, batch_frames=None, batch_mem_frames=60, num_workers=0,
+                         max_seconds=3.0, valid_max_seconds=3.0),
+               train=dict(epochs=1, warmup_steps=1, bf16=False, log_every=1, runs_dir=str(tmp_path / "runs"),
+                          gap_batches=2, label_smoothing=0.2))
+    path = tmp_path / "sm.yaml"
+    yaml.safe_dump(cfg, open(path, "w"))
+    import model.translator as tr
+    orig = tr.load_shubert
+    tr.load_shubert = lambda repo, ck=None: None                        # no official SHuBERT in tests
+    orig_ve = tr.VideoEncoder
+
+    def ve(*a, **k):
+        k["streams_module"] = k.get("streams_module") or FakeStreams()
+        return orig_ve(*a, **k)
+    tr.VideoEncoder = ve
+    try:
+        load_train().main([str(path), "--seed", "1"])
+        run = tmp_path / "runs" / "sm_s1"
+        log = [json.loads(l) for l in open(run / "log.jsonl")]
+        assert log[-1]["memory_gap"] != 0 and log[-1]["video_gap"] != 0
+        evaluate.main(["--run", str(run), "--split", "test", "--window_seconds", "2", "--nll_max_seconds", "3",
+                       "--beams", "1", "--tokens"])
+    finally:
+        tr.load_shubert, tr.VideoEncoder = orig, orig_ve
+    rows = list(csv.DictReader(open(run / "eval_test" / "units.csv")))
+    assert len(rows) == 8 and all(r["hyp"] is not None for r in rows)
+    longs = [r for r in rows if float(r["seconds"]) > 3]
+    assert len(longs) == 2 and all(int(r["pieces"]) >= 2 for r in longs)
+    assert all(r["logp_nomem"] != "" for r in rows if r["logp"] != "")
+
+
+def test_long_unit_pieces_get_the_memory_plus_earlier_pieces(tmp_path):
+    from eval import evaluate
+    lengths = dict(LENGTHS, A__5=90)
+    items = [dict(id="A__5", video="A", text="hello world", start=20, end=29,
+                  history=[H(["A__3"], "self", 0, True), H(["A__1"], "partner", 1)])]
+    ds = DyadDataset(None, make_streams(tmp_path, lengths), mode="streams", items=items)
+    m = model()
+    seen = []
+    real = m.translate
+
+    def spy(batch, **kw):
+        seen.append((batch["mem_mask"].sum().item(), len(batch["mem_units"]),
+                     sum(u["face"].shape[0] for u in batch["mem_units"])))
+        return real(batch, **kw)
+    m.translate = spy
+    hyp, n, _ = evaluate.translate_long(m, ds, 0, torch.device("cpu"), window=3.0, body_dir=None, k_pieces=16,
+                                        beams=1)
+    assert n >= 3 and len(seen) == n
+    # piece 1: the 2 memory entries (A__3 same turn, A__1); later pieces: same entries, the same-turn entry grows
+    assert seen[0][:2] == (2, 2) and all(s[0] == 2 for s in seen)
+    assert [s[1] for s in seen] == list(range(2, 2 + n))
+    frames = [s[2] for s in seen]
+    assert frames[0] == 3 + 5                                         # A__3 + A__1 only
+    assert all(b > a for a, b in zip(frames, frames[1:]))            # each piece adds the one before it
+    assert frames[-1] - frames[0] < 90                                # never the piece being translated

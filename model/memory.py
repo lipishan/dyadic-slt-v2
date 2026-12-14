@@ -1,12 +1,16 @@
 """Interaction memory (decisions 2026-12-09/11/12): bank + compressed state + persistent tokens.
 
-Input (from model/data.py collate): per earlier turn (entry) its compressed pieces (B, E, L, P, D), nearest turn first,
-with self/partner (rel) and turn distance (dist; 0 = earlier units of the current turn). Optionally the English of
-each earlier turn (token ids, B, E, Lt) for the text-memory ablations.
+Input (from model/data.py collate), per earlier turn (entry), nearest turn first, with self/partner (rel) and turn
+distance (dist; 0 = earlier units of the current turn):
+  main (decision 2026-12-14): the stream inputs of the turn's units (mem_units); at every step they go through the
+        CURRENT SHuBERT (shared with the current clip) without gradient and without dropout, so SHuBERT learns only
+        from the current clip while the memory always matches it; ALL frames are kept (no 16-piece compression)
+  ablation: precomputed pieces (B, E, L, P, D) from features/compress_memory.py (features made by a fixed SHuBERT)
+Optionally the English of each earlier turn (token ids, B, E, Lt) for the text-memory ablations.
 
-1. Each piece goes through the SAME layer mix + adapter as the current video (shared: memory and video in one space).
+1. Frames go through the SAME layer mix + adapter as the current video (shared: memory and video in one space).
 2. Entry vector per turn:
-     content "video"       learned attention over the turn's pieces -> one vector (main system)
+     content "video"       learned attention over all the turn's frames -> one vector (main system)
      content "video+text"  + attention-pooled embedding of the turn's English (predicted; gold only as oracle)
      content "text"        English only (text-history ablation)
    plus a self/partner embedding and a distance embedding.
@@ -40,9 +44,25 @@ class AttnPool(nn.Module):
         return (a.unsqueeze(-1) * x).sum(1), a
 
 
+STREAM_KEYS = ("face", "left_hand", "right_hand", "body")
+
+
+def segment_pool(pool, x, seg, n_seg):
+    """Attention pooling over variable-length segments without padding: x (F, d) frames, seg (F,) segment index.
+    Same maths as AttnPool (one learned query, softmax over a segment's frames). -> (n_seg, d), weights (F,)"""
+    s = pool.k(x) @ pool.q / x.shape[-1] ** 0.5
+    m = torch.full((n_seg,), float("-inf"), device=x.device, dtype=s.dtype).scatter_reduce(0, seg, s, "amax")
+    e = torch.exp(s - m[seg])
+    z = torch.zeros(n_seg, device=x.device, dtype=e.dtype).index_add(0, seg, e)
+    a = e / z[seg]
+    out = torch.zeros(n_seg, x.shape[-1], device=x.device, dtype=x.dtype).index_add(0, seg, a.unsqueeze(-1) * x)
+    return out, a
+
+
 class Memory(nn.Module):
     def __init__(self, mix, adapter, d_model=768, state="mamba", use_bank=True, bank_cap=None, n_persistent=4,
-                 max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, **core_kw):
+                 max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
+                 mem_chunk_frames=32000, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -51,6 +71,8 @@ class Memory(nn.Module):
         if content != "video" and text_embed is None:
             raise ValueError("text memory needs the decoder's token embedding (text_embed)")
         self.mix, self.adapter = mix, adapter
+        self.encoder = encoder              # SHuBERT on stream inputs (shared with the current clip; not owned here)
+        self.mem_chunk_frames = mem_chunk_frames
         self.content = content
         self.text_embed = text_embed                               # the decoder's embedding layer (not owned here)
         self.pool = AttnPool(d_model)
@@ -67,16 +89,67 @@ class Memory(nn.Module):
         self.d_model = d_model
 
     def __setattr__(self, name, value):
-        if name == "text_embed":                                   # keep a plain reference, not a submodule
+        if name in ("text_embed", "encoder"):                      # keep a plain reference, not a submodule
             object.__setattr__(self, name, value)
         else:
             super().__setattr__(name, value)
 
-    def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None):
+    @torch.no_grad()
+    def unit_layers(self, units):
+        """Memory units' stream inputs -> SHuBERT layers per unit [(L, T_u, D)], with the CURRENT SHuBERT, without
+        learning from them (no gradient) and without dropout. Units are run in chunks of similar length."""
+        enc = self.encoder
+        dev = next(enc.parameters()).device
+        was_training = enc.training
+        enc.eval()
+        order = sorted(range(len(units)), key=lambda i: units[i]["face"].shape[0])
+        out = [None] * len(units)
+        i = 0
+        while i < len(order):
+            chunk, longest = [], 0
+            while i < len(order):
+                T = units[order[i]]["face"].shape[0]
+                if chunk and max(longest, T) * (len(chunk) + 1) > self.mem_chunk_frames:
+                    break
+                chunk.append(order[i])
+                longest = max(longest, T)
+                i += 1
+            n = len(chunk)
+            x = {k: torch.zeros(n, longest, units[chunk[0]][k].shape[-1], device=dev) for k in STREAM_KEYS}
+            mask = torch.zeros(n, longest, dtype=torch.bool, device=dev)
+            for j, u in enumerate(chunk):
+                T = units[u]["face"].shape[0]
+                for k in STREAM_KEYS:
+                    x[k][j, :T] = units[u][k].to(dev, torch.float32)
+                mask[j, :T] = True
+            y = enc(x["face"], x["left_hand"], x["right_hand"], x["body"], mask)          # (n, L, T, D)
+            for j, u in enumerate(chunk):
+                out[u] = y[j, :, :units[u]["face"].shape[0]]
+        enc.train(was_training)
+        return out
+
+    def frame_entries(self, units, unit_entry, n_entries):
+        """Memory read through SHuBERT (decision 2026-12-14): all frames of an entry's units -> layer mix + adapter
+        (trainable, shared with the current clip) -> attention over all frames -> one vector per entry."""
+        dev = unit_entry.device
+        if not units:
+            return torch.zeros(n_entries, self.d_model, device=dev), None
+        layers = self.unit_layers(units)
+        X = torch.cat(layers, dim=1)                                           # (L, F, D), entry by entry
+        seg = torch.cat([torch.full((l.shape[1],), int(e), dtype=torch.long, device=dev)
+                         for l, e in zip(layers, unit_entry.tolist())])
+        y = self.adapter(self.mix(X.unsqueeze(0)))[0]                          # (F, d)
+        return segment_pool(self.pool, y, seg, n_entries)
+
+    def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
+                unit_entry=None):
         B, E = mem_mask.shape
         v = torch.zeros(B, E, self.d_model, device=mem_mask.device)
         attn = None
-        if self.content in ("video", "video+text"):
+        if self.content in ("video", "video+text") and units is not None:
+            pv, attn = self.frame_entries(units, unit_entry.to(mem_mask.device), B * E)
+            v = v + pv.reshape(B, E, -1).to(v.dtype)
+        elif self.content in ("video", "video+text"):
             L, P, D = mem.shape[2:]
             x = self.adapter(self.mix(mem.reshape(B * E, L, P, D)))           # (B*E, P, d)
             pv, attn = self.pool(x, piece_mask.reshape(B * E, P))
@@ -92,7 +165,8 @@ class Memory(nn.Module):
         v = v + self.rel(rel) + self.dist(dist.clamp(max=self.max_dist - 1))
         return self.norm(v) * mem_mask.unsqueeze(-1), attn
 
-    def forward(self, mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids=None, mem_text_mask=None, **_):
+    def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
+                mem_units=None, mem_unit_entry=None, **_):
         B = mem_mask.shape[0]
         dev = mem_mask.device
         info = {}
@@ -103,7 +177,8 @@ class Memory(nn.Module):
         if mem_mask.shape[1] > 0:
             if self.training and self.entry_dropout > 0:
                 mem_mask = mem_mask & (torch.rand(mem_mask.shape, device=dev) >= self.entry_dropout)
-            v, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask)
+            v, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
+                                   mem_units, mem_unit_entry)
             info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask)
             if self.core is not None:
                 E = v.shape[1]

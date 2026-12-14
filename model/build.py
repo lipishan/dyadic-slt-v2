@@ -6,7 +6,7 @@ from model.translator import Translator
 
 DATA_DEFAULTS = dict(train=None, valid=None, test=None, features=None, memory_dir=None, mode="features",
                      max_seconds=60, valid_max_seconds=60, max_history=None, mem_texts=None, mem_texts_column=None,
-                     batch_size=16, batch_frames=12000, num_workers=4)
+                     batch_size=16, batch_frames=12000, batch_mem_frames=None, num_workers=4)
 
 
 def data_cfg(cfg):
@@ -28,7 +28,8 @@ def make_dataset(cfg, list_path, max_seconds=None, **kw):
 
 def make_loader(cfg, ds, shuffle, seed=0, batch_size=None):
     d = data_cfg(cfg)
-    sampler = LengthBatches(ds, batch_size or d["batch_size"], d["batch_frames"], shuffle=shuffle, seed=seed)
+    sampler = LengthBatches(ds, batch_size or d["batch_size"], d["batch_frames"], shuffle=shuffle, seed=seed,
+                            batch_mem_frames=d["batch_mem_frames"])
     return torch.utils.data.DataLoader(ds, batch_sampler=sampler, collate_fn=collate, num_workers=d["num_workers"],
                                        persistent_workers=d["num_workers"] > 0)
 

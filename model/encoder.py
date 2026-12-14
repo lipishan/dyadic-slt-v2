@@ -78,13 +78,13 @@ class VideoEncoder(nn.Module):
     """mode 'features': forward(features=(B, L, T, 768), mask) ; mode 'streams': forward(face=..., left_hand=...,
     right_hand=..., body=..., mask). Returns (B, T, d_model) and the mask."""
 
-    def __init__(self, mode="features", d_model=768, n_layers=12, dropout=0.1, shubert=None):
+    def __init__(self, mode="features", d_model=768, n_layers=12, dropout=0.1, shubert=None, streams_module=None):
         super().__init__()
         assert mode in ("features", "streams")
-        if mode == "streams" and shubert is None:
+        if mode == "streams" and shubert is None and streams_module is None:
             raise ValueError("streams mode needs a SHuBERT model (load_shubert)")
         self.mode = mode
-        self.streams = SHuBERTStreams(shubert) if mode == "streams" else None
+        self.streams = (streams_module or SHuBERTStreams(shubert)) if mode == "streams" else None
         self.mix = LayerMix(n_layers)
         self.adapter = Adapter(768, d_model, dropout)
 
