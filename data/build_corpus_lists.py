@@ -7,10 +7,11 @@ arguments (defaults = OpenASL's openasl-v1.0.tsv: vid, yid, start, end, raw-text
   --history self   (OpenASL) each target remembers the earlier sentences of the same video that ENDED BEFORE it
                    starts; one entry per sentence (rel self, dist 1 = the sentence just before). Monologue: all self.
   --history none   (YouTube-ASL) no history.
-  --spans          (YouTube-ASL, decision 2026-12-12; tanzer2024youtubesl25) also write {name}_train_mixed.jsonl: all
-                   single captions + an equal number of multi-caption spans (2..--span_max consecutive captions of one
-                   video, gaps <= --span_gap s, <= --span_seconds long). A span's target = its captions joined in time
-                   (parts), its English = the captions' English joined.
+  --spans          (OpenASL stage 2b, decision 2026-12-14) also write {name}_train_mixed.jsonl and
+                   {name}_valid_mixed.jsonl: all single sentences + an equal number of multi-sentence spans
+                   (2..--span_max consecutive sentences of one video, gaps <= --span_gap s, <= --span_seconds long).
+                   A span's target = its sentences joined in time (parts), its English = their English joined; with
+                   --history self its memory = the sentences that ended before the span starts.
   no split column  -> videos are split by --valid_fraction (whole videos, seeded).
   --exclude_videos files with one YouTube id per line (e.g. our dyadic videos; OpenASL valid/test) -> dropped.
   --min_wps/--max_wps optional speed filter (words per second).
@@ -107,8 +108,10 @@ def self_history(units):
     return out
 
 
-def make_spans(units, span_max, span_gap, span_seconds, n_wanted, seed):
-    """Random multi-caption spans (2..span_max consecutive captions of one video). -> list of items"""
+def make_spans(units, span_max, span_gap, span_seconds, n_wanted, seed, hist=None):
+    """Random multi-caption spans (2..span_max consecutive captions of one video). -> list of items.
+    With self-history (hist), a span remembers the sentences that ended before its FIRST sentence starts (= the
+    first sentence's history), so nothing inside the span is in its memory."""
     rng = random.Random(seed)
     by = defaultdict(list)
     for u in units:
@@ -129,7 +132,7 @@ def make_spans(units, span_max, span_gap, span_seconds, n_wanted, seed):
     for part in cands[:n_wanted]:
         out.append(dict(id="+".join(p["id"] for p in part), video=part[0]["video"], parts=[p["id"] for p in part],
                         start=part[0]["start"], end=part[-1]["end"], text=" ".join(p["text"] for p in part),
-                        history=[]))
+                        history=(hist or {}).get(part[0]["id"], [])))
     return out
 
 
@@ -214,12 +217,15 @@ def main(argv=None):
     for u in sorted(units, key=lambda u: (u["video"], u["start"])):
         splits[u["split"]].append(dict(id=u["id"], video=u["video"], start=u["start"], end=u["end"], text=u["text"],
                                        history=hist.get(u["id"], [])))
-    if a.spans:
-        train = [u for u in units if u["split"] == "train"]
-        spans = make_spans(train, a.span_max, a.span_gap, a.span_seconds, len(splits["train"]), a.seed)
-        splits["train_mixed"] = splits["train"] + spans
-        random.Random(a.seed).shuffle(splits["train_mixed"])
-        n["spans"] = len(spans)
+    if a.spans:                      # train AND valid: a stage that trains on spans is also checked on spans
+        for split in ("train", "valid"):
+            us = [u for u in units if u["split"] == split]
+            if not us:
+                continue
+            spans = make_spans(us, a.span_max, a.span_gap, a.span_seconds, len(splits[split]), a.seed, hist)
+            splits[f"{split}_mixed"] = splits[split] + spans
+            random.Random(a.seed).shuffle(splits[f"{split}_mixed"])
+            n[f"{split} spans"] = len(spans)
     for split, items in sorted(splits.items()):
         with open(os.path.join(a.out_dir, f"{a.name}_{split}.jsonl"), "w", encoding="utf-8") as f:
             for e in items:

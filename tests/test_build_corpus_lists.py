@@ -83,3 +83,25 @@ def test_jsonl_split_files_with_ids_holding_video_and_times(tmp_path, capsys):
     assert [x["id"] for x in read(tmp_path / "out" / "y_valid.jsonl")] == ["AAA-00:00:05.000-00:00:06.000"]
     spans = [x for x in read(tmp_path / "out" / "y_train_mixed.jsonl") if "parts" in x]
     assert spans and spans[0]["text"] == "hello everyone. welcome."
+
+
+def test_spans_with_self_memory_and_valid_spans(tmp_path):
+    rows = [("s1", "Y1", "0", "2", "one", "train"), ("s2", "Y1", "2.5", "4", "two", "train"),
+            ("s3", "Y1", "4.2", "6", "three", "train"), ("s4", "Y1", "6.1", "8", "four", "train"),
+            ("v1", "Y2", "0", "2", "five", "dev"), ("v2", "Y2", "2.2", "3", "six", "dev")]
+    p = tmp_path / "t.tsv"
+    with open(p, "w", newline="") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["vid", "yid", "start", "end", "raw-text", "split"])
+        w.writerows(rows)
+    bc.main(["--name", "o", "--table", str(p), "--out_dir", str(tmp_path / "out"), "--history", "self", "--spans"])
+    spans = [e for e in read(tmp_path / "out" / "o_train_mixed.jsonl") if "parts" in e]
+    assert spans
+    for sp in spans:
+        first = float(sp["start"])
+        mem = [u for h in sp["history"] for u in h["units"]]
+        assert not set(mem) & set(sp["parts"])                           # nothing inside the span
+        single = {e["id"]: e for e in read(tmp_path / "out" / "o_train.jsonl")}
+        assert sp["history"] == single[sp["parts"][0]]["history"] and all(h["end"] <= first for h in sp["history"])
+    vm = read(tmp_path / "out" / "o_valid_mixed.jsonl")
+    assert len(vm) == 3 and [e["parts"] for e in vm if "parts" in e] == [["v1", "v2"]]
