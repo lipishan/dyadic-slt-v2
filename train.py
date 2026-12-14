@@ -4,7 +4,9 @@
 
 Output: runs/<config name>_s<seed>/
   config.yaml   the full config used (after inheritance)
-  log.jsonl     one line per validation: epoch, step, train loss, valid NLL/token, video gap, memory gap
+  log.jsonl     one line per validation: epoch, step, train loss (with label smoothing) and train NLL (plain),
+                valid NLL/token (plain), video gap, memory gap
+Step lines show the last log_every steps: loss (what is minimised), nll (plain, comparable with valid_nll), lr.
   best/         checkpoint with the lowest valid NLL (model selection on valid only)
   last/         latest checkpoint + optimizer state (for --resume)
 
@@ -51,18 +53,18 @@ def lr_factor(step, warmup, total, schedule):
 
 
 def param_groups(model, t):
-    groups = {"shubert": [], "decoder": [], "new": []}
+    """Three learning rates (SHuBERT / pretrained decoder / new parts). Weight decay only on weight matrices: biases,
+    normalisation weights, the layer-mix weights and other 1-D parameters get none (as Hugging Face's trainer)."""
+    groups = {}
     for n, p in model.named_parameters():
         if not p.requires_grad:
             continue
-        if n.startswith("video.streams."):
-            groups["shubert"].append(p)
-        elif n.startswith("decoder.model."):
-            groups["decoder"].append(p)
-        else:
-            groups["new"].append(p)                     # adapter, layer mix, memory, type embeddings, Qwen start
+        part = "shubert" if n.startswith("video.streams.") else "decoder" if n.startswith("decoder.model.") else "new"
+        decay = p.ndim >= 2
+        groups.setdefault((part, decay), []).append(p)
     lrs = {"shubert": t["lr_shubert"], "decoder": t["lr_decoder"], "new": t["lr"]}
-    return [dict(params=ps, lr=lrs[k], name=k) for k, ps in groups.items() if ps]
+    return [dict(params=ps, lr=lrs[part], weight_decay=t["weight_decay"] if decay else 0.0,
+                 name=f"{part}{'' if decay else '_nodecay'}") for (part, decay), ps in sorted(groups.items())]
 
 
 def autocast(t, device):
@@ -170,13 +172,18 @@ def main(argv=None):
     for epoch in range(state["epoch"], t["epochs"]):
         model.train()
         loaders["train"].batch_sampler.set_epoch(epoch)
-        run_loss, run_n = 0.0, 0
+        run_loss, run_nll, run_n = 0.0, 0.0, 0                  # epoch averages (log.jsonl)
+        win_loss, win_nll, win_n = 0.0, 0.0, 0                  # last log_every steps (step lines)
         for k, b in enumerate(loaders["train"]):
             with autocast(t, device):
-                loss = model(b, label_smoothing=t["label_smoothing"])["loss"] / t["grad_accum"]
-            loss.backward()
-            run_loss += float(loss) * t["grad_accum"]
+                o = model(b, label_smoothing=t["label_smoothing"])
+            (o["loss"] / t["grad_accum"]).backward()
+            run_loss += float(o["loss"])
+            run_nll += float(o["nll"])
             run_n += 1
+            win_loss += float(o["loss"])
+            win_nll += float(o["nll"])
+            win_n += 1
             if (k + 1) % t["grad_accum"] and k + 1 != len(loaders["train"]):
                 continue
             torch.nn.utils.clip_grad_norm_(model.parameters(), t["max_grad_norm"])
@@ -188,20 +195,23 @@ def main(argv=None):
             if state["step"] % t["log_every"] == 0:
                 el = time.time() - t0
                 left = el / done_steps * (total - state["step"])
-                print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {run_loss / run_n:.3f} "
-                      f"| {el / 60:.1f} min so far, about {left / 60:.0f} min left", flush=True)
+                lr = next(g["lr"] for g in opt.param_groups if g["name"].startswith("decoder") or g["name"] == "new")
+                print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {win_loss / win_n:.3f} "
+                      f"(nll {win_nll / win_n:.3f}) lr {lr:.2e} | {el / 60:.1f} min so far, about {left / 60:.0f} "
+                      f"min left", flush=True)
+                win_loss, win_nll, win_n = 0.0, 0.0, 0
             if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:
                 break
         state["epoch"] = epoch + 1
         if (epoch + 1) % t["eval_every"] == 0 or epoch + 1 == t["epochs"] or a.max_steps:
             v = validate(model, cfg, loaders, t, device)
-            rec = dict(epoch=epoch + 1, step=state["step"], train_loss=run_loss / max(run_n, 1), **v,
-                       minutes=(time.time() - t0) / 60)
+            rec = dict(epoch=epoch + 1, step=state["step"], train_loss=run_loss / max(run_n, 1),
+                       train_nll=run_nll / max(run_n, 1), **v, minutes=(time.time() - t0) / 60)
             with open(os.path.join(out, "log.jsonl"), "a") as f:
                 f.write(json.dumps(rec) + "\n")
             better = v["valid_nll"] < state["best"]
-            print(f"epoch {epoch + 1}: " + ", ".join(f"{k} {x:.3f}" for k, x in v.items())
-                  + (" (best)" if better else ""), flush=True)
+            print(f"epoch {epoch + 1}: train_loss {rec['train_loss']:.3f} (nll {rec['train_nll']:.3f}), "
+                  + ", ".join(f"{k} {x:.3f}" for k, x in v.items()) + (" (best)" if better else ""), flush=True)
             if v["video_gap"] < 0.05 and epoch + 1 >= 3:
                 print("  WARNING: video_gap < 0.05: the model barely uses the video (gate fails)", flush=True)
             if better:

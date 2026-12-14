@@ -161,3 +161,32 @@ def test_total_steps_budget_sets_epochs_and_stops(tmp_path):
     train.main([cfg, "--seed", "1"])
     log = [json.loads(l) for l in open(f"{root}/runs/budget_s1/log.jsonl")]
     assert log[-1]["step"] == 3
+
+
+def test_param_groups_rates_and_decay_only_on_matrices():
+    train = load_train()
+    from helpers_model import config, tokenizer
+    from model.translator import Translator
+    torch.manual_seed(0)
+    m = Translator(config("t5", memory=dict(state="mamba", n_persistent=2)), tokenizer("t5"))
+    t = dict(train.TRAIN_DEFAULTS, lr=1e-3, lr_decoder=2e-3, lr_shubert=3e-3, weight_decay=0.1)
+    groups = {g["name"]: g for g in train.param_groups(m, t)}
+    assert set(groups) == {"decoder", "decoder_nodecay", "new", "new_nodecay"}
+    assert all(p.ndim >= 2 for g in ("decoder", "new") for p in groups[g]["params"])
+    assert all(p.ndim < 2 for g in ("decoder_nodecay", "new_nodecay") for p in groups[g]["params"])
+    assert groups["new"]["weight_decay"] == 0.1 and groups["new_nodecay"]["weight_decay"] == 0.0
+    assert groups["decoder"]["lr"] == 2e-3 and groups["new"]["lr"] == 1e-3
+    assert any(p is m.video.mix.w for p in groups["new_nodecay"]["params"])          # layer mix not decayed
+    n_all = sum(1 for p in m.parameters() if p.requires_grad)
+    assert sum(len(g["params"]) for g in groups.values()) == n_all
+
+
+def test_log_has_train_nll_next_to_the_smoothed_loss(tmp_path, capsys):
+    train = load_train()
+    root = make_data(str(tmp_path))
+    train.main([write_config(root, "ls", memory=False, extra=dict(train=dict(label_smoothing=0.2, epochs=1))),
+                "--seed", "1"])
+    rec = json.loads(open(f"{root}/runs/ls_s1/log.jsonl").readline())
+    assert "train_nll" in rec and rec["train_loss"] != rec["train_nll"]
+    out = capsys.readouterr().out
+    assert "(nll " in out and " lr " in out
