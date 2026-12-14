@@ -13,7 +13,9 @@ At every validation (valid targets up to data.valid_max_seconds):
   video_gap   NLL with another conversation's video minus own (gate: real video must beat shuffled video)
   memory_gap  NLL with another conversation's memory minus own (memory models only; > 0 = memory content is used)
   (both gaps: the same fixed set of valid targets, train.gap_batches batches, scored each way)
-Learning rates (train.*): lr (new modules), lr_decoder (pretrained decoder or its LoRA), lr_shubert (stage 1).
+Learning rates (train.*): lr (new modules), lr_decoder (pretrained decoder or its LoRA), lr_shubert (SHuBERT).
+Recipe (train.*): label_smoothing (loss only; valid NLL is the plain likelihood), schedule cosine (warmup_steps then
+cosine to 0 at the end) or sqrt, total_steps (a step budget; sets the number of epochs) or epochs.
 """
 import model.quiet  # noqa: F401  (first: silences two harmless warnings)
 import argparse
@@ -31,9 +33,21 @@ import yaml
 from model.build import data_cfg, make_dataset, make_loader, make_model, uses_memory
 from model.config import load_config
 
-TRAIN_DEFAULTS = dict(epochs=30, lr=5e-4, lr_decoder=1e-4, lr_shubert=5e-5, weight_decay=0.01, warmup_steps=500,
+TRAIN_DEFAULTS = dict(epochs=30, total_steps=None, schedule="cosine", label_smoothing=0.0,
+                      lr=5e-4, lr_decoder=1e-4, lr_shubert=5e-5, weight_decay=0.01, warmup_steps=500,
                       grad_accum=1, max_grad_norm=1.0, bf16=True, init_from=None, eval_every=1, patience=5,
                       gap_batches=20, shuffled_memory_training=False, log_every=50, runs_dir="runs")
+
+
+def lr_factor(step, warmup, total, schedule):
+    """Linear warmup to 1, then cosine to 0 at `total` (the SHuBERT paper's schedule), or 1/sqrt-style decay."""
+    w = min(1.0, (step + 1) / max(warmup, 1))
+    if not total:
+        return w
+    prog = min(1.0, max(0.0, (step - warmup) / max(total - warmup, 1)))
+    if schedule == "cosine":
+        return w * 0.5 * (1 + math.cos(math.pi * prog))
+    return w * max(0.0, 1 - step / total) ** 0.5
 
 
 def param_groups(model, t):
@@ -133,9 +147,12 @@ def main(argv=None):
           f"{n_train / 1e6:.1f} M trained parameters, device {device}", flush=True)
     opt = torch.optim.AdamW(param_groups(model, t), weight_decay=t["weight_decay"])
     steps_per_epoch = math.ceil(len(loaders["train"]) / t["grad_accum"])
-    total = steps_per_epoch * t["epochs"]
-    sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: min(1.0, (s + 1) / t["warmup_steps"]) * max(0.0, 1 - s / max(total, 1)) ** 0.5 if total else 1.0)
+    if t["total_steps"]:                                   # a step budget (paper: 250K stage 1, 50K stage 2)
+        t["epochs"] = math.ceil(t["total_steps"] / steps_per_epoch)
+    total = t["total_steps"] or steps_per_epoch * t["epochs"]
+    print(f"{steps_per_epoch} steps per epoch, {total} steps in all ({t['epochs']} epochs), schedule {t['schedule']}, "
+          f"label smoothing {t['label_smoothing']}", flush=True)
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: lr_factor(s, t["warmup_steps"], total, t["schedule"]))
     state = dict(epoch=0, step=0, best=float("inf"), bad=0)
     if a.resume and os.path.exists(os.path.join(out, "last", "train_state.pt")):
         model.load(os.path.join(out, "last"))
@@ -156,7 +173,7 @@ def main(argv=None):
         run_loss, run_n = 0.0, 0
         for k, b in enumerate(loaders["train"]):
             with autocast(t, device):
-                loss = model(b)["loss"] / t["grad_accum"]
+                loss = model(b, label_smoothing=t["label_smoothing"])["loss"] / t["grad_accum"]
             loss.backward()
             run_loss += float(loss) * t["grad_accum"]
             run_n += 1
@@ -173,7 +190,7 @@ def main(argv=None):
                 left = el / done_steps * (total - state["step"])
                 print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {run_loss / run_n:.3f} "
                       f"| {el / 60:.1f} min so far, about {left / 60:.0f} min left", flush=True)
-            if a.max_steps and done_steps >= a.max_steps:
+            if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:
                 break
         state["epoch"] = epoch + 1
         if (epoch + 1) % t["eval_every"] == 0 or epoch + 1 == t["epochs"] or a.max_steps:
@@ -195,7 +212,7 @@ def main(argv=None):
         model.save(os.path.join(out, "last"))
         torch.save(dict(opt=opt.state_dict(), sched=sched.state_dict(), state=state),
                    os.path.join(out, "last", "train_state.pt"))
-        if a.max_steps and done_steps >= a.max_steps:
+        if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:
             break
         if state["bad"] >= t["patience"]:
             print(f"stopping: no valid improvement for {t['patience']} validations", flush=True)

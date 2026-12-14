@@ -64,11 +64,13 @@ class T5Decoder(nn.Module):
         labels = ids.masked_fill(~idmask, -100)
         out = self.model(inputs_embeds=prefix, attention_mask=pmask.long(), labels=labels,
                          output_attentions=attentions)
-        lp = torch.log_softmax(out.logits.float(), -1).gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
+        logp = torch.log_softmax(out.logits.float(), -1)
+        lp = logp.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
+        lp_mean = logp.mean(-1) * idmask                         # for label smoothing
         att = None
         if attentions:                                           # cross-attention: (B, tgt, src), mean over layers/heads
             att = torch.stack([a.float().mean(1) for a in out.cross_attentions]).mean(0)
-        return lp, att
+        return lp, att, lp_mean
 
     @torch.no_grad()
     def generate(self, prefix, pmask, beams, max_new, no_repeat):
@@ -138,12 +140,14 @@ class QwenDecoder(nn.Module):
             cfg._attn_implementation = old
         P = prefix.shape[1]
         logits = out.logits[:, P:P + ids.shape[1]].float()       # position P (start) predicts token 0, ...
-        lp = torch.log_softmax(logits, -1).gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
+        logp = torch.log_softmax(logits, -1)
+        lp = logp.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
+        lp_mean = logp.mean(-1) * idmask                         # for label smoothing
         att = None
         if attentions:                                           # from each target-predicting position to the prefix
             a = torch.stack([t.float().mean(1) for t in out.attentions]).mean(0)    # (B, S, S)
             att = a[:, P:P + ids.shape[1], :P]
-        return lp, att
+        return lp, att, lp_mean
 
     @torch.no_grad()
     def generate(self, prefix, pmask, beams, max_new, no_repeat):
@@ -274,13 +278,18 @@ class Translator(nn.Module):
         prefix, pmask, layout, info = self.prefix(batch)
         ids, idmask = self.decoder.labels(batch["texts"], self.cfg["max_target_tokens"])
         ids, idmask = ids.to(self.device), idmask.to(self.device)
-        lp, att = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
+        lp, att, lp_mean = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
         return dict(logp=lp.sum(1), ntok=idmask.sum(1), tok_logp=lp, ids=ids, idmask=idmask, attn=att,
-                    layout=layout, info=info)
+                    layout=layout, info=info, logp_mean=lp_mean.sum(1))
 
-    def forward(self, batch):
+    def forward(self, batch, label_smoothing=0.0):
+        """Training loss per reference token. label_smoothing e: (1 - e) * NLL + e * mean over the vocabulary of
+        -log p (as torch's CrossEntropyLoss(label_smoothing=e)). logp / ntok stay the plain likelihood."""
         r = self.score(batch)
-        return dict(loss=-(r["logp"].sum() / r["ntok"].sum().clamp(min=1)), logp=r["logp"], ntok=r["ntok"])
+        n = r["ntok"].sum().clamp(min=1)
+        nll = -r["logp"].sum() / n
+        loss = nll if not label_smoothing else (1 - label_smoothing) * nll - label_smoothing * r["logp_mean"].sum() / n
+        return dict(loss=loss, nll=nll, logp=r["logp"], ntok=r["ntok"])
 
     @torch.no_grad()
     def translate(self, batch, beams=None, max_new=None):

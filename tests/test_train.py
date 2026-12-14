@@ -109,3 +109,34 @@ def test_gap_checks_score_exactly_the_same_targets(tmp_path):
     assert texts["gap_own"] == texts["gap_swap_video"]                 # same references, only the video differs
     sw = gl["gap_swap_video"].dataset
     assert all(r.get("video_from") == "swapped" for r in sw.items)
+
+
+def test_cosine_schedule_and_label_smoothing():
+    train = load_train()
+    f = [train.lr_factor(s, 10, 110, "cosine") for s in (0, 9, 10, 60, 109, 200)]
+    assert abs(f[0] - 0.1) < 1e-9 and abs(f[1] - 1) < 1e-9 and abs(f[2] - 1) < 1e-9
+    assert abs(f[3] - 0.5) < 1e-9 and f[4] < 0.01 and f[5] == 0
+    from helpers_model import config, fake_batch, tokenizer
+    from model.translator import Translator
+    torch.manual_seed(0)
+    m = Translator(config("t5", memory=None), tokenizer("t5")).eval()
+    b = fake_batch()
+    with torch.no_grad():
+        plain = m(b)
+        sm = m(b, label_smoothing=0.2)
+    # torch's definition: (1-e) * NLL + e * mean over classes of -log p
+    r = m.score(b)
+    n = r["ntok"].sum()
+    want = 0.8 * (-r["logp"].sum() / n) + 0.2 * (-r["logp_mean"].sum() / n)
+    assert torch.allclose(sm["loss"], want) and torch.allclose(plain["loss"], plain["nll"])
+    assert torch.allclose(sm["nll"], plain["nll"])
+
+
+def test_total_steps_budget_sets_epochs_and_stops(tmp_path):
+    train = load_train()
+    root = make_data(str(tmp_path))
+    cfg = write_config(root, "budget", memory=False, extra=dict(train=dict(total_steps=3, epochs=99,
+                                                                            label_smoothing=0.2)))
+    train.main([cfg, "--seed", "1"])
+    log = [json.loads(l) for l in open(f"{root}/runs/budget_s1/log.jsonl")]
+    assert log[-1]["step"] == 3
