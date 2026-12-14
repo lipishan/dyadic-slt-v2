@@ -237,3 +237,21 @@ def test_long_unit_pieces_get_the_memory_plus_earlier_pieces(tmp_path):
     assert frames[0] == 3 + 5                                         # A__3 + A__1 only
     assert all(b > a for a, b in zip(frames, frames[1:]))            # each piece adds the one before it
     assert frames[-1] - frames[0] < 90                                # never the piece being translated
+
+
+REPO = os.environ.get("SHUBERT_REPO", os.path.join(ROOT, "third_party", "SHuBERT"))
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "fairseq")), reason="SHuBERT code not in third_party/")
+def test_memory_through_the_real_shubert_code(tmp_path):
+    ds = dataset(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config("t5", video_mode="streams", shubert_repo=REPO, shubert_ckpt=None,
+                          memory=dict(state="mamba", n_persistent=2)), tokenizer("t5")).eval()
+    with torch.no_grad():
+        both = m.score(collate([ds[0], ds[1]]))["logp"]
+        alone = m.score(collate([ds[0]]))["logp"]
+    assert torch.isfinite(both).all() and torch.allclose(both[0], alone[0], atol=1e-3)
+    m.train()
+    m(collate([ds[0], ds[1]]), label_smoothing=0.2)["loss"].backward()
+    assert m.video.streams.training and m.video.mix.w.grad.abs().sum() > 0
