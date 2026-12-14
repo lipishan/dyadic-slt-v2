@@ -1,13 +1,10 @@
-# Stage 2 data: OpenASL with self-memory; features re-extracted with the stage-1 SHuBERT
+# Stage 2a data: OpenASL single sentences, stream files, no memory
 data:
   train: data-bin/openasl/lists/openasl_train.jsonl
   valid: data-bin/openasl/lists/openasl_valid.jsonl
   test: data-bin/openasl/lists/openasl_test.jsonl
   units: data-bin/openasl/lists/openasl_units.csv
-  features: data-bin/openasl/shubert_ft/features.csv
-  memory_dir: data-bin/openasl/memory_ft_k16
-  mode: features
+  features: data-bin/openasl/openasl/streams.csv
+  mode: streams
   max_seconds: 60
-  max_history: 64           # OpenASL videos can have hundreds of earlier sentences
-model:
-  video_mode: features
+  valid_max_seconds: 60

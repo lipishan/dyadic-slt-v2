@@ -1,0 +1,13 @@
+# Stage 3 recipe (dyadic): as stage 2, but by epochs: ~2,200 targets are ~140 steps per epoch, so 5K warmup
+# steps would be longer than the whole run
+train:
+  epochs: 30
+  total_steps: null
+  schedule: cosine
+  warmup_steps: 300
+  lr: 1.0e-4
+  lr_decoder: 1.0e-4
+  lr_shubert: 5.0e-5
+  weight_decay: 0.1
+  label_smoothing: 0.2
+  patience: 5

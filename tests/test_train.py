@@ -15,7 +15,7 @@ from helpers_pipeline import load_train, make_data, write_config  # noqa: E402
 from model.config import load_config  # noqa: E402
 
 EXPERIMENTS = sorted(p for p in glob.glob(os.path.join(ROOT, "configs", "*.yaml"))
-                     if not os.path.basename(p).startswith(("base_", "data_", "memory_")))
+                     if not os.path.basename(p).startswith(("base_", "data_", "memory_", "recipe_")))
 
 
 @pytest.mark.parametrize("path", EXPERIMENTS, ids=lambda p: os.path.basename(p))
@@ -28,11 +28,12 @@ def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(pa
         assert cfg["data"].get(k), (path, k)
     assert cfg["model"]["decoder"] in ("t5", "qwen") and cfg["model"]["video_mode"] == cfg["data"]["mode"]
     init = cfg.get("train", {}).get("init_from")
-    if not os.path.basename(path).startswith("stage1a"):
+    if not os.path.basename(path).startswith("stage1_"):
         assert init and "{seed}" in init, path                    # every later stage starts from the stage before
+    assert cfg["data"]["mode"] == "streams"                         # SHuBERT runs inside the model in every stage
     mem = cfg["model"].get("memory")
     if mem is not None:
-        assert cfg["data"].get("memory_dir")
+        assert cfg["data"].get("batch_mem_frames")
         mc = dict(mem)
         if mc.get("state_impl") == "official":
             mc["state_impl"] = "torch"                              # mamba_ssm not installed in tests
@@ -41,6 +42,26 @@ def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(pa
             assert cfg["data"].get("mem_texts")
         Memory(LayerMix(12), Adapter(768, 16), d_model=16, text_embed=torch.nn.Embedding(5, 8) if text else None,
                text_dim=8 if text else None, **mc)
+
+
+def test_pipeline_chain_and_recipes():
+    c = {os.path.splitext(os.path.basename(p))[0]: load_config(p) for p in EXPERIMENTS}
+    for dec in ("t5", "byt5", "qwen"):
+        assert c[f"stage1_ytasl_{dec}"]["train"]["total_steps"] == 250000
+        assert c[f"stage1_ytasl_{dec}"]["train"]["label_smoothing"] == 0.2
+        assert c[f"stage2a_openasl_{dec}"]["train"]["init_from"] == f"runs/stage1_ytasl_{dec}_s{{seed}}/best"
+        for kind in ("mem", "nomem"):
+            two_b = c[f"stage2b_openasl_{kind}_{dec}"]
+            assert two_b["train"]["init_from"] == f"runs/stage2a_openasl_{dec}_s{{seed}}/best"
+            assert two_b["data"]["train"].endswith("_train_mixed.jsonl") and two_b["data"]["valid"].endswith(
+                "_valid_mixed.jsonl")
+            assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/stage2b_openasl_{kind}_{dec}_s{{seed}}/best"
+            assert (c[f"dyadic_{kind}_{dec}"]["model"].get("memory") is not None) == (kind == "mem")
+            assert (two_b["model"].get("memory") is not None) == (kind == "mem")
+        a, b = c[f"stage2b_openasl_mem_{dec}"], c[f"stage2b_openasl_nomem_{dec}"]
+        assert a["data"] == b["data"] and a["train"] == b["train"]          # the twin differs only in memory
+        assert c[f"stage2a_openasl_{dec}"]["train"]["total_steps"] == 50000
+    assert c["stage1_ytasl_byt5"]["model"]["decoder_name"] == "google/byt5-base"
 
 
 def test_main_and_ablation_configs_differ_only_where_intended():
@@ -87,7 +108,7 @@ def test_init_from_previous_stage(tmp_path):
 
 
 def test_freeze_shubert_option_is_wired():
-    cfg = load_config(os.path.join(ROOT, "configs", "stage1a_ytasl_single_t5_frozen_shubert.yaml"))
+    cfg = load_config(os.path.join(ROOT, "configs", "stage1_ytasl_t5_frozen_shubert.yaml"))
     assert cfg["model"]["freeze_shubert"] is True and cfg["model"]["video_mode"] == "streams"
     src = open(os.path.join(ROOT, "model", "translator.py")).read()
     assert 'cfg.get("freeze_shubert")' in src

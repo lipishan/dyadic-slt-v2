@@ -60,23 +60,12 @@ tracker** (every citation with what it supports and whether it is checked) are i
 - **§1b Long turns:** sentence segmentation by monotonic DP alignment (training data only), checked
   against an OpenASL answer key, with a go/no-go rule. At test, segmentation never uses reference
   text; scoring is at whole-turn level.
-- **§2 Model (updated 2026-12-09, see project doc `DECISIONS_architecture_2026-12-09.md`):** frozen
-  SHuBERT (pretrained on YouTube-ASL; learned mix of all 12 layers) → small adapter → **memory = bank +
-  compressed state**: a bank with one entry per earlier turn (visual vector + speaker + turn distance),
-  read by attention, size cap chosen on valid (16 is too low); plus a running compressed state over the
-  whole conversation (MTS / Mamba-style / GRU, chosen on valid). Ablations: no memory, bank only,
-  compressed only, bank size. Two decoders behind one interface: T5-base (dev, ablations) and
-  Qwen3-4B-Base + LoRA (main, soft prefix, Base checkpoint only).
-  **SHuBERT fine-tuned only in the YouTube-ASL stage** (small LR), then frozen and OpenASL/dyadic features
-  re-extracted (2026-12-11). **Earlier turns are stored compressed** (2026-12-11, literature-based): each turn
-  precomputed once to K=16 pieces by merging the most similar neighbouring frames (MA-LMM style), all 12 layers
-  kept; the model learns the layer mix + attention over the pieces -> one bank entry. Reasons and citations:
-  project docs `DECISIONS_architecture_2026-12-09.md` and `PAPER_motivation_related_work.md`.
-- **§3 Training stages (updated 2026-12-09):** (1) YouTube-ASL pretraining, no memory (overlap with
-  dyadic/OpenASL valid+test already removed; captions filtered for junk and implausible speed);
-  (2) OpenASL fine-tune + evaluation **with self-memory**; (3) dyadic fine-tune + evaluation with
-  self + partner memory. Each dataset also gets a no-memory run (RQ1 baseline). Gate: true video must
-  beat shuffled video (YouTube-ASL and OpenASL).
+- **§2 Model and §3 Training stages:** see the section **Pipeline (agreed with the user 2026-12-14)** below; it
+  replaces the earlier versions (frozen SHuBERT + re-extraction, 16 pieces per unit, stage 1b). Memory = bank (one
+  entry per earlier turn: visual vector + self/partner + turn distance, all turns kept, cap tested on valid) +
+  compressed state (Mamba main; MTS / GRU / Titans as ablations) + persistent tokens. Decoders T5-base, ByT5-base,
+  Qwen3-4B-Base + LoRA. Reasons and citations: project docs `DECISIONS_architecture_2026-12-09.md` and
+  `PAPER_motivation_related_work.md`.
 - **§4 Evaluation:** chrF, BLEU, a neural metric, per-word NLL; conversation-level paired
   bootstrap, 3 seeds, 95% CIs; model selection on valid only; shuffled-video check at test.
 - **§5 RQ2 analyses:** mention-number analysis (visual-only memory), articulation link, tags,
@@ -144,7 +133,7 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - `model/` `encoder.py` (layer mix, adapter, SHuBERT streams), `memory.py` (bank + state + persistent tokens, text
   content, memory dropout), `state_cores.py` (mamba, mts, gru, titans), `translator.py` (T5 / Qwen3+LoRA, prefix,
   score / translate / attention), `data.py` (loader), `build.py`, `config.py`
-- `train.py` + `configs/` (one YAML per experiment, `base:` inheritance; 43 configs)
+- `train.py` + `configs/` (one YAML per experiment, `base:` inheritance)
 - `eval/` `evaluate.py` (translations, NLL real / no / swapped memory, swapped video, tokens, attention, surprise,
   bank curve, pause-cut windows), `metrics.py` (BLEU-1..4, chrF, ROUGE-L, BLEURT-20, NLL, bootstrap), `analyses.py`
   (CXMI, P-CXMI, attention, surprise), `windows.py`
@@ -152,8 +141,20 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   models); torch tests skip without torch/transformers/peft
 - Training libraries: `requirements_train.txt`, installed into the `feature_extraction` env (no new env).
 
-## Implementation notes (2026-12-12)
-- Memory compressed per **unit** (K=16); a turn entry = attention over its units' pieces (serves the same-turn entry).
+## Pipeline (agreed with the user 2026-12-14; replaces the 2026-12-11/12 stage plan; run order in configs/README.md)
+- SHuBERT runs inside the model from the stream files in every stage and keeps fine-tuning (as in the SHuBERT paper,
+  arXiv 2411.16765v3 Sec. 4.2): no re-extraction of features in the main pipeline.
+- Stage 1 YouTube-ASL single captions, no memory, paper phase-1 recipe (250K steps, cosine, 10K warmup, lr 5e-4
+  decoder / 5e-5 SHuBERT, wd 0.1, label smoothing 0.2). Stage 1b (spans) dropped.
+- Stage 2a OpenASL single sentences, no memory (paper phase 2: 50K steps, 5K warmup, lr 1e-4). Stage 2b OpenASL
+  single + multi-sentence spans (train and valid), memory ON (self). Stage-2b twin: same, memory off.
+- Stage 3 dyadic: main with memory (from 2b), RQ1 baseline without memory (from the 2b twin).
+- Memory: earlier units go through the current SHuBERT at every step (no gradient into SHuBERT from memory, no
+  dropout); all frames of a turn -> attention -> one entry (16-piece compression dropped, user 2026-12-14).
+- Decoders: T5-base, ByT5-base (the paper's), Qwen3-4B-Base + LoRA. Compare with eval metrics and NLL per word.
+- Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
+
+## Implementation notes (2026-12-12, still valid unless replaced above)
 - Compressed-state cores: **Mamba** (main default; real Mamba block: causal conv + selective scan; optional official
   `mamba_ssm`), MTS (copied from DyMem v1, repo `lipishan/dyadic-slt-memory`), GRU, Titans neural memory. Final core
   chosen on valid. At initialisation Mamba/GRU barely react to the oldest of 30 turns (as DyMem v1 found); MTS 5%.

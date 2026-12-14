@@ -1,0 +1,4 @@
+# Stage 3, RQ1 baseline: dyadic without memory, from the 2b twin (memory off)
+base: [base_byt5.yaml, data_dyadic.yaml, recipe_stage3.yaml]
+train:
+  init_from: runs/stage2b_openasl_nomem_byt5_s{seed}/best

@@ -1,0 +1,8 @@
+# Stage 2b data: OpenASL single sentences + an equal number of multi-sentence spans, in train AND valid;
+# memory (when on) = earlier sentences of the same video that ended before the target starts
+base: data_openasl.yaml
+data:
+  train: data-bin/openasl/lists/openasl_train_mixed.jsonl
+  valid: data-bin/openasl/lists/openasl_valid_mixed.jsonl
+  max_history: 64           # the 64 nearest earlier sentences (news videos can have hundreds)
+  batch_mem_frames: 150000  # memory frames per batch (memory goes through SHuBERT at every step)

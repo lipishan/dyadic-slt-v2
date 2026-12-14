@@ -1,0 +1,4 @@
+# Stage 2a: OpenASL single sentences, no memory (paper phase 2), from stage 1
+base: [base_byt5.yaml, data_openasl.yaml, recipe_stage2.yaml]
+train:
+  init_from: runs/stage1_ytasl_byt5_s{seed}/best

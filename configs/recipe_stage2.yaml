@@ -1,0 +1,12 @@
+# Stage 2 recipe = SHuBERT paper, phase 2 (How2Sign / OpenASL): 50K steps, lr 1e-4, 5K warmup.
+# The paper gives one rate (1e-4); SHuBERT keeps its reduced 5e-5 (our choice: never higher than in phase 1).
+train:
+  total_steps: 50000
+  schedule: cosine
+  warmup_steps: 5000
+  lr: 1.0e-4
+  lr_decoder: 1.0e-4
+  lr_shubert: 5.0e-5
+  weight_decay: 0.1
+  label_smoothing: 0.2
+  patience: 5

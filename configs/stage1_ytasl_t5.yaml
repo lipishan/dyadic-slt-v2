@@ -1,0 +1,2 @@
+# Stage 1: YouTube-ASL single captions, no memory; SHuBERT fine-tuned with the decoder (paper phase 1)
+base: [base_t5.yaml, data_ytasl.yaml, recipe_stage1.yaml]

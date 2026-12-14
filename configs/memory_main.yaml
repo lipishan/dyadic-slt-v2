@@ -1,4 +1,5 @@
-# Main memory (decisions 2026-12-09/11/12): bank of all earlier turns + compressed state + persistent tokens
+# Main memory (decisions 2026-12-09/11/12/14): bank of all earlier turns + compressed state + persistent tokens.
+# Earlier turns go through the current SHuBERT at every step (no gradient into SHuBERT) and all their frames are read.
 model:
   memory:
     state: mamba            # mamba | mts | gru | titans | none
@@ -11,3 +12,4 @@ model:
     max_dist: 64
     content: video          # video | video+text | text
     entry_dropout: 0.0
+    mem_chunk_frames: 32000 # frames per SHuBERT call when reading memory

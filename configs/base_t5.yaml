@@ -1,21 +1,18 @@
-# T5-base decoder (development + all ablations)
+# T5-base decoder (development + ablations)
 model:
   decoder: t5
   decoder_name: t5-base
   lora_r: 0                 # full fine-tune of T5
+  video_mode: streams       # SHuBERT runs inside the model from the stream files in every stage
+  shubert_repo: third_party/SHuBERT
+  shubert_ckpt: auto        # official SHuBERT checkpoint; later stages load their SHuBERT from init_from
   max_target_tokens: 256
-  beams: 5
-  max_new_tokens: 200
+  beams: 5                  # paper: beam 5, maximum 384 tokens
+  max_new_tokens: 384
   no_repeat_ngram: 3
 train:
-  epochs: 30
-  lr: 5.0e-4                # new modules (adapter, layer mix, memory)
-  lr_decoder: 1.0e-4
-  lr_shubert: 5.0e-5        # only used in stage 1 (video_mode: streams)
-  warmup_steps: 500
-  patience: 5
   bf16: true
 data:
-  batch_size: 16
+  batch_size: 16            # paper: 2 clips per GPU x 8 accumulation steps = 16 per update
   batch_frames: 16000       # frames per batch (long clips -> smaller batches)
   num_workers: 4

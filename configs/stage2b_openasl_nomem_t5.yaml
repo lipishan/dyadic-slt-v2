@@ -1,0 +1,5 @@
+# Stage 2b twin: same as stage2b_openasl_mem but memory OFF; start of the dyadic no-memory baseline (RQ1),
+# so the two dyadic models differ only in memory
+base: [base_t5.yaml, data_openasl_spans.yaml, recipe_stage2.yaml]
+train:
+  init_from: runs/stage2a_openasl_t5_s{seed}/best
