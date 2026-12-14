@@ -133,18 +133,23 @@ def body_motion(body_dir, uid, fps):
 
 @torch.no_grad()
 def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
-    """Translate one long unit in pause-cut pieces; earlier pieces join the same-turn memory entry."""
+    """Translate one long unit in pause-cut pieces; earlier pieces join the same-turn memory entry.
+    Works for both inputs: SHuBERT layers (target, (12, T, 768)) and SHuBERT's streams (stage 1: face / hands /
+    body, (T, d)); with streams the wrists come straight from the body stream."""
     ex = ds[i]
     r = ds.items[i]
-    feats = ex["target"]                                         # (12, T, 768)
-    T = feats.shape[1]
+    streams = "target" not in ex
+    T = ex["face"].shape[0] if streams else ex["target"].shape[1]
     fps = T / max(float(r["end"]) - float(r["start"]), 1e-3)
-    m = body_motion(body_dir, r["id"], fps)
+    m = wrist_motion(ex["body"].numpy(), fps) if streams else body_motion(body_dir, r["id"], fps)
     pieces = cut_points(m[:T] if len(m) >= T else np.pad(m, (0, T - len(m)), mode="edge"), fps, window) \
         if m is not None else even_cuts(T, fps, window)
     hyps, earlier = [], []
     for a, z, _ in pieces:
-        e = dict(ex, target=feats[:, a:z], memory=[dict(x) for x in ex["memory"]])
+        if streams:
+            e = dict(ex, memory=[], **{k: ex[k][a:z] for k in ("face", "left_hand", "right_hand", "body")})
+        else:
+            e = dict(ex, target=ex["target"][:, a:z], memory=[dict(x) for x in ex["memory"]])
         if model.memory is not None and earlier:
             extra = torch.cat(earlier, dim=1)
             same = next((x for x in e["memory"] if x["same_turn"]), None)
@@ -157,8 +162,9 @@ def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
                 same["text"] = (same.get("text", "") + " " + " ".join(hyps)).strip()
         with autocast(device):
             hyps.append(model.translate(collate([e]), beams=beams)[0])
-        p, _, _ = compress(feats[:, a:z].numpy(), k_pieces)
-        earlier.append(torch.from_numpy(p.astype(np.float32)))
+        if model.memory is not None and not streams:
+            p, _, _ = compress(ex["target"][:, a:z].numpy(), k_pieces)
+            earlier.append(torch.from_numpy(p.astype(np.float32)))
     return " ".join(h for h in hyps if h), len(pieces), sum(f for *_, f in pieces)
 
 
@@ -166,7 +172,8 @@ def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
 def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, label="translate"):
     ds = make_dataset(cfg, None, items=items)
     short = [i for i in range(len(ds)) if float(ds.items[i]["end"]) - float(ds.items[i]["start"]) <= window]
-    long = [i for i in range(len(ds)) if i not in set(short)]
+    short_set = set(short)
+    long = [i for i in range(len(ds)) if i not in short_set]
     out, prog = {}, Progress(len(ds), label)
     sub = torch.utils.data.Subset(ds, short)
     sub.frames = lambda j: ds.frames(short[j])

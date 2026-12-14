@@ -99,3 +99,35 @@ def test_predicted_text_memory_pipeline(trained):
     evaluate.main(["--run", f"{trained}/runs/vtext_s1", "--split", "test", "--window_seconds", "2",
                    "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "1"])
     assert len(read(f"{trained}/runs/vtext_s1/eval_test/units.csv")) == 10
+
+
+REPO = os.environ.get("SHUBERT_REPO", os.path.join(ROOT, "third_party", "SHuBERT"))
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "fairseq")), reason="SHuBERT code not in third_party/")
+def test_translate_long_with_stage1_streams(tmp_path):
+    import numpy as np
+    from eval import evaluate
+    from helpers_model import config, tokenizer
+    from model.data import DyadDataset
+    from model.translator import Translator
+    rng = np.random.default_rng(0)
+    rows = []
+    for uid, T in (("short", 20), ("long", 150)):
+        body = rng.normal(size=(T, 14)).astype("float32")
+        if T > 70:
+            body[60:70] = body[60]                                 # a pause at frames 60-70
+        np.savez(tmp_path / f"{uid}.npz", face=rng.normal(size=(T, 384)).astype("float16"),
+                 left_hand=rng.normal(size=(T, 384)).astype("float16"),
+                 right_hand=rng.normal(size=(T, 384)).astype("float16"), body_posture=body)
+        rows.append(f"{uid},{T},{uid}.npz,True")
+    (tmp_path / "streams.csv").write_text("id,frames,npz,crop_ok\n" + "\n".join(rows) + "\n")
+    items = [dict(id="short", video="A", text="hello", start=0, end=2),
+             dict(id="long", video="B", text="hello world", start=0, end=15)]
+    ds = DyadDataset(None, str(tmp_path / "streams.csv"), mode="streams", items=items)
+    torch.manual_seed(0)
+    m = Translator(config("t5", memory=None, video_mode="streams", shubert_repo=REPO, shubert_ckpt=None, beams=1,
+                          max_new_tokens=3), tokenizer("t5")).eval()
+    hyp, n, forced = evaluate.translate_long(m, ds, 1, torch.device("cpu"), window=7.0, body_dir=None, k_pieces=4,
+                                             beams=1)
+    assert isinstance(hyp, str) and n >= 2
