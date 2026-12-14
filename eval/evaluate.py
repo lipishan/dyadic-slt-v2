@@ -71,7 +71,26 @@ def autocast(device):
     return torch.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda")
 
 
+def byte_offsets(tok, text, ids):
+    """Byte-level tokenizers (ByT5) have no offset mapping: token k (not special) is the next UTF-8 byte of the text,
+    so its character span is the character that byte belongs to. Special tokens (eos, pad) get an empty span."""
+    char_of_byte = [i for i, ch in enumerate(text) for _ in ch.encode("utf-8")]
+    special = set(tok.all_special_ids)
+    out, b = [], 0
+    for t in ids:
+        if t in special or b >= len(char_of_byte):
+            out.append([len(text), len(text)])
+        else:
+            c = char_of_byte[b]
+            out.append([c, c + 1])
+            b += 1
+    return out
+
+
 def token_offsets(dec, text, max_len):
+    if not dec.tok.is_fast:                                   # ByT5: bytes
+        ids = dec.tok(text, truncation=True, max_length=max_len)["input_ids"]
+        return ids, byte_offsets(dec.tok, text, ids)
     if dec.kind == "qwen":
         t = dec.tok(text + dec.tok.eos_token, add_special_tokens=False, truncation=True, max_length=max_len,
                     return_offsets_mapping=True)

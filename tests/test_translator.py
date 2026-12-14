@@ -138,3 +138,22 @@ def test_stage1_streams_mode_trains_shubert_unless_frozen(freeze):
     else:
         assert any(x is not None and x.abs().sum() > 0 for x in g)
     assert m.video.mix.w.grad.abs().sum() > 0
+
+
+def test_byt5_decoder_scores_translates_and_maps_bytes_to_characters():
+    from transformers import ByT5Tokenizer
+    from eval.evaluate import token_offsets
+    tok = ByT5Tokenizer()
+    cfg = config("t5", memory=dict(state="gru", n_persistent=0), no_repeat_ngram=0)
+    cfg["decoder_random_init"] = dict(cfg["decoder_random_init"], vocab_size=384)
+    torch.manual_seed(0)
+    m = Translator(cfg, tok).eval()
+    b = fake_batch(texts=["héllo wörld", "hi"])
+    with torch.no_grad():
+        r = m.score(b)
+        both = r["logp"]
+        alone = m.score(take(b, 1))["logp"]
+    assert torch.allclose(both[1], alone[0], atol=1e-3) and r["ntok"].tolist() == [14, 3]   # 13 bytes + eos, 2 + eos
+    assert len(m.translate(b)) == 2
+    ids, offs = token_offsets(m.decoder, "héllo", 64)
+    assert len(ids) == 7 and offs[:3] == [[0, 1], [1, 2], [1, 2]] and offs[-1] == [5, 5]   # é = 2 bytes; eos empty

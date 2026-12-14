@@ -1,0 +1,9 @@
+# ByT5-base decoder (the SHuBERT paper's decoder): reads and writes characters (bytes), which may help with
+# fingerspelled names. Same T5 architecture; targets are about 4-5x longer in tokens than with T5-base.
+base: base_t5.yaml
+model:
+  decoder: t5
+  decoder_name: google/byt5-base
+  max_target_tokens: 1024
+  max_new_tokens: 384        # paper: beam 5, maximum 384 tokens
+  no_repeat_ngram: 0         # byte n-grams repeat naturally (letters); do not block them
