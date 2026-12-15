@@ -33,6 +33,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     by case. List the possible failure types, test the method on a fixed sample, decide, then build.
 14. **Progress output in every long-running script** (user, 2026-12-10): print progress while it runs
     (done / total, time so far, time left), with flush, so the user can see it is working.
+15. **No `tmux` and no `tee` in commands** (user, 2026-12-15): give the plain command only.
+16. **Review my own code before giving run commands** (user, 2026-12-15): read every changed function again,
+    check it against the configs and earlier runs (e.g. saved run configs), and run the tests in both setups.
 
 ## Paper motivation and citations
 Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
