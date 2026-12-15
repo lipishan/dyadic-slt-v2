@@ -108,12 +108,65 @@ def validate(model, cfg, loaders, t, device):
     return out
 
 
+def heaviest_batches(ds, loader):
+    """The batches with the largest padded cost (clips x largest cost) and the single longest clip: the ones most
+    likely to run out of memory. -> list of (description, [indices])"""
+    s = loader.batch_sampler
+    by_cost = sorted(s.batches, key=lambda b: len(b) * max(s.lengths[i] for i in b), reverse=True)
+    longest = max(range(len(s.lengths)), key=lambda i: s.lengths[i])
+    out = [("largest padded batch", by_cost[0]), ("longest clip", next(b for b in s.batches if longest in b))]
+    if s.mem_budget:
+        out.append(("most memory frames", max(s.batches, key=lambda b: sum(s.mem[i] for i in b))))
+    return out
+
+
+def check_memory(model, opt, t, device, ds, loader):
+    """One full training step (forward, backward, optimizer step) on each of the heaviest batches; prints the peak
+    GPU memory. The run is not saved; the weights it changes are thrown away."""
+    from model.data import collate
+    total = torch.cuda.get_device_properties(device).total_memory if device.type == "cuda" else None
+    s = loader.batch_sampler
+    print(f"budget: max_tokens {s.budget}, batch_size {s.bs}; longest clip cost {max(s.lengths)} "
+          f"(frames or target tokens, whichever is larger)", flush=True)
+    model.train()
+    ok = True
+    for name, idx in heaviest_batches(ds, loader):
+        b = collate([ds[i] for i in idx])
+        cost = len(idx) * max(s.lengths[i] for i in idx)
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+            torch.cuda.reset_peak_memory_stats(device)
+        try:
+            with autocast(t, device):
+                o = model(b, label_smoothing=t["label_smoothing"])
+            o["loss"].backward()
+            opt.step()
+            opt.zero_grad(set_to_none=True)
+            if total:
+                peak = torch.cuda.max_memory_allocated(device)
+                frac = peak / total
+                ok &= frac < 0.85
+                print(f"{name}: {len(idx)} clips, padded cost {cost}: peak {peak / 2**30:.1f} of "
+                      f"{total / 2**30:.1f} GB ({frac:.0%}) -> {'OK' if frac < 0.85 else 'TOO CLOSE (> 85%)'}",
+                      flush=True)
+            else:
+                print(f"{name}: {len(idx)} clips, padded cost {cost}: ran (no GPU, no memory numbers)", flush=True)
+        except torch.OutOfMemoryError:
+            ok = False
+            opt.zero_grad(set_to_none=True)
+            print(f"{name}: {len(idx)} clips, padded cost {cost}: OUT OF MEMORY", flush=True)
+    print("memory check: " + ("all fit" if ok else "lower max_tokens (or enable gradient checkpointing)"), flush=True)
+    return ok
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--resume", action="store_true", help="continue from runs/<name>_s<seed>/last")
     ap.add_argument("--max_steps", type=int, default=None, help="stop after this many steps (smoke tests only)")
+    ap.add_argument("--check_memory", action="store_true",
+                    help="run one training step on the heaviest batches, print peak GPU memory, and stop")
     a = ap.parse_args(argv)
     cfg = load_config(a.config)
     t = {**TRAIN_DEFAULTS, **cfg.get("train", {})}
@@ -148,6 +201,8 @@ def main(argv=None):
     print(f"model: {cfg['model'].get('decoder', 't5')}, memory {cfg['model'].get('memory')}, "
           f"{n_train / 1e6:.1f} M trained parameters, device {device}", flush=True)
     opt = torch.optim.AdamW(param_groups(model, t), weight_decay=t["weight_decay"])
+    if a.check_memory:                  # after the optimizer: its state (2 numbers per trained weight) counts too
+        return 0 if check_memory(model, opt, t, device, train_ds, loaders["train"]) else 1
     steps_per_epoch = math.ceil(len(loaders["train"]) / t["grad_accum"])
     if t["total_steps"]:                                   # a step budget (paper: 250K stage 1, 50K stage 2)
         t["epochs"] = math.ceil(t["total_steps"] / steps_per_epoch)
@@ -172,8 +227,9 @@ def main(argv=None):
     for epoch in range(state["epoch"], t["epochs"]):
         model.train()
         loaders["train"].batch_sampler.set_epoch(epoch)
-        run_loss, run_nll, run_n = 0.0, 0.0, 0                  # epoch averages (log.jsonl)
-        win_loss, win_nll, win_n = 0.0, 0.0, 0                  # last log_every steps (step lines)
+        run_loss, run_nll, run_hf, run_n = 0.0, 0.0, 0.0, 0      # epoch averages (log.jsonl)
+        win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0      # last log_every steps (step lines)
+        has_hf = False
         for k, b in enumerate(loaders["train"]):
             with autocast(t, device):
                 o = model(b, label_smoothing=t["label_smoothing"])
@@ -184,6 +240,10 @@ def main(argv=None):
             win_loss += float(o["loss"])
             win_nll += float(o["nll"])
             win_n += 1
+            if o.get("hf_nll") is not None:                     # Hugging Face's own loss (T5 / ByT5)
+                has_hf = True
+                run_hf += float(o["hf_nll"])
+                win_hf += float(o["hf_nll"])
             if (k + 1) % t["grad_accum"] and k + 1 != len(loaders["train"]):
                 continue
             torch.nn.utils.clip_grad_norm_(model.parameters(), t["max_grad_norm"])
@@ -196,10 +256,13 @@ def main(argv=None):
                 el = time.time() - t0
                 left = el / done_steps * (total - state["step"])
                 lr = next(g["lr"] for g in opt.param_groups if g["name"].startswith("decoder") or g["name"] == "new")
+                hf = f", hf {win_hf / win_n:.3f}" if has_hf else ""
                 print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {win_loss / win_n:.3f} "
-                      f"(nll {win_nll / win_n:.3f}) lr {lr:.2e} | {el / 60:.1f} min so far, about {left / 60:.0f} "
-                      f"min left", flush=True)
-                win_loss, win_nll, win_n = 0.0, 0.0, 0
+                      f"(nll {win_nll / win_n:.3f}{hf}) lr {lr:.2e} | {el / 60:.1f} min so far, about "
+                      f"{left / 60:.0f} min left", flush=True)
+                if has_hf and abs(win_hf - win_nll) / win_n > 0.02 * (win_nll / win_n) + 1e-3:
+                    print("  WARNING: Hugging Face's loss and ours differ by more than rounding", flush=True)
+                win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0
             if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:
                 break
         state["epoch"] = epoch + 1
@@ -207,10 +270,13 @@ def main(argv=None):
             v = validate(model, cfg, loaders, t, device)
             rec = dict(epoch=epoch + 1, step=state["step"], train_loss=run_loss / max(run_n, 1),
                        train_nll=run_nll / max(run_n, 1), **v, minutes=(time.time() - t0) / 60)
+            if has_hf:
+                rec["train_hf_nll"] = run_hf / max(run_n, 1)
             with open(os.path.join(out, "log.jsonl"), "a") as f:
                 f.write(json.dumps(rec) + "\n")
             better = v["valid_nll"] < state["best"]
-            print(f"epoch {epoch + 1}: train_loss {rec['train_loss']:.3f} (nll {rec['train_nll']:.3f}), "
+            hf = f", hf {rec['train_hf_nll']:.3f}" if has_hf else ""
+            print(f"epoch {epoch + 1}: train_loss {rec['train_loss']:.3f} (nll {rec['train_nll']:.3f}{hf}), "
                   + ", ".join(f"{k} {x:.3f}" for k, x in v.items()) + (" (best)" if better else ""), flush=True)
             if v["video_gap"] < 0.05 and epoch + 1 >= 3:
                 print("  WARNING: video_gap < 0.05: the model barely uses the video (gate fails)", flush=True)

@@ -238,16 +238,21 @@ def collate(batch):
 
 
 class LengthBatches(torch.utils.data.Sampler):
-    """Batches of similar target length, capped by a frame budget (batch_frames), a size (batch_size) and, for
-    memory read through SHuBERT, the total frames of the memory units (batch_mem_frames); shuffled each epoch
-    (training) or in a fixed order (evaluation)."""
+    """Fairseq-style dynamic batching (user 2026-12-15). Cost of a clip = max(video frames, target tokens), as
+    fairseq's translation batching counts max(source, target) length. Clips are sorted by cost (equal costs in a
+    random order that changes each epoch, as fairseq's ordered_indices); neighbouring clips form a batch while
+    (clips + 1) x the largest cost in the batch <= max_tokens and clips < batch_size; batch order is shuffled each
+    epoch (training) or fixed (evaluation). A clip longer than max_tokens forms a batch of its own (no clip is
+    skipped). For memory read through SHuBERT, the memory units' frames per batch are capped too (batch_mem_frames)."""
 
-    def __init__(self, ds, batch_size, batch_frames=None, shuffle=True, seed=0, batch_mem_frames=None):
-        self.lengths = [ds.frames(i) for i in range(len(ds))]
+    def __init__(self, ds, batch_size, max_tokens=None, shuffle=True, seed=0, batch_mem_frames=None, tgt_lens=None):
+        frames = [ds.frames(i) for i in range(len(ds))]
+        tgt = tgt_lens if tgt_lens is not None else [0] * len(ds)
+        self.lengths = [max(f, t) for f, t in zip(frames, tgt)]
         mf = getattr(ds, "mem_frames", None)
         self.mem = [mf(i) for i in range(len(ds))] if (batch_mem_frames and mf) else [0] * len(ds)
         self.mem_budget = batch_mem_frames
-        self.bs, self.budget, self.shuffle, self.seed, self.epoch = batch_size, batch_frames, shuffle, seed, 0
+        self.bs, self.budget, self.shuffle, self.seed, self.epoch = batch_size, max_tokens, shuffle, seed, 0
         self.batches = self._make(random.Random(seed))
 
     def _make(self, rng):
@@ -255,7 +260,7 @@ class LengthBatches(torch.utils.data.Sampler):
         batches, cur, longest, mem = [], [], 0, 0
         for i in idx:
             L = max(longest, self.lengths[i])
-            if cur and (len(cur) >= self.bs or (self.budget and L * (len(cur) + 1) > self.budget)
+            if cur and ((self.bs and len(cur) >= self.bs) or (self.budget and L * (len(cur) + 1) > self.budget)
                         or (self.mem_budget and mem + self.mem[i] > self.mem_budget)):
                 batches.append(cur)
                 cur, L, mem = [], self.lengths[i], 0

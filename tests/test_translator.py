@@ -157,3 +157,27 @@ def test_byt5_decoder_scores_translates_and_maps_bytes_to_characters():
     assert len(m.translate(b)) == 2
     ids, offs = token_offsets(m.decoder, "héllo", 64)
     assert len(ids) == 7 and offs[:3] == [[0, 1], [1, 2], [1, 2]] and offs[-1] == [5, 5]   # é = 2 bytes; eos empty
+
+
+def test_hugging_face_loss_equals_ours_and_checkpointing_changes_nothing():
+    torch.manual_seed(0)
+    m = make("t5", None).train()
+    for mod in m.modules():                           # all dropout off, incl. T5 attention's (a plain float)
+        if isinstance(mod, torch.nn.Dropout):
+            mod.p = 0.0
+        if isinstance(getattr(mod, "dropout", None), float):
+            mod.dropout = 0.0
+    b = fake_batch()
+    o = m(b)
+    assert o["hf_nll"] is not None and torch.allclose(o["hf_nll"], o["nll"], atol=1e-4)
+    o["loss"].backward()
+    g1 = {n: p.grad.clone() for n, p in m.named_parameters() if p.grad is not None}
+    m.zero_grad()
+    m.decoder.model.gradient_checkpointing_enable()
+    m.decoder.model.config.use_cache = False
+    o2 = m(b)
+    o2["loss"].backward()
+    assert torch.allclose(o["loss"], o2["loss"], atol=1e-5)
+    assert all(torch.allclose(g1[n], p.grad, atol=1e-4) for n, p in m.named_parameters() if n in g1)
+    q = make("qwen", None)(fake_batch())
+    assert q["hf_nll"] is None

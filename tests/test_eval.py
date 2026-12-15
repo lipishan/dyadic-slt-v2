@@ -135,3 +135,32 @@ def test_translate_long_with_stage1_streams(tmp_path):
     hyp, n, forced = evaluate.translate_long(m, ds, 1, torch.device("cpu"), window=7.0, body_dir=None, k_pieces=4,
                                              beams=1)
     assert isinstance(hyp, str) and n >= 2
+
+
+def test_evaluate_with_its_own_batch_budget(trained, capsys):
+    from eval import evaluate
+    evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--split", "test", "--window_seconds", "2",
+                   "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "2", "--max_tokens", "40",
+                   "--batch_size", "3", "--out", f"{trained}/runs/nomem_s1/eval_budget"])
+    out = capsys.readouterr().out
+    assert "scoring max_tokens 40, translation max_tokens 20 (beam 2), batch_size 3" in out
+    assert len(read(f"{trained}/runs/nomem_s1/eval_budget/units.csv")) == 10
+
+
+def test_evaluate_a_run_saved_with_the_old_batch_frames_name(trained, capsys):
+    """The finished stage-1 T5 run's config.yaml says batch_frames (before 2026-12-15): it must still evaluate."""
+    import shutil
+    import yaml
+    from eval import evaluate
+    old = f"{trained}/runs/old_s1"
+    shutil.copytree(f"{trained}/runs/nomem_s1", old, ignore=shutil.ignore_patterns("eval_*", "all_units"))
+    c = yaml.safe_load(open(f"{old}/config.yaml"))
+    c["data"].pop("max_tokens", None)
+    c["data"]["batch_frames"] = 30
+    yaml.safe_dump(c, open(f"{old}/config.yaml", "w"))
+    evaluate.main(["--run", old, "--split", "test", "--window_seconds", "2", "--nll_max_seconds", "3",
+                   "--body_dir", "none", "--beams", "1"])
+    out = capsys.readouterr().out
+    assert "batch_frames 30; used as max_tokens" in out and "scoring max_tokens 30" in out
+    evaluate.main(["--run", old, "--all_units", "--window_seconds", "2", "--body_dir", "none", "--beams", "1"])
+    assert os.path.exists(f"{old}/all_units/pred.csv")

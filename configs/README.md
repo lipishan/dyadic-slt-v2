@@ -20,6 +20,13 @@ SHuBERT from memory) and all their frames are read (no 16-piece compression).
 
 The twin exists only so that the two dyadic models differ in memory alone.
 
+**Batching (user 2026-12-15):** fairseq-style. Each clip costs max(video frames, target tokens); clips are sorted by
+cost, and neighbouring clips fill a batch while clips x largest cost <= `max_tokens` (padding included) and at most
+`batch_size` (16) clips: the SHuBERT paper's 16 clips per update. No clip is skipped for length in stages 1-2 (the
+dyadic training keeps the user's 60 s). Set `max_tokens` per decoder with `python train.py CONFIG --check_memory`:
+one full training step on the heaviest batches, peak GPU memory must stay below 85%. Evaluation has its own
+`--max_tokens` / `--batch_size` (translation uses the budget / beam size).
+
 ## Files
 | kind | files |
 |---|---|

@@ -119,10 +119,14 @@ def novelty(vecs):
 
 
 @torch.no_grad()
-def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_attn=False, want_info=False, **ds_kw):
+def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_attn=False, want_info=False,
+               batch=None, **ds_kw):
     """-> {id: dict(logp, ntok, [tok_lp], [attn], [info])} for the given dataset variant."""
     ds = make_dataset(cfg, None, items=list_items, **ds_kw)
-    loader = make_loader(cfg, ds, shuffle=False, batch_size=1 if want_attn else None)
+    batch = dict(batch or {})
+    if want_attn:
+        batch["batch_size"] = 1
+    loader = make_loader(cfg, ds, shuffle=False, **batch)
     out, prog = {}, Progress(len(ds), label)
     for b in loader:
         with autocast(device):
@@ -193,7 +197,7 @@ def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
 
 
 @torch.no_grad()
-def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, label="translate"):
+def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, label="translate", batch=None):
     ds = make_dataset(cfg, None, items=items)
     short = [i for i in range(len(ds)) if float(ds.items[i]["end"]) - float(ds.items[i]["start"]) <= window]
     short_set = set(short)
@@ -201,7 +205,7 @@ def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, 
     out, prog = {}, Progress(len(ds), label)
     sub = torch.utils.data.Subset(ds, short)
     sub.frames = lambda j: ds.frames(short[j])
-    loader = make_loader(cfg, sub, shuffle=False)
+    loader = make_loader(cfg, sub, shuffle=False, **(batch or {}))
     for b in loader:
         with autocast(device):
             hyps = model.translate(b, beams=beams)
@@ -216,7 +220,7 @@ def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, 
 
 
 def all_units_items(cfg):
-    d = data_cfg(cfg)
+    d = data_cfg(cfg, saved_run=True)
     if not d.get("units"):
         raise SystemExit("data.units (the units table) is not set in this run's config")
     rows = list(csv.DictReader(open(d["units"], encoding="utf-8")))
@@ -242,10 +246,21 @@ def main(argv=None):
                     help="SHuBERT body features (wrists) for pause cuts; missing -> equal pieces")
     ap.add_argument("--k", type=int, default=16, help="pieces per earlier window piece in memory (as memory_k16)")
     ap.add_argument("--beams", type=int, default=None)
+    ap.add_argument("--max_tokens", type=int, default=None,
+                    help="batch budget for scoring (default: training max_tokens); translation uses it / beams")
+    ap.add_argument("--batch_size", type=int, default=None, help="most clips per batch (default: training value)")
     a = ap.parse_args(argv)
     cfg, model = load_run(a.run, a.ckpt)
     device = model.device
     t0 = time.time()
+    d0 = data_cfg(cfg, saved_run=True)
+    beams = a.beams or model.cfg["beams"]
+    budget = a.max_tokens or d0["max_tokens"]
+    score_batch = dict(batch_size=a.batch_size, max_tokens=budget)
+    # beam search keeps `beams` candidates per clip: the translation budget is divided by the beam size
+    tr_batch = dict(batch_size=a.batch_size, max_tokens=max(1, budget // beams) if budget else None)
+    print(f"batches: scoring max_tokens {budget}, translation max_tokens {tr_batch['max_tokens']} "
+          f"(beam {beams}), batch_size {a.batch_size or d0['batch_size']}", flush=True)
 
     if a.all_units:
         if uses_memory(cfg):
@@ -254,7 +269,7 @@ def main(argv=None):
         os.makedirs(out, exist_ok=True)
         items = [r for r in all_units_items(cfg) if r["id"] in make_dataset(cfg, None, items=[]).index]
         print(f"translating all {len(items)} units", flush=True)
-        tr = translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k, a.beams)
+        tr = translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k, a.beams, batch=tr_batch)
         with open(os.path.join(out, "pred.csv"), "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["id", "hyp"])
@@ -263,7 +278,7 @@ def main(argv=None):
         print(f"done -> {out}/pred.csv ({(time.time() - t0) / 60:.1f} min)")
         return
 
-    d = data_cfg(cfg)
+    d = data_cfg(cfg, saved_run=True)
     list_path = a.list or d[a.split]
     items = read_list(list_path)
     out = a.out or os.path.join(a.run, f"eval_{a.split}")
@@ -273,14 +288,17 @@ def main(argv=None):
     print(f"{len(items)} targets ({len(items) - len(nll_items)} longer than {a.nll_max_seconds:.0f} s: no NLL); "
           f"memory: {'yes' if mem else 'no'}", flush=True)
 
-    real = score_pass(model, cfg, nll_items, device, "NLL real", want_tokens=a.tokens, want_info=mem)
-    swapvid = score_pass(model, cfg, nll_items, device, "NLL swapped video", swap_video=True)
+    sb = score_batch
+    real = score_pass(model, cfg, nll_items, device, "NLL real", want_tokens=a.tokens, want_info=mem, batch=sb)
+    swapvid = score_pass(model, cfg, nll_items, device, "NLL swapped video", swap_video=True, batch=sb)
     nomem = swapmem = {}
     if mem:
-        nomem = score_pass(model, cfg, nll_items, device, "NLL no memory", want_tokens=a.tokens, memory=False)
+        nomem = score_pass(model, cfg, nll_items, device, "NLL no memory", want_tokens=a.tokens, memory=False,
+                           batch=sb)
         swapmem = score_pass(model, cfg, nll_items, device, "NLL swapped memory", want_tokens=a.tokens,
-                             swap_memory=True)
-    tr = {} if a.no_translate else translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k, a.beams)
+                             swap_memory=True, batch=sb)
+    tr = {} if a.no_translate else translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k,
+                                                 a.beams, batch=tr_batch)
 
     fields = ["id", "video", "ref", "hyp", "seconds", "n_entries", "pieces", "forced_cuts", "ntok", "logp",
               "logp_nomem", "logp_swapmem", "logp_swapvid"]
@@ -321,7 +339,7 @@ def main(argv=None):
                         e["surprise"] = sur[j]
                 f.write(json.dumps(dict(id=u, video=r["video"], entries=ents)) + "\n")
     if a.attention and mem:
-        att = score_pass(model, cfg, nll_items, device, "attention", want_attn=True)
+        att = score_pass(model, cfg, nll_items, device, "attention", want_attn=True, batch=sb)
         with open(os.path.join(out, "attn.jsonl"), "w", encoding="utf-8") as f:
             for r in nll_items:
                 f.write(json.dumps(dict(id=r["id"], attn=att[r["id"]].get("attn", []))) + "\n")
@@ -332,7 +350,7 @@ def main(argv=None):
             w.writerow(["bank_size", "nll_per_token"])
             for k in a.bank_curve:
                 model.memory.bank_cap = None if k == "all" else int(k)
-                sc = score_pass(model, cfg, nll_items, device, f"bank {k}")
+                sc = score_pass(model, cfg, nll_items, device, f"bank {k}", batch=sb)
                 w.writerow([k, -sum(x["logp"] for x in sc.values()) / max(sum(x["ntok"] for x in sc.values()), 1)])
         model.memory.bank_cap = old
     tot = lambda dct: -sum(x["logp"] for x in dct.values()) / max(sum(x["ntok"] for x in dct.values()), 1)

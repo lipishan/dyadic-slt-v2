@@ -181,7 +181,7 @@ def test_training_and_evaluation_end_to_end_with_streams_memory(tmp_path):
                             memory=dict(state="gru", n_persistent=2), beams=1, max_new_tokens=4),
                data=dict(train=str(tmp_path / "train.jsonl"), valid=str(tmp_path / "valid.jsonl"),
                          test=str(tmp_path / "test.jsonl"), units=str(tmp_path / "units.csv"), features=streams,
-                         mode="streams", batch_size=4, batch_frames=None, batch_mem_frames=60, num_workers=0,
+                         mode="streams", batch_size=4, max_tokens=None, batch_mem_frames=60, num_workers=0,
                          max_seconds=3.0, valid_max_seconds=3.0),
                train=dict(epochs=1, warmup_steps=1, bf16=False, log_every=1, runs_dir=str(tmp_path / "runs"),
                           gap_batches=2, label_smoothing=0.2))

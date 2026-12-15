@@ -8,8 +8,5 @@ model:
   lora_targets: [q_proj, k_proj, v_proj, o_proj]
   gradient_checkpointing: true
   attn_impl: sdpa
-train:
-  grad_accum: 2
 data:
-  batch_size: 8             # x grad_accum 2 = 16 per update, as T5
-  batch_frames: 8000
+  max_tokens: 8000          # starting value; set from train.py --check_memory (heaviest batch must fit)

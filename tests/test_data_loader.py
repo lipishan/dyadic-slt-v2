@@ -123,11 +123,11 @@ def test_length_batches_respect_size_and_frame_budget(tmp_path):
     fc, md = make(tmp_path, n)
     items = [dict(id=u, video="A", text="x", start=0, end=1) for u in n]
     ds = DyadDataset(None, fc, md, items=items)
-    s = LengthBatches(ds, batch_size=2, batch_frames=110, shuffle=False)
+    s = LengthBatches(ds, batch_size=2, max_tokens=110, shuffle=False)
     got = [sorted(ds.frames(i) for i in b) for b in s]
     assert got == [[10, 11], [12, 48], [50], [300]]
     assert sorted(i for b in s for i in b) == list(range(6))
-    t = LengthBatches(ds, batch_size=2, batch_frames=110, shuffle=True)
+    t = LengthBatches(ds, batch_size=2, max_tokens=110, shuffle=True)
     t.set_epoch(3)
     assert sorted(i for b in t for i in b) == list(range(6))
 
@@ -149,3 +149,18 @@ def test_streams_mode_reads_npz_clips(tmp_path):
     b = collate([ds[0], ds[1]])
     assert b["face"].shape == (2, 10, 384) and b["body"].shape == (2, 10, 14)
     assert b["target_mask"].sum(1).tolist() == [6, 10]
+
+
+def test_batch_cost_counts_the_target_too(tmp_path):
+    from model.data import LengthBatches
+    n = {"A__1": 10, "A__2": 10, "A__3": 10, "A__4": 10}
+    fc, md = make(tmp_path, n)
+    ds = DyadDataset(None, fc, md, items=[dict(id=u, video="A", text="x", start=0, end=1) for u in n])
+    # frames alone: all four fit in a 40 budget; with a 30-token target on A__4 its cost is 30
+    s = LengthBatches(ds, batch_size=16, max_tokens=40, shuffle=False, tgt_lens=[2, 3, 4, 30])
+    assert s.lengths == [10, 10, 10, 30]
+    got = [sorted(s.lengths[i] for i in b) for b in s]
+    assert got == [[10, 10, 10], [30]]                                   # 4 x 30 = 120 > 40
+    assert all(len(b) * max(s.lengths[i] for i in b) <= 40 for b in s)
+    one = LengthBatches(ds, batch_size=16, max_tokens=5, shuffle=False, tgt_lens=[0, 0, 0, 0])
+    assert len(one) == 4                                                  # a clip above the budget: alone, kept

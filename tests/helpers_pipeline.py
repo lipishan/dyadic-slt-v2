@@ -79,7 +79,7 @@ def write_config(root, name, kind="t5", memory=True, extra=None):
                data=dict(train=f"{root}/lists/train.jsonl", valid=f"{root}/lists/valid.jsonl",
                          test=f"{root}/lists/test.jsonl", units=f"{root}/lists/units.csv",
                          features=f"{root}/shubert/features.csv", memory_dir=f"{root}/memory", batch_size=4,
-                         batch_frames=None, num_workers=0, max_seconds=3.0, valid_max_seconds=3.0),
+                         max_tokens=None, num_workers=0, max_seconds=3.0, valid_max_seconds=3.0),
                train=dict(epochs=2, lr=3e-3, lr_decoder=3e-3, warmup_steps=1, bf16=False, log_every=1,
                           runs_dir=f"{root}/runs", gap_batches=2))
     for sec, vals in (extra or {}).items():

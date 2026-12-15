@@ -190,3 +190,39 @@ def test_log_has_train_nll_next_to_the_smoothed_loss(tmp_path, capsys):
     assert "train_nll" in rec and rec["train_loss"] != rec["train_nll"]
     out = capsys.readouterr().out
     assert "(nll " in out and " lr " in out
+
+
+def test_no_hidden_length_skip_and_old_batch_frames_rejected():
+    from model.build import DATA_DEFAULTS, data_cfg
+    assert DATA_DEFAULTS["max_seconds"] is None and DATA_DEFAULTS["valid_max_seconds"] is None
+    with pytest.raises(ValueError):
+        data_cfg(dict(data=dict(batch_frames=100)))
+    c = load_config(os.path.join(ROOT, "configs", "stage1_ytasl_t5.yaml"))
+    assert c["data"].get("max_seconds") is None and c["data"]["max_tokens"] == 16000 and c["data"]["batch_size"] == 16
+    b = load_config(os.path.join(ROOT, "configs", "stage1_ytasl_byt5.yaml"))
+    assert b["model"]["gradient_checkpointing"] is True and b["data"]["batch_size"] == 16
+    assert not b["train"].get("grad_accum") or b["train"]["grad_accum"] == 1
+    d = load_config(os.path.join(ROOT, "configs", "dyadic_mem_t5.yaml"))
+    assert d["data"]["max_seconds"] == 60                                # the user's 60 s for dyadic training
+
+
+def test_target_lengths_follow_the_decoder(tmp_path):
+    from transformers import ByT5Tokenizer
+    from helpers_model import tokenizer
+    import model.build as mb
+    tokenizer("t5").save_pretrained(tmp_path / "t5tok")
+    ByT5Tokenizer().save_pretrained(tmp_path / "byt5tok")
+    t5 = dict(model=dict(decoder="t5", decoder_name="x", tokenizer=str(tmp_path / "t5tok"), max_target_tokens=3))
+    assert mb.target_lengths(t5, ["hello world", "hello"]) == [3, 2]     # words + </s>, cut at 3
+    by = dict(model=dict(decoder="t5", decoder_name="y", tokenizer=str(tmp_path / "byt5tok"), max_target_tokens=99))
+    assert mb.target_lengths(by, ["héllo"]) == [7]                       # 6 bytes + </s>
+
+
+def test_memory_check_runs(tmp_path, capsys):
+    train = load_train()
+    root = make_data(str(tmp_path))
+    assert train.main([write_config(root, "mc", extra=dict(data=dict(max_tokens=20))), "--seed", "1",
+                       "--check_memory"]) == 0
+    out = capsys.readouterr().out
+    assert "largest padded batch" in out and "longest clip" in out and "memory check: all fit" in out
+    assert not os.path.exists(f"{root}/runs/mc_s1/log.jsonl")           # nothing trained or logged

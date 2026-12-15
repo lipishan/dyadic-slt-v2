@@ -6,5 +6,4 @@ data:
   units: data-bin/openasl/lists/openasl_units.csv
   features: data-bin/openasl/openasl/streams.csv
   mode: streams
-  max_seconds: 60
-  valid_max_seconds: 60
+  # no length limit: every sentence is used (user 2026-12-15)

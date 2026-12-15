@@ -13,6 +13,6 @@ model:
 train:
   bf16: true
 data:
-  batch_size: 16            # paper: 2 clips per GPU x 8 accumulation steps = 16 per update
-  batch_frames: 16000       # frames per batch (long clips -> smaller batches)
+  batch_size: 16            # at most 16 clips per batch (SHuBERT paper: 2 per GPU x 8 accumulation = 16 per update)
+  max_tokens: 16000         # fairseq-style budget: (clips) x max(video frames, target tokens) <= this, padding included
   num_workers: 4

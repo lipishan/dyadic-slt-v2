@@ -45,6 +45,9 @@ class T5Decoder(nn.Module):
             m = T5ForConditionalGeneration(AutoConfig.for_model("t5", **cfg["decoder_random_init"]))
         else:
             m = T5ForConditionalGeneration.from_pretrained(cfg["decoder_name"])
+        if cfg.get("gradient_checkpointing"):                    # recompute activations in backward (ByT5)
+            m.gradient_checkpointing_enable()
+            m.config.use_cache = False
         if cfg.get("lora_r"):
             from peft import LoraConfig, TaskType, get_peft_model
             m = get_peft_model(m, LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, r=cfg["lora_r"],
@@ -70,7 +73,7 @@ class T5Decoder(nn.Module):
         att = None
         if attentions:                                           # cross-attention: (B, tgt, src), mean over layers/heads
             att = torch.stack([a.float().mean(1) for a in out.cross_attentions]).mean(0)
-        return lp, att, lp_mean
+        return lp, att, lp_mean, out.loss                        # out.loss: Hugging Face's own loss (kept, user)
 
     @torch.no_grad()
     def generate(self, prefix, pmask, beams, max_new, no_repeat):
@@ -147,7 +150,7 @@ class QwenDecoder(nn.Module):
         if attentions:                                           # from each target-predicting position to the prefix
             a = torch.stack([t.float().mean(1) for t in out.attentions]).mean(0)    # (B, S, S)
             att = a[:, P:P + ids.shape[1], :P]
-        return lp, att, lp_mean
+        return lp, att, lp_mean, None                            # Qwen: no Hugging Face loss (no labels passed)
 
     @torch.no_grad()
     def generate(self, prefix, pmask, beams, max_new, no_repeat):
@@ -283,9 +286,9 @@ class Translator(nn.Module):
         prefix, pmask, layout, info = self.prefix(batch)
         ids, idmask = self.decoder.labels(batch["texts"], self.cfg["max_target_tokens"])
         ids, idmask = ids.to(self.device), idmask.to(self.device)
-        lp, att, lp_mean = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
+        lp, att, lp_mean, hf_loss = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
         return dict(logp=lp.sum(1), ntok=idmask.sum(1), tok_logp=lp, ids=ids, idmask=idmask, attn=att,
-                    layout=layout, info=info, logp_mean=lp_mean.sum(1))
+                    layout=layout, info=info, logp_mean=lp_mean.sum(1), hf_loss=hf_loss)
 
     def forward(self, batch, label_smoothing=0.0):
         """Training loss per reference token. label_smoothing e: (1 - e) * NLL + e * mean over the vocabulary of
@@ -294,7 +297,9 @@ class Translator(nn.Module):
         n = r["ntok"].sum().clamp(min=1)
         nll = -r["logp"].sum() / n
         loss = nll if not label_smoothing else (1 - label_smoothing) * nll - label_smoothing * r["logp_mean"].sum() / n
-        return dict(loss=loss, nll=nll, logp=r["logp"], ntok=r["ntok"])
+        # hf_nll: Hugging Face's own loss for the same batch (T5 / ByT5; mean over target tokens, no smoothing):
+        # must equal nll up to rounding; logged next to it as a check
+        return dict(loss=loss, nll=nll, hf_nll=r["hf_loss"], logp=r["logp"], ntok=r["ntok"])
 
     @torch.no_grad()
     def translate(self, batch, beams=None, max_new=None):
