@@ -9,4 +9,4 @@ model:
   gradient_checkpointing: true
   attn_impl: sdpa
 data:
-  max_tokens: 8000          # starting value; set from train.py --check_memory (heaviest batch must fit)
+  max_tokens: 16000         # same batches as T5 (fair comparison); Qwen3-1.7B at 8000 used 14% (check 2026-12-15)
