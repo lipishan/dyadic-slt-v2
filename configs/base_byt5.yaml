@@ -9,4 +9,4 @@ model:
   no_repeat_ngram: 0         # byte n-grams repeat naturally (letters); do not block them
   gradient_checkpointing: true   # ByT5's encoder (18 layers, width 1536) runs on the video frames: recompute, don't store
 data:
-  max_tokens: 8000           # starting value; set from train.py --check_memory (heaviest batch must fit)
+  max_tokens: 16000          # same batches as T5; with checkpointing the heaviest batch fits (check 2026-12-15: 8000 -> 12-15%)

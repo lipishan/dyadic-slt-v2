@@ -201,6 +201,7 @@ def test_no_hidden_length_skip_and_old_batch_frames_rejected():
     assert c["data"].get("max_seconds") is None and c["data"]["max_tokens"] == 16000 and c["data"]["batch_size"] == 16
     b = load_config(os.path.join(ROOT, "configs", "stage1_ytasl_byt5.yaml"))
     assert b["model"]["gradient_checkpointing"] is True and b["data"]["batch_size"] == 16
+    assert b["data"]["max_tokens"] == c["data"]["max_tokens"] == 16000           # ByT5 and T5: same batches
     assert not b["train"].get("grad_accum") or b["train"]["grad_accum"] == 1
     d = load_config(os.path.join(ROOT, "configs", "dyadic_mem_t5.yaml"))
     assert d["data"]["max_seconds"] == 60                                # the user's 60 s for dyadic training
