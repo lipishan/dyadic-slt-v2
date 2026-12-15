@@ -7,3 +7,8 @@ model:
   max_target_tokens: 1024
   max_new_tokens: 384        # paper: beam 5, maximum 384 tokens
   no_repeat_ngram: 0         # byte n-grams repeat naturally (letters); do not block them
+train:
+  grad_accum: 2              # 8 clips x 2 = 16 per update, as T5 and the paper; half the memory per step
+data:
+  batch_size: 8              # ByT5 ran out of memory at 16 (2026-12-15): bigger model, 4-5x longer (byte) targets
+  batch_frames: 8000
