@@ -1,6 +1,10 @@
 """Does a trained T5 / ByT5 run use the video? A direct check on a saved checkpoint (can run next to training).
 
     python eval/check_video_use.py --run runs/stage1_ytasl_byt5_s1 [--ckpt best] [--n 64] [--split valid]
+                                   [--fp32] [--untrained]
+  --fp32       run without bf16 (training uses bf16): does bf16 rounding wash out the differences between clips?
+  --untrained  official SHuBERT + pretrained decoder + a fresh adapter (seed 0), NOT the run's checkpoint: does the
+               encoder flatten the clips from the start, or only after training?
 
 On n valid clips it measures, step by step along the path video -> decoder:
   1. adapter output (the video as the T5 encoder receives it): share of its variation that differs between clips
@@ -9,6 +13,8 @@ On n valid clips it measures, step by step along the path video -> decoder:
   3. NLL per token with own video, another video's clip (the video gap), and the encoder output set to zero
   4. cross-attention strength per decoder layer: size of what the decoder reads from the video, relative to the
      decoder's state it is added to (near 0 = the decoder has switched the video off)
+  5. largest absolute value inside the encoder (output of each layer, before the final norm): bf16 keeps about 3
+     significant digits, so very large values mean small differences between clips can be rounded away
 Reading: 1-2 near 0 means every clip looks the same to the decoder (a blocked path, i.e. a bug); 1-2 clearly above 0
 but 3 without a gap and 4 near 0 means the information arrives and the decoder ignores it (training, not a bug).
 """
@@ -19,11 +25,12 @@ import sys
 import time
 
 import torch
+import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import model.quiet  # noqa: F401,E402
-from eval.evaluate import autocast, load_run  # noqa: E402
-from model.build import data_cfg, make_dataset  # noqa: E402
+from eval.evaluate import load_run  # noqa: E402
+from model.build import data_cfg, make_dataset, make_model  # noqa: E402
 from model.data import collate  # noqa: E402
 
 
@@ -65,10 +72,18 @@ def main():
     ap.add_argument("--n", type=int, default=64)
     ap.add_argument("--batch_size", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--fp32", action="store_true", help="no bf16")
+    ap.add_argument("--untrained", action="store_true", help="pretrained weights + fresh adapter, not the checkpoint")
     a = ap.parse_args()
 
     t0 = time.time()
-    cfg, model = load_run(a.run, a.ckpt)
+    if a.untrained:
+        cfg = yaml.safe_load(open(os.path.join(a.run, "config.yaml")))
+        torch.manual_seed(0)
+        model = make_model(cfg)
+        model = model.to(torch.device("cuda" if torch.cuda.is_available() else "cpu")).eval()
+    else:
+        cfg, model = load_run(a.run, a.ckpt)
     if model.decoder.kind != "t5" or model.memory is not None:
         raise SystemExit("this check is for T5 / ByT5 runs without memory (stage 1 / 2a)")
     dev = model.device
@@ -78,7 +93,11 @@ def main():
     own = make_dataset(cfg, None, max_seconds=None, items=sub, memory=False)
     swap = make_dataset(cfg, None, max_seconds=None, items=sub, memory=False, swap_video=True)
     t5, maxlen = model.decoder.model, model.cfg["max_target_tokens"]
-    print(f"{a.run}/{a.ckpt}: {len(sub)} {a.split} clips, decoder {cfg['model'].get('decoder_name')}", flush=True)
+    use_bf16 = dev.type == "cuda" and not a.fp32
+    autocast = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16)   # noqa: E731
+    what = "UNTRAINED (pretrained weights + fresh adapter)" if a.untrained else f"{a.run}/{a.ckpt}"
+    print(f"{what}: {len(sub)} {a.split} clips, decoder {cfg['model'].get('decoder_name')}, "
+          f"{'bf16' if use_bf16 else 'fp32'}", flush=True)
 
     # cross-attention strength: |cross-attention output| / |decoder state entering that sub-layer|
     blocks = t5.decoder.block
@@ -101,7 +120,14 @@ def main():
             ratio[k][1] += 1
         return f
 
-    hooks = []
+    largest = [0.0 for _ in t5.encoder.block]                   # max |value| at each encoder layer's output
+
+    def enc_out(k):
+        def f(mod, args, out):
+            largest[k] = max(largest[k], float(out[0].float().abs().max()))
+        return f
+
+    hooks = [blk.register_forward_hook(enc_out(k)) for k, blk in enumerate(t5.encoder.block)]
     for k, blk in enumerate(blocks):
         cross = blk.layer[1]
         hooks.append(cross.register_forward_pre_hook(pre(k), with_kwargs=True))
@@ -116,7 +142,7 @@ def main():
         for bi, b in enumerate(batches):
             for name, ds in (("own", own), ("swap", swap)):
                 batch = collate([ds[i] for i in b])
-                with autocast(dev):
+                with autocast():
                     prefix, pmask, _, _ = model.prefix(batch)
                     ids, idmask = model.decoder.labels(batch["texts"], maxlen)
                     ids, idmask = ids.to(dev), idmask.to(dev)
@@ -146,6 +172,7 @@ def main():
           f"(gap {nll['swap'] - nll['own']:+.3f}) | encoder output zero {nll['zero']:.3f} "
           f"(gap {nll['zero'] - nll['own']:+.3f})")
     print("4. cross-attention strength per decoder layer (|read from video| / |decoder state|, own video): " + " ".join(f"{s / max(c, 1):.3f}" for s, c in ratio))
+    print("5. largest |value| at each encoder layer's output: " + " ".join(f"{v:.0f}" for v in largest))
     print(f"done in {(time.time() - t0) / 60:.1f} min")
 
 

@@ -174,3 +174,9 @@ def test_check_video_use_runs_on_a_saved_run(trained, capsys):
     assert "1. adapter output" in out and "2. T5 encoder output" in out and "3. NLL per token" in out
     layers = out.split("own video): ")[1].split("\n")[0].split()
     assert len(layers) == 2 and all(float(x) > 0 for x in layers)       # tiny test decoder: 2 layers, video is read
+    assert "5. largest |value|" in out
+    for flag in ("--fp32", "--untrained"):
+        sys.argv = ["check_video_use.py", "--run", f"{trained}/runs/nomem_s1", "--n", "6", flag]
+        check_video_use.main()
+        out = capsys.readouterr().out
+        assert "RESULT" in out and ("UNTRAINED" in out) == (flag == "--untrained") and "fp32" in out
