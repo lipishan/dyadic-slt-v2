@@ -35,3 +35,23 @@ def test_stage1_checkpoint_reextracts_exactly_what_the_encoder_computes(tmp_path
     with torch.no_grad():
         ref = SHuBERTStreams(sh).eval()(*x, torch.ones(1, 9, dtype=torch.bool))[0].numpy()
     assert y.shape == (12, 9, 768) and np.abs(y - ref).max() < 1e-5
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "fairseq")), reason="SHuBERT code not in third_party/")
+def test_shubert_loading_is_checked(tmp_path, capsys):
+    from model.encoder import load_shubert
+    torch.manual_seed(0)
+    m = load_shubert(REPO)
+    torch.save({"model": m.state_dict()}, tmp_path / "ok.pt")
+    loaded = load_shubert(REPO, str(tmp_path / "ok.pt"))
+    assert all(torch.equal(a, b) for a, b in zip(m.state_dict().values(), loaded.state_dict().values()))
+    assert " 0 missing" in capsys.readouterr().out
+    sd = m.state_dict()
+    sd.pop(next(iter(sd)))
+    torch.save({"model": sd}, tmp_path / "bad.pt")
+    with pytest.raises(RuntimeError):
+        load_shubert(REPO, str(tmp_path / "bad.pt"))
+    renamed = {"encoder_wrapper." + k: v for k, v in m.state_dict().items()}       # names that do not match
+    torch.save({"model": renamed}, tmp_path / "renamed.pt")
+    with pytest.raises(RuntimeError):
+        load_shubert(REPO, str(tmp_path / "renamed.pt"))

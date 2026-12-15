@@ -42,8 +42,19 @@ class Adapter(nn.Module):
         return self.net(x)
 
 
-def load_shubert(repo, checkpoint=None):
-    """SHuBERT from the official code (third_party/SHuBERT), loaded the way shubert_inference.py loads it."""
+def shubert_load_report(model, state):
+    """-> dict(loaded, missing, unused): names of model weights found in / missing from a checkpoint state."""
+    own = model.state_dict()
+    loaded = [k for k in own if k in state and state[k].shape == own[k].shape]
+    missing = [k for k in own if k not in state or state[k].shape != own[k].shape]
+    unused = [k for k in state if k not in own]
+    return dict(loaded=loaded, missing=missing, unused=unused)
+
+
+def load_shubert(repo, checkpoint=None, allow_missing=False):
+    """SHuBERT from the official code (third_party/SHuBERT), loaded the way shubert_inference.py loads it
+    (strict=False), but CHECKED: prints how many weights were loaded and stops if any model weight is missing from
+    the checkpoint (it would silently stay random)."""
     path = os.path.join(repo, "fairseq")
     if path not in sys.path:
         sys.path.append(path)          # at the end: fairseq's own train.py etc. must not shadow ours
@@ -51,7 +62,14 @@ def load_shubert(repo, checkpoint=None):
     model = SHubertModel(SHubertConfig())
     if checkpoint:
         ck = torch.load(checkpoint, map_location="cpu", weights_only=False)
-        model.load_state_dict(ck["model"] if "model" in ck else ck, strict=False)
+        state = ck["model"] if "model" in ck else ck
+        rep = shubert_load_report(model, state)
+        print(f"SHuBERT checkpoint {os.path.basename(checkpoint)}: {len(rep['loaded'])} weights loaded, "
+              f"{len(rep['missing'])} missing, {len(rep['unused'])} in the file but not used", flush=True)
+        if rep["missing"] and not allow_missing:
+            raise RuntimeError(f"SHuBERT weights missing from {checkpoint} (they would stay random), e.g. "
+                               f"{rep['missing'][:5]}")
+        model.load_state_dict(state, strict=False)
     return model
 
 
