@@ -181,3 +181,20 @@ def test_hugging_face_loss_equals_ours_and_checkpointing_changes_nothing():
     assert all(torch.allclose(g1[n], p.grad, atol=1e-4) for n, p in m.named_parameters() if n in g1)
     q = make("qwen", None)(fake_batch())
     assert q["hf_nll"] is None
+
+
+def test_encoder_fp32_option_gives_the_same_scores_and_translates():
+    """encoder_fp32 (ByT5 fix, 2026-12-15): same numbers in fp32 (CPU); the encoder runs outside autocast."""
+    a, b = make("t5", None), make("t5", None, encoder_fp32=True)
+    assert not a.decoder.encoder_fp32 and b.decoder.encoder_fp32
+    batch = fake_batch()
+    with torch.no_grad():
+        sa, sb = a.score(batch), b.score(batch)
+    assert torch.allclose(sa["logp"], sb["logp"], atol=1e-5) and torch.allclose(sa["hf_loss"], sb["hf_loss"], atol=1e-5)
+    assert a.translate(batch, beams=2, max_new=4) == b.translate(batch, beams=2, max_new=4)
+    seen = []
+    h = b.decoder.model.encoder.register_forward_hook(lambda mod, i, o: seen.append(o[0].dtype))
+    with torch.autocast("cpu", dtype=torch.bfloat16), torch.no_grad():
+        b.score(batch)
+    h.remove()
+    assert seen == [torch.float32]                              # encoder kept in fp32 under bf16 autocast

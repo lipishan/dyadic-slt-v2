@@ -230,3 +230,24 @@ def test_memory_check_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "largest padded batch" in out and "longest clip" in out and "memory check: all fit" in out
     assert not os.path.exists(f"{root}/runs/mc_s1/log.jsonl")           # nothing trained or logged
+
+
+def test_short_test_run_logs_the_video_gap_every_n_steps(tmp_path, capsys):
+    """--max_steps + --gap_every (ByT5 precision test, 2026-12-15): gap lines, no full validation at the end."""
+    train = load_train()
+    root = make_data(str(tmp_path))
+    train.main([write_config(root, "gaps", memory=False), "--seed", "1", "--max_steps", "2", "--gap_every", "1"])
+    log = [json.loads(l) for l in open(f"{root}/runs/gaps_s1/log.jsonl")]
+    assert [r["step"] for r in log] == [1, 2] and all(r["gap"] and "video_gap" in r for r in log)
+    out = capsys.readouterr().out
+    assert "step 1: video_gap" in out and "short test done: 2 steps" in out
+
+
+def test_byt5_precision_check_configs():
+    c = {n: load_config(os.path.join(ROOT, "configs", f"stage1_ytasl_byt5_check_{n}.yaml"))
+         for n in ("bf16", "fp32", "encfp32")}
+    base = load_config(os.path.join(ROOT, "configs", "stage1_ytasl_byt5.yaml"))
+    strip = lambda x: {k: v for k, v in x.items() if k != "name"}   # noqa: E731
+    assert strip(c["bf16"]) == strip(base)
+    assert c["fp32"]["train"]["bf16"] is False and c["fp32"]["model"] == base["model"]
+    assert c["encfp32"]["model"]["encoder_fp32"] is True and c["encfp32"]["train"] == base["train"]

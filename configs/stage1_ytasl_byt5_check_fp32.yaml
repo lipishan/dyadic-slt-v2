@@ -1,0 +1,4 @@
+# ByT5 precision test (2026-12-15), (ii): no bf16 at all (everything in fp32). Short run only.
+base: stage1_ytasl_byt5.yaml
+train:
+  bf16: false

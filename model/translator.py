@@ -55,6 +55,9 @@ class T5Decoder(nn.Module):
                                              target_modules=["q", "k", "v", "o"]))
         self.model, self.tok = m, tokenizer
         self.d_model = (m.config.d_model)
+        # ByT5's encoder reaches values of ~1e5 inside; bf16 (about 3 digits) then rounds away the differences
+        # between clips (check 2026-12-15, eval/check_video_use.py). This keeps the encoder in fp32.
+        self.encoder_fp32 = bool(cfg.get("encoder_fp32"))
 
     def embed(self):
         return self.model.get_input_embeddings()
@@ -63,10 +66,21 @@ class T5Decoder(nn.Module):
         t = self.tok(texts, padding=True, truncation=True, max_length=max_len, return_tensors="pt")
         return t.input_ids, t.attention_mask.bool()
 
+    def encode(self, prefix, pmask):
+        """T5 encoder output (B, S, d); in fp32 when encoder_fp32 (autocast switched off inside)."""
+        if not self.encoder_fp32:
+            return self.model.encoder(inputs_embeds=prefix, attention_mask=pmask.long()).last_hidden_state
+        with torch.autocast(prefix.device.type, enabled=False):
+            return self.model.encoder(inputs_embeds=prefix.float(), attention_mask=pmask.long()).last_hidden_state
+
     def token_logp(self, prefix, pmask, ids, idmask, attentions=False):
         labels = ids.masked_fill(~idmask, -100)
-        out = self.model(inputs_embeds=prefix, attention_mask=pmask.long(), labels=labels,
-                         output_attentions=attentions)
+        if self.encoder_fp32:
+            out = self.model(encoder_outputs=(self.encode(prefix, pmask),), attention_mask=pmask.long(),
+                             labels=labels, output_attentions=attentions)
+        else:
+            out = self.model(inputs_embeds=prefix, attention_mask=pmask.long(), labels=labels,
+                             output_attentions=attentions)
         logp = torch.log_softmax(out.logits.float(), -1)
         lp = logp.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
         lp_mean = logp.mean(-1) * idmask                         # for label smoothing
@@ -77,7 +91,12 @@ class T5Decoder(nn.Module):
 
     @torch.no_grad()
     def generate(self, prefix, pmask, beams, max_new, no_repeat):
-        out = self.model.generate(inputs_embeds=prefix, attention_mask=pmask.long(), num_beams=beams,
+        if self.encoder_fp32:
+            from transformers.modeling_outputs import BaseModelOutput
+            src = dict(encoder_outputs=BaseModelOutput(last_hidden_state=self.encode(prefix, pmask)))
+        else:
+            src = dict(inputs_embeds=prefix)
+        out = self.model.generate(**src, attention_mask=pmask.long(), num_beams=beams,
                                   max_new_tokens=max_new, no_repeat_ngram_size=no_repeat or 0)
         return self.tok.batch_decode(out, skip_special_tokens=True)
 
@@ -170,6 +189,7 @@ DEFAULTS = dict(
     max_target_tokens=256,
     memory=None,                      # None = no memory; else a dict of Memory options (see model/memory.py)
     beams=5, max_new_tokens=200, no_repeat_ngram=3,
+    encoder_fp32=False,               # T5 / ByT5: run the T5 encoder in fp32 even when training uses bf16
 )
 
 

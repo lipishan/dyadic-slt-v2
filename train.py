@@ -165,6 +165,9 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--resume", action="store_true", help="continue from runs/<name>_s<seed>/last")
     ap.add_argument("--max_steps", type=int, default=None, help="stop after this many steps (smoke tests only)")
+    ap.add_argument("--gap_every", type=int, default=None,
+                    help="every N steps: video_gap on the fixed gap set (log.jsonl 'gap' lines). Short test runs: with "
+                         "--max_steps, the final full validation is then skipped (only the gap is the criterion)")
     ap.add_argument("--check_memory", action="store_true",
                     help="run one training step on the heaviest batches, print peak GPU memory, and stop")
     a = ap.parse_args(argv)
@@ -263,10 +266,19 @@ def main(argv=None):
                 if has_hf and abs(win_hf - win_nll) / win_n > 0.02 * (win_nll / win_n) + 1e-3:
                     print("  WARNING: Hugging Face's loss and ours differ by more than rounding", flush=True)
                 win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0
+            if a.gap_every and state["step"] % a.gap_every == 0:
+                own = mean_nll(model, loaders["gap_own"], t, device)
+                gap = mean_nll(model, loaders["gap_swap_video"], t, device) - own
+                model.train()
+                print(f"  step {state['step']}: video_gap {gap:.3f} (gap set NLL {own:.3f})", flush=True)
+                with open(os.path.join(out, "log.jsonl"), "a") as f:
+                    f.write(json.dumps(dict(gap=True, step=state["step"], video_gap=gap, gap_set_nll=own,
+                                            minutes=(time.time() - t0) / 60)) + "\n")
             if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:
                 break
         state["epoch"] = epoch + 1
-        if (epoch + 1) % t["eval_every"] == 0 or epoch + 1 == t["epochs"] or a.max_steps:
+        short_test = bool(a.max_steps and a.gap_every and done_steps >= a.max_steps)
+        if not short_test and ((epoch + 1) % t["eval_every"] == 0 or epoch + 1 == t["epochs"] or a.max_steps):
             v = validate(model, cfg, loaders, t, device)
             rec = dict(epoch=epoch + 1, step=state["step"], train_loss=run_loss / max(run_n, 1),
                        train_nll=run_nll / max(run_n, 1), **v, minutes=(time.time() - t0) / 60)
@@ -293,7 +305,10 @@ def main(argv=None):
         if state["bad"] >= t["patience"]:
             print(f"stopping: no valid improvement for {t['patience']} validations", flush=True)
             break
-    print(f"done: best valid NLL {state['best']:.3f} -> {out}/best", flush=True)
+    if a.max_steps and a.gap_every:
+        print(f"short test done: {done_steps} steps, video_gap every {a.gap_every} steps in {out}/log.jsonl", flush=True)
+    else:
+        print(f"done: best valid NLL {state['best']:.3f} -> {out}/best", flush=True)
 
 
 if __name__ == "__main__":

@@ -146,7 +146,7 @@ def main():
                     prefix, pmask, _, _ = model.prefix(batch)
                     ids, idmask = model.decoder.labels(batch["texts"], maxlen)
                     ids, idmask = ids.to(dev), idmask.to(dev)
-                    enc = t5.encoder(inputs_embeds=prefix, attention_mask=pmask.long()).last_hidden_state
+                    enc = model.decoder.encode(prefix, pmask)   # follows the run's encoder_fp32 setting
                     if name == "own":
                         measure[0] = idmask
                         s, n = token_logp(t5, enc, pmask, ids, idmask)

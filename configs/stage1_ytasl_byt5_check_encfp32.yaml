@@ -1,0 +1,4 @@
+# ByT5 precision test (2026-12-15), (iii): bf16, but ByT5's encoder in fp32 (its values reach ~1e5). Short run only.
+base: stage1_ytasl_byt5.yaml
+model:
+  encoder_fp32: true
