@@ -2,7 +2,11 @@
 
 One YAML file per experiment (`base:` = inherits; only the differences are written). Run any of them with
 `python train.py configs/<name>.yaml --seed N` → `runs/<name>_s<N>/` (`best/` = lowest valid NLL, `log.jsonl`).
-Every later stage starts from the stage before with the **same seed** (`init_from: ...s{seed}/best`).
+Every later stage starts from the stage before with the **same seed** (`init_from: ...s{seed}/best`), except
+stage 2b: seeds (user, 2026-12-15) are repeated only **from 2b onward** for the main comparison (memory vs no memory),
+so every 2b run (memory and twin, any seed) starts from the one 2a run `stage2a_openasl_<dec>_s1/best`.
+Seeds 2 and 3: `stage2b_openasl_{mem,nomem}_<dec> --seed N`, then `dyadic_{mem,nomem}_<dec> --seed N`. Stages 1 and 2a
+and all ablations run with seed 1 only.
 
 ## The pipeline
 SHuBERT runs **inside the model** from the stream files (face, hands, body) in every stage and keeps fine-tuning,

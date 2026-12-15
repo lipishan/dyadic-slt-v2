@@ -2,4 +2,4 @@
 # so the two dyadic models differ only in memory
 base: [base_byt5.yaml, data_openasl_spans.yaml, recipe_stage2.yaml]
 train:
-  init_from: runs/stage2a_openasl_byt5_s{seed}/best
+  init_from: runs/stage2a_openasl_byt5_s1/best

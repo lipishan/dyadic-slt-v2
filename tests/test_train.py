@@ -28,7 +28,10 @@ def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(pa
         assert cfg["data"].get(k), (path, k)
     assert cfg["model"]["decoder"] in ("t5", "qwen") and cfg["model"]["video_mode"] == cfg["data"]["mode"]
     init = cfg.get("train", {}).get("init_from")
-    if not os.path.basename(path).startswith("stage1_"):
+    name = os.path.basename(path)
+    if name.startswith("stage2b_"):                                 # seeds repeat from 2b on: all 2b runs start from 2a seed 1
+        assert init and init.startswith("runs/stage2a_") and init.endswith("_s1/best"), path
+    elif not name.startswith("stage1_"):
         assert init and "{seed}" in init, path                    # every later stage starts from the stage before
     assert cfg["data"]["mode"] == "streams"                         # SHuBERT runs inside the model in every stage
     mem = cfg["model"].get("memory")
@@ -52,7 +55,7 @@ def test_pipeline_chain_and_recipes():
         assert c[f"stage2a_openasl_{dec}"]["train"]["init_from"] == f"runs/stage1_ytasl_{dec}_s{{seed}}/best"
         for kind in ("mem", "nomem"):
             two_b = c[f"stage2b_openasl_{kind}_{dec}"]
-            assert two_b["train"]["init_from"] == f"runs/stage2a_openasl_{dec}_s{{seed}}/best"
+            assert two_b["train"]["init_from"] == f"runs/stage2a_openasl_{dec}_s1/best"   # one 2a run for all seeds
             assert two_b["data"]["train"].endswith("_train_mixed.jsonl") and two_b["data"]["valid"].endswith(
                 "_valid_mixed.jsonl")
             assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/stage2b_openasl_{kind}_{dec}_s{{seed}}/best"
