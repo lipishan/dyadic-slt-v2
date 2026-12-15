@@ -42,7 +42,7 @@ one full training step on the heaviest batches, peak GPU memory must stay below 
 | text-memory ablations | `abl_video_predtext`, `abl_text_pred` (predicted English of the no-memory model), `abl_text_gold`, `abl_video_goldtext` (**oracles**) |
 | if time | `abl_trained_shuffled_memory`; later: features from the stage-1 SHuBERT (features mode, `features/reextract_shubert.py` + `features/compress_memory.py`) |
 
-`{dec}` = `t5`, `byt5` (the paper's decoder) or `qwen` (Qwen3-4B-Base + LoRA). Compare decoders with BLEU / chrF /
+`{dec}` = `t5`, `byt5` (the paper's decoder) or `qwen` (Qwen3-1.7B-Base + LoRA). Compare decoders with BLEU / chrF /
 ROUGE-L / BLEURT and **NLL per word** (NLL per token depends on the tokenizer).
 
 ## Data each stage needs

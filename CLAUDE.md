@@ -69,7 +69,7 @@ tracker** (every citation with what it supports and whether it is checked) are i
   replaces the earlier versions (frozen SHuBERT + re-extraction, 16 pieces per unit, stage 1b). Memory = bank (one
   entry per earlier turn: visual vector + self/partner + turn distance, all turns kept, cap tested on valid) +
   compressed state (Mamba main; MTS / GRU / Titans as ablations) + persistent tokens. Decoders T5-base, ByT5-base,
-  Qwen3-4B-Base + LoRA. Reasons and citations: project docs `DECISIONS_architecture_2026-12-09.md` and
+  Qwen3-1.7B-Base + LoRA. Reasons and citations: project docs `DECISIONS_architecture_2026-12-09.md` and
   `PAPER_motivation_related_work.md`.
 - **§4 Evaluation:** chrF, BLEU, a neural metric, per-word NLL; conversation-level paired
   bootstrap, 3 seeds, 95% CIs; model selection on valid only; shuffled-video check at test.
@@ -156,7 +156,13 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - Stage 3 dyadic: main with memory (from 2b), RQ1 baseline without memory (from the 2b twin).
 - Memory: earlier units go through the current SHuBERT at every step (no gradient into SHuBERT from memory, no
   dropout); all frames of a turn -> attention -> one entry (16-piece compression dropped, user 2026-12-14).
-- Decoders: T5-base, ByT5-base (the paper's), Qwen3-4B-Base + LoRA. Compare with eval metrics and NLL per word.
+- Decoders: T5-base, ByT5-base (the paper's), Qwen3-1.7B-Base + LoRA (1.7B instead of 4B, user 2026-12-15). Compare
+  with eval metrics and NLL per word.
+- Decoder decision (user, 2026-12-15): **T5-base is the main decoder** for all stages (stage 1 done: valid NLL 2.627,
+  video gap ~2). ByT5 stage 1 in bf16 collapsed (decoder ignores the video; encoder values ~1e5 lose clip differences in
+  bf16; same collapse reported by MoGloss, arXiv 2611.25333); precision test running (bf16 / fp32 / encoder fp32,
+  5,000 steps, `--gap_every 500`); if no setting keeps the video gap, ByT5 is dropped. Qwen3-1.7B only if time, after
+  the same short video-gap test.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

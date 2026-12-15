@@ -1,8 +1,8 @@
-# Qwen3-4B-Base + LoRA decoder. Base checkpoint only (no chat template).
+# Qwen3-1.7B-Base + LoRA decoder (user 2026-12-15: 1.7B instead of 4B). Base checkpoint only (no chat template).
 base: base_t5.yaml
 model:
   decoder: qwen
-  decoder_name: Qwen/Qwen3-4B-Base
+  decoder_name: Qwen/Qwen3-1.7B-Base
   decoder_dtype: bfloat16
   lora_r: 16
   lora_targets: [q_proj, k_proj, v_proj, o_proj]
