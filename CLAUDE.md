@@ -160,9 +160,9 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   with eval metrics and NLL per word.
 - Decoder decision (user, 2026-12-15): **T5-base is the main decoder** for all stages (stage 1 done: valid NLL 2.627,
   video gap ~2). ByT5 stage 1 in bf16 collapsed (decoder ignores the video; encoder values ~1e5 lose clip differences in
-  bf16; same collapse reported by MoGloss, arXiv 2611.25333); precision test running (bf16 / fp32 / encoder fp32,
-  5,000 steps, `--gap_every 500`); if no setting keeps the video gap, ByT5 is dropped. Qwen3-1.7B only if time, after
-  the same short video-gap test.
+  bf16; same collapse reported by MoGloss, arXiv 2611.25333); precision test (bf16 / fp32 / encoder fp32, 5,000 steps)
+  failed for all three -> **ByT5 dropped** (user, 2026-12-15). Qwen3-1.7B short test (3,000 steps, max_tokens 16000):
+  video gap rises 0.001 -> 0.26 (T5 reference 0.21), NLL 3.01 vs 3.24, but ~9x slower than T5 (51 vs 5.5 min, shared GPU).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)
