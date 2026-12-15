@@ -6,7 +6,7 @@ model:
   decoder_dtype: bfloat16
   lora_r: 16
   lora_targets: [q_proj, k_proj, v_proj, o_proj]
-  gradient_checkpointing: true
+  gradient_checkpointing: false   # 2026-12-15: off for speed (recomputing costs ~25-30%); run --check_memory first
   attn_impl: sdpa
 data:
   max_tokens: 16000         # same batches as T5 (fair comparison); Qwen3-1.7B at 8000 used 14% (check 2026-12-15)

@@ -155,13 +155,16 @@ class QwenDecoder(nn.Module):
         old = cfg._attn_implementation
         if attentions:
             cfg._attn_implementation = "eager"
+        L = ids.shape[1]
         try:
+            # word predictions only for the last L+1 positions (start vector + targets), not for the ~thousands of
+            # video positions: same numbers, much less work over Qwen's 152K-word vocabulary (2026-12-15)
             out = self.model(inputs_embeds=x, attention_mask=mask.long(), position_ids=pos,
-                             output_attentions=attentions)
+                             output_attentions=attentions, logits_to_keep=L + 1)
         finally:
             cfg._attn_implementation = old
         P = prefix.shape[1]
-        logits = out.logits[:, P:P + ids.shape[1]].float()       # position P (start) predicts token 0, ...
+        logits = out.logits[:, :L].float()                       # kept positions P..P+L; P (start) predicts token 0
         logp = torch.log_softmax(logits, -1)
         lp = logp.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
         lp_mean = logp.mean(-1) * idmask                         # for label smoothing

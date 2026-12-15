@@ -198,3 +198,21 @@ def test_encoder_fp32_option_gives_the_same_scores_and_translates():
         b.score(batch)
     h.remove()
     assert seen == [torch.float32]                              # encoder kept in fp32 under bf16 autocast
+
+
+
+def test_qwen_scores_only_the_text_positions_with_the_same_numbers():
+    """logits_to_keep (2026-12-15): the log-probabilities equal those from the full logits over all positions."""
+    m = make("qwen", None)
+    m.eval()
+    batch = fake_batch()
+    with torch.no_grad():
+        prefix, pmask, _, _ = m.prefix(batch)
+        ids, idmask = m.decoder.labels(batch["texts"], 16)
+        lp, _, lp_mean, _ = m.decoder.token_logp(prefix, pmask, ids, idmask)
+        x, mask, pos = m.decoder._inputs(prefix, pmask, ids, idmask)
+        full = m.decoder.model(inputs_embeds=x, attention_mask=mask.long(), position_ids=pos).logits
+        P = prefix.shape[1]
+        ref = torch.log_softmax(full[:, P:P + ids.shape[1]].float(), -1)
+    assert torch.allclose(lp, ref.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask, atol=1e-5)
+    assert torch.allclose(lp_mean, ref.mean(-1) * idmask, atol=1e-5)
