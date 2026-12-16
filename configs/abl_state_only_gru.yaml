@@ -1,5 +1,5 @@
 # Ablation: Memory: compressed state only (GRU)
-base: dyadic_mem_t5.yaml
+base: dyadic_mem_qwen.yaml
 model:
   memory:
     use_bank: false

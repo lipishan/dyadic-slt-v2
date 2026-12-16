@@ -1,5 +1,5 @@
 # Ablation: No persistent memory tokens
-base: dyadic_mem_t5.yaml
+base: dyadic_mem_qwen.yaml
 model:
   memory:
     n_persistent: 0

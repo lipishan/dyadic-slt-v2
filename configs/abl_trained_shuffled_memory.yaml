@@ -1,4 +1,4 @@
 # Ablation: Trained on another conversation's memory (if time; cut list item 1)
-base: dyadic_mem_t5.yaml
+base: dyadic_mem_qwen.yaml
 train:
   shuffled_memory_training: true

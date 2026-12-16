@@ -42,7 +42,8 @@ one full training step on the heaviest batches, peak GPU memory must stay below 
 | text-memory ablations | `abl_video_predtext`, `abl_text_pred` (predicted English of the no-memory model), `abl_text_gold`, `abl_video_goldtext` (**oracles**) |
 | if time | `abl_trained_shuffled_memory`; later: features from the stage-1 SHuBERT (features mode, `features/reextract_shubert.py` + `features/compress_memory.py`) |
 
-`{dec}` = `t5`, `byt5` (the paper's decoder) or `qwen` (Qwen3-1.7B-Base + LoRA). Compare decoders with BLEU / chrF /
+`{dec}` = `t5`, `byt5` (the paper's decoder) or `qwen` (Qwen3-1.7B-Base + LoRA). **Decision (user, 2026-12-16): Qwen3
+is the decoder for stages 2-3 and all ablations** (`abl_*` build on `dyadic_mem_qwen`); ByT5 dropped (collapsed in bf16). Compare decoders with BLEU / chrF /
 ROUGE-L / BLEURT and **NLL per word** (NLL per token depends on the tokenizer).
 
 ## Data each stage needs
@@ -55,7 +56,7 @@ ROUGE-L / BLEURT and **NLL per word** (NLL per token depends on the tokenizer).
 
 ## Evaluation
 `python eval/evaluate.py --run runs/<run> --split test --tokens --attention --bank_curve 1 2 4 8 16 32 all`;
-`python eval/metrics.py --a runs/dyadic_nomem_t5_s*/eval_test --b runs/dyadic_mem_t5_s*/eval_test --bleurt`;
-`python eval/analyses.py {cxmi,pcxmi,attention,surprise} --eval runs/dyadic_mem_t5_s*/eval_test`.
-Text-memory ablations first need `python eval/evaluate.py --run runs/dyadic_nomem_t5_s1 --all_units`.
+`python eval/metrics.py --a runs/dyadic_nomem_qwen_s*/eval_test --b runs/dyadic_mem_qwen_s*/eval_test --bleurt`;
+`python eval/analyses.py {cxmi,pcxmi,attention,surprise} --eval runs/dyadic_mem_qwen_s*/eval_test`.
+Text-memory ablations first need `python eval/evaluate.py --run runs/dyadic_nomem_qwen_s1 --all_units`.
 Model selection on valid only (`--split valid`); test is scored once per final system.

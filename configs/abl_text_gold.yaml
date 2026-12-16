@@ -1,5 +1,5 @@
 # Ablation: ORACLE: memory = gold English only (label as oracle in the paper)
-base: dyadic_mem_t5.yaml
+base: dyadic_mem_qwen.yaml
 data:
   mem_texts: data-bin/dyadasl/lists/dyadasl_v1.1_units.csv
 model:

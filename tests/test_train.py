@@ -68,14 +68,20 @@ def test_pipeline_chain_and_recipes():
 
 
 def test_main_and_ablation_configs_differ_only_where_intended():
-    main = load_config(os.path.join(ROOT, "configs", "dyadic_mem_t5.yaml"))
+    main = load_config(os.path.join(ROOT, "configs", "dyadic_mem_qwen.yaml"))    # Qwen3 = main decoder (2026-12-16)
     assert main["model"]["memory"]["state"] == "mamba" and main["model"]["memory"]["bank_cap"] is None
+    assert main["model"]["decoder"] == "qwen"
     abl = load_config(os.path.join(ROOT, "configs", "abl_core_titans.yaml"))
     assert abl["model"]["memory"]["state"] == "titans"
     assert {k: v for k, v in abl["model"]["memory"].items() if k != "state"} == \
            {k: v for k, v in main["model"]["memory"].items() if k != "state"}
     assert abl["data"] == main["data"] and abl["train"] == main["train"]
-    nomem = load_config(os.path.join(ROOT, "configs", "dyadic_nomem_t5.yaml"))
+    nomem = load_config(os.path.join(ROOT, "configs", "dyadic_nomem_qwen.yaml"))
+    for f in os.listdir(os.path.join(ROOT, "configs")):                 # every ablation builds on the Qwen main system
+        if f.startswith("abl_"):
+            c = load_config(os.path.join(ROOT, "configs", f))
+            assert c["model"]["decoder"] == "qwen" and "qwen" in c["train"]["init_from"], f
+            assert "_t5_" not in str(c), f                              # no T5 run or path left anywhere
     assert nomem["model"].get("memory") is None and nomem["data"] == main["data"]
 
 

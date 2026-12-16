@@ -1,5 +1,5 @@
 # Ablation: Bank + GRU state
-base: dyadic_mem_t5.yaml
+base: dyadic_mem_qwen.yaml
 model:
   memory:
     state: gru

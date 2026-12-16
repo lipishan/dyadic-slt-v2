@@ -163,6 +163,9 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   bf16; same collapse reported by MoGloss, arXiv 2611.25333); precision test (bf16 / fp32 / encoder fp32, 5,000 steps)
   failed for all three -> **ByT5 dropped** (user, 2026-12-15). Qwen3-1.7B short test (3,000 steps, max_tokens 16000):
   video gap rises 0.001 -> 0.26 (T5 reference 0.21), NLL 3.01 vs 3.24, but ~9x slower than T5 (51 vs 5.5 min, shared GPU).
+- **Decoder for stages 2-3 and all ablations: Qwen3-1.7B-Base + LoRA** (user, 2026-12-16). Stage 1 full valid set (27,562),
+  Qwen vs T5: BLEU-4 18.72 vs 14.56, chrF 40.31 vs 36.35, BLEURT 0.54 vs 0.49, NLL/word 2.96 vs 3.98 (all CIs far from 0).
+  Qwen runs: max_tokens 16000, no gradient checkpointing, 71% GPU memory (no second job fits). T5 configs kept (if time).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

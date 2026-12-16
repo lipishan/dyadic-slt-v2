@@ -1,7 +1,7 @@
 # Ablation: Memory = video + predicted English of each earlier turn (predictions of the no-memory model)
-base: dyadic_mem_t5.yaml
+base: dyadic_mem_qwen.yaml
 data:
-  mem_texts: runs/dyadic_nomem_t5_s1/all_units/pred.csv
+  mem_texts: runs/dyadic_nomem_qwen_s1/all_units/pred.csv
 model:
   memory:
     content: video+text
