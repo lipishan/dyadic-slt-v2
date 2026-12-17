@@ -175,6 +175,9 @@ def main(argv=None):
     t = {**TRAIN_DEFAULTS, **cfg.get("train", {})}
     d = data_cfg(cfg)
     out = os.path.join(t["runs_dir"], f"{cfg['name']}_s{a.seed}")
+    if os.path.exists(os.path.join(out, "log.jsonl")) and not (a.resume or a.check_memory):
+        raise SystemExit(f"{out} already holds a run (log.jsonl): rename that folder first, or continue it with "
+                         f"--resume. Nothing was changed.")
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "config.yaml"), "w") as f:
         yaml.safe_dump(dict(cfg, seed=a.seed), f, sort_keys=False)

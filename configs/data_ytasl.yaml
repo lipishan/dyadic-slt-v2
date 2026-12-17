@@ -1,7 +1,11 @@
-# Stage 1 data: YouTube-ASL single captions (your split), stream files (one .npz per clip)
+# Stage 1 data: YouTube-ASL single captions (your split), stream files (one .npz per clip).
+# lists_clean (user, 2026-12-16): every video that is a dyadic video or an OpenASL video is left out of train, valid and
+# test (18 dyadic videos were in YouTube-ASL train: 15 dyadic train, 2 valid, 1 test). The first stage-1 runs used
+# data-bin/ytasl/lists (runs renamed *_leaky).
 data:
-  train: data-bin/ytasl/lists/ytasl_train.jsonl
-  valid: data-bin/ytasl/lists/ytasl_valid.jsonl
+  train: data-bin/ytasl/lists_clean/ytasl_train.jsonl
+  valid: data-bin/ytasl/lists_clean/ytasl_valid.jsonl
+  test: data-bin/ytasl/lists_clean/ytasl_test.jsonl
   features: data-bin/ytasl/ytasl/streams.csv
   mode: streams
   # no length limit: every caption is used (user 2026-12-15)

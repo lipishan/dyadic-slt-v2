@@ -166,6 +166,10 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - **Decoder for stages 2-3 and all ablations: Qwen3-1.7B-Base + LoRA** (user, 2026-12-16). Stage 1 full valid set (27,562),
   Qwen vs T5: BLEU-4 18.72 vs 14.56, chrF 40.31 vs 36.35, BLEURT 0.54 vs 0.49, NLL/word 2.96 vs 3.98 (all CIs far from 0).
   Qwen runs: max_tokens 16000, no gradient checkpointing, 71% GPU memory (no second job fits). T5 configs kept (if time).
+- **YouTube-ASL leak check (2026-12-16):** 18 of the 131 dyadic videos were in our YouTube-ASL train split (15 dyadic
+  train, 2 valid, 1 test: EslZp7UiTck); OpenASL valid/test: 0 overlap. Decision (user): retrain stage 1 (Qwen) and 2a on
+  `data-bin/ytasl/lists_clean/` (no dyadic and no OpenASL video in train/valid/test). Old runs renamed `*_leaky`
+  (used only for the T5-vs-Qwen decoder choice). `train.py` now refuses to write into a folder that already has a run.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

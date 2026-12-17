@@ -47,8 +47,9 @@ is the decoder for stages 2-3 and all ablations** (`abl_*` build on `dyadic_mem_
 ROUGE-L / BLEURT and **NLL per word** (NLL per token depends on the tokenizer).
 
 ## Data each stage needs
-- Stage 1: `data-bin/ytasl/ytasl/streams.csv` (`features/index_features.py --kind npz`) and `data-bin/ytasl/lists/`
-  (`data/build_corpus_lists.py --name ytasl --jsonl train=... valid=... --history none`).
+- Stage 1: `data-bin/ytasl/ytasl/streams.csv` (`features/index_features.py --kind npz`) and `data-bin/ytasl/lists_clean/`
+  (`data/build_corpus_lists.py --name ytasl --jsonl train=... valid=... test=... --history none --exclude_videos
+  decisions/dyadic_videos.txt data-bin/openasl/openasl_videos.txt`): no dyadic and no OpenASL video (user, 2026-12-16).
 - Stage 2: OpenASL stream files indexed into `data-bin/openasl/openasl/streams.csv`; lists with
   `data/build_corpus_lists.py --name openasl --table <openasl-v1.0.tsv> --history self --spans --exclude_videos decisions/dyadic_videos.txt --out_dir data-bin/openasl/lists`.
 - Stage 3: the dyadic stream files from the SHuBERT extraction indexed into `data-bin/dyadasl/shubert/streams.csv`

@@ -257,3 +257,24 @@ def test_byt5_precision_check_configs():
     assert strip(c["bf16"]) == strip(base)
     assert c["fp32"]["train"]["bf16"] is False and c["fp32"]["model"] == base["model"]
     assert c["encfp32"]["model"]["encoder_fp32"] is True and c["encfp32"]["train"] == base["train"]
+
+
+
+def test_stage1_reads_the_clean_youtube_asl_lists():
+    """2026-12-16: 18 dyadic videos (1 dyadic test, 2 valid) were in YouTube-ASL train; stage 1 now uses lists_clean."""
+    d = load_config(os.path.join(ROOT, "configs", "data_ytasl.yaml"))["data"]
+    assert all("/lists_clean/" in d[k] for k in ("train", "valid", "test"))
+    for dec in ("t5", "byt5", "qwen"):
+        c = load_config(os.path.join(ROOT, "configs", f"stage1_ytasl_{dec}.yaml"))
+        assert c["data"]["train"] == d["train"]
+
+
+def test_training_refuses_to_overwrite_an_existing_run(tmp_path):
+    train = load_train()
+    root = make_data(str(tmp_path))
+    cfg = write_config(root, "once", memory=False)
+    train.main([cfg, "--seed", "1", "--max_steps", "1", "--gap_every", "1"])
+    before = open(f"{root}/runs/once_s1/log.jsonl").read()
+    with pytest.raises(SystemExit, match="already holds a run"):
+        train.main([cfg, "--seed", "1", "--max_steps", "1", "--gap_every", "1"])
+    assert open(f"{root}/runs/once_s1/log.jsonl").read() == before
