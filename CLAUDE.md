@@ -175,6 +175,10 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   train, 2 valid, 1 test: EslZp7UiTck); OpenASL valid/test: 0 overlap. Decision (user): retrain stage 1 (Qwen) and 2a on
   `data-bin/ytasl/lists_clean/` (no dyadic and no OpenASL video in train/valid/test). Old runs renamed `*_leaky`
   (used only for the T5-vs-Qwen decoder choice). `train.py` now refuses to write into a folder that already has a run.
+- **Clean pipeline is final** (user, 2026-12-17). Clean stage 1 (Qwen, lists_clean, ~25% fewer captions, patience 3):
+  best valid NLL 2.415 at epoch 12, video gap 1.71. Clean 2a: best valid NLL 1.775 (leaky 1.712). OpenASL test (962
+  scored), clean vs leaky: BLEU-4 25.32 vs 27.78, chrF 49.66 vs 50.96, BLEURT 0.65 vs 0.66 (clean lower: all OpenASL
+  videos removed from stage 1, as SHuBERT did). Same protocol as SHuBERT, which reports 23.2 BLEU / 60.6 BLEURT: we beat it.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)
