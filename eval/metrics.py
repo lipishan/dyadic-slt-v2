@@ -69,7 +69,7 @@ def load_system(dirs, hyp_col, where, bleurt):
     seeds = []
     for d, f in zip(dirs, frames):
         f = f.set_index("id").loc[ids]
-        hyps = f[hyp_col].astype(str).tolist()
+        hyps = f[hyp_col].fillna("").astype(str).tolist()         # an empty translation is "", not the word "nan"
         refs = f["ref"].astype(str).tolist()
         s = {k: sentence_stats(m, hyps, refs) for k, m in CORPUS.items()}
         s["ROUGE-L"] = rouge_l(hyps, refs)

@@ -281,6 +281,13 @@ def main(argv=None):
     d = data_cfg(cfg, saved_run=True)
     list_path = a.list or d[a.split]
     items = read_list(list_path)
+    # targets without a feature file cannot be translated or scored: leave them out of units.csv and the metrics
+    # (before 2026-12-16 they were written with an empty translation and counted as wrong; fix 2026-12-16)
+    index = make_dataset(cfg, None, items=[]).index
+    no_feat = [r["id"] for r in items if not all(p in index for p in r.get("parts", [r["id"]]))]
+    if no_feat:
+        items = [r for r in items if all(p in index for p in r.get("parts", [r["id"]]))]
+        print(f"{len(no_feat)} targets without a feature file left out (e.g. {no_feat[:3]})", flush=True)
     out = a.out or os.path.join(a.run, f"eval_{a.split}")
     os.makedirs(out, exist_ok=True)
     mem = uses_memory(cfg)
@@ -354,7 +361,8 @@ def main(argv=None):
                 w.writerow([k, -sum(x["logp"] for x in sc.values()) / max(sum(x["ntok"] for x in sc.values()), 1)])
         model.memory.bank_cap = old
     tot = lambda dct: -sum(x["logp"] for x in dct.values()) / max(sum(x["ntok"] for x in dct.values()), 1)
-    summ = dict(run=a.run, split=a.split, targets=len(items), nll_targets=len(nll_items), nll=tot(real),
+    summ = dict(run=a.run, split=a.split, targets=len(items), no_features_left_out=len(no_feat),
+                nll_targets=len(nll_items), nll=tot(real),
                 nll_swapvid=tot(swapvid), video_gap=tot(swapvid) - tot(real))
     if mem:
         summ.update(nll_nomem=tot(nomem), nll_swapmem=tot(swapmem), cxmi=tot(nomem) - tot(real),

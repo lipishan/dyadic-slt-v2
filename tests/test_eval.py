@@ -180,3 +180,22 @@ def test_check_video_use_runs_on_a_saved_run(trained, capsys):
         check_video_use.main()
         out = capsys.readouterr().out
         assert "RESULT" in out and ("UNTRAINED" in out) == (flag == "--untrained") and "fp32" in out
+
+
+def test_targets_without_features_are_left_out_not_scored_as_empty(trained, capsys):
+    """fix 2026-12-16: a target with no feature file is left out of units.csv (was: empty translation, counted)."""
+    from eval import evaluate
+    rows = [json.loads(l) for l in open(f"{trained}/lists/test.jsonl")]
+    ghost = dict(rows[0], id="no_such_clip", parts=["no_such_clip"], text="never seen")
+    lst = f"{trained}/lists/test_with_ghost.jsonl"
+    with open(lst, "w") as fh:
+        for r in rows + [ghost]:
+            fh.write(json.dumps(r) + "\n")
+    out = f"{trained}/runs/nomem_s1/eval_ghost"
+    evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--split", "test", "--list", lst, "--window_seconds", "2",
+                   "--nll_max_seconds", "3", "--body_dir", "none", "--beams", "2", "--out", out])
+    assert "1 targets without a feature file left out" in capsys.readouterr().out
+    units = read(f"{out}/units.csv")
+    assert len(units) == len(rows) and "no_such_clip" not in {u["id"] for u in units}
+    summ = json.load(open(f"{out}/summary.json"))
+    assert summ["targets"] == len(rows) and summ["no_features_left_out"] == 1
