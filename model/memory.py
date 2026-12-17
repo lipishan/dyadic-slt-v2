@@ -50,7 +50,8 @@ STREAM_KEYS = ("face", "left_hand", "right_hand", "body")
 def segment_pool(pool, x, seg, n_seg):
     """Attention pooling over variable-length segments without padding: x (F, d) frames, seg (F,) segment index.
     Same maths as AttnPool (one learned query, softmax over a segment's frames). -> (n_seg, d), weights (F,)"""
-    s = pool.k(x) @ pool.q / x.shape[-1] ** 0.5
+    x = x.float()                     # fp32 throughout (under bf16 autocast exp() returns fp32: mixed types, 2026-12-16)
+    s = pool.k(x) @ pool.q.float() / x.shape[-1] ** 0.5
     m = torch.full((n_seg,), float("-inf"), device=x.device, dtype=s.dtype).scatter_reduce(0, seg, s, "amax")
     e = torch.exp(s - m[seg])
     z = torch.zeros(n_seg, device=x.device, dtype=e.dtype).index_add(0, seg, e)
@@ -87,6 +88,7 @@ class Memory(nn.Module):
         self.core = None if state == "none" else make_core(state, d_model, **core_kw)
         self.persistent = nn.Parameter(torch.randn(n_persistent, d_model) * 0.02) if n_persistent else None
         self.d_model = d_model
+        self._amp = (False, torch.bfloat16)                        # caller's autocast, set in forward()
 
     def __setattr__(self, name, value):
         if name in ("text_embed", "encoder"):                      # keep a plain reference, not a submodule
@@ -122,7 +124,9 @@ class Memory(nn.Module):
                 for k in STREAM_KEYS:
                     x[k][j, :T] = units[u][k].to(dev, torch.float32)
                 mask[j, :T] = True
-            y = enc(x["face"], x["left_hand"], x["right_hand"], x["body"], mask)          # (n, L, T, D)
+            # SHuBERT itself runs under the caller's autocast (bf16 on the GPU); the rest of the memory is fp32
+            with torch.autocast(dev.type, dtype=self._amp[1], enabled=self._amp[0]):
+                y = enc(x["face"], x["left_hand"], x["right_hand"], x["body"], mask)      # (n, L, T, D)
             for j, u in enumerate(chunk):
                 out[u] = y[j, :, :units[u]["face"].shape[0]]
         enc.train(was_training)
@@ -135,7 +139,7 @@ class Memory(nn.Module):
         if not units:
             return torch.zeros(n_entries, self.d_model, device=dev), None
         layers = self.unit_layers(units)
-        X = torch.cat(layers, dim=1)                                           # (L, F, D), entry by entry
+        X = torch.cat(layers, dim=1).float()                                   # (L, F, D), entry by entry
         seg = torch.cat([torch.full((l.shape[1],), int(e), dtype=torch.long, device=dev)
                          for l, e in zip(layers, unit_entry.tolist())])
         y = self.adapter(self.mix(X.unsqueeze(0)))[0]                          # (F, d)
@@ -167,6 +171,16 @@ class Memory(nn.Module):
 
     def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
                 mem_units=None, mem_unit_entry=None, **_):
+        """The memory runs in fp32 with autocast switched off (bf16 autocast mixed fp32 and bf16 tensors inside the
+        memory, 2026-12-16); only SHuBERT over the memory units keeps the caller's autocast (unit_layers)."""
+        t = mem_mask.device.type
+        self._amp = (torch.is_autocast_enabled(t), torch.get_autocast_dtype(t))
+        with torch.autocast(t, enabled=False):
+            return self._forward(mem_mask, rel, dist, None if mem is None else mem.float(), mem_piece_mask,
+                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry)
+
+    def _forward(self, mem_mask, rel, dist, mem, mem_piece_mask, mem_text_ids, mem_text_mask, mem_units,
+                 mem_unit_entry):
         B = mem_mask.shape[0]
         dev = mem_mask.device
         info = {}

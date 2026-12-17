@@ -255,3 +255,39 @@ def test_memory_through_the_real_shubert_code(tmp_path):
     m.train()
     m(collate([ds[0], ds[1]]), label_smoothing=0.2)["loss"].backward()
     assert m.video.streams.training and m.video.mix.w.grad.abs().sum() > 0
+
+
+def test_segment_pool_accepts_bf16_frames_and_returns_fp32():
+    """2b crash 2026-12-16: under bf16 autocast the pooled frames were bf16 and the weights fp32 (index_add error)."""
+    from model.memory import AttnPool, segment_pool
+    torch.manual_seed(0)
+    pool, x = AttnPool(16), torch.randn(9, 16)
+    seg = torch.tensor([0, 0, 0, 1, 1, 2, 2, 2, 2])
+    ref, _ = segment_pool(pool, x, seg, 3)
+    out, a = segment_pool(pool, x.bfloat16(), seg, 3)
+    assert out.dtype == torch.float32 and a.dtype == torch.float32
+    assert torch.allclose(out, ref, atol=0.05)
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+@pytest.mark.parametrize("state", ["mamba", "mts", "gru", "titans"])
+def test_memory_runs_in_fp32_and_shubert_keeps_the_callers_autocast(tmp_path, kind, state):
+    ds = dataset(tmp_path)
+    m = model(kind, state=state).train()
+    b = collate([ds[0], ds[1]])
+    seen = {}
+    def note(key):
+        def f(mod, i, o):
+            seen.setdefault(key, o.dtype)                                   # first call: the memory units
+        return f
+    h1 = m.video.streams.layers[0].register_forward_hook(note("shubert"))
+    h2 = m.memory.norm.register_forward_hook(note("memory"))
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(b)
+    out["loss"].backward()
+    h1.remove(), h2.remove()
+    assert seen == {"shubert": torch.bfloat16, "memory": torch.float32}
+    assert torch.isfinite(out["loss"]) and m.memory.pool.q.grad.abs().sum() > 0
+    with torch.no_grad():                                                   # same numbers without autocast
+        lp32 = m.eval().score(b)["logp"]
+    assert torch.isfinite(lp32).all()

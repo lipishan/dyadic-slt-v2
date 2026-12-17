@@ -289,7 +289,7 @@ class Translator(nn.Module):
             mt, mm, codes, info = self._memory(batch)
             parts.append((mt, mm, codes))
         parts.append((v, vm, torch.full(vm.shape, VIDEO, device=v.device, dtype=torch.long)))
-        X = torch.cat([p[0] for p in parts], 1)
+        X = torch.cat([p[0].to(v.dtype) for p in parts], 1)       # memory tokens are fp32, video may be bf16
         M = torch.cat([p[1] for p in parts], 1)
         C = torch.cat([p[2] for p in parts], 1)
         n = M.sum(1)
