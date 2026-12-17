@@ -8,4 +8,4 @@ train:
   lr_shubert: 5.0e-5        # paper: reduced rate for SHuBERT
   weight_decay: 0.1
   label_smoothing: 0.2
-  patience: 5
+  patience: 3               # user 2026-12-16 (was 5): stage-1 Qwen best came at epoch 11 of 16; saves ~2-3 h
