@@ -38,6 +38,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     check it against the configs and earlier runs (e.g. saved run configs), and run the tests in both setups.
 17. **Commands in markdown** (user, 2026-12-15): numbered steps, each with one line saying what it does and its own
     code block.
+18. **Pre-flight checklist before every new stage or dataset** (user, 2026-12-16), results shown to the user before
+    any run command: (1) leakage: no dyadic valid/test video and no benchmark test video in any training data of this
+    stage or earlier; (2) missing data: targets without features or dropped by length limits, per split; (3) precision:
+    every new code path that runs in training is tested under bf16, not only fp32; (4) GPU memory check on the heaviest
+    batch; (5) paths: configs read the intended lists, start from the intended checkpoint, no run folder overwritten.
 
 ## Paper motivation and citations
 Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
