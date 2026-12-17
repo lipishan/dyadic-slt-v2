@@ -3,3 +3,4 @@
 base: [base_t5.yaml, data_openasl_spans.yaml, recipe_stage2.yaml]
 train:
   init_from: runs/stage2a_openasl_t5_s1/best
+  patience: 3               # user 2026-12-17: 2b and its twin stop after 3 validations without improvement

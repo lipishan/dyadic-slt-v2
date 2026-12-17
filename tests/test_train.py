@@ -278,3 +278,13 @@ def test_training_refuses_to_overwrite_an_existing_run(tmp_path):
     with pytest.raises(SystemExit, match="already holds a run"):
         train.main([cfg, "--seed", "1", "--max_steps", "1", "--gap_every", "1"])
     assert open(f"{root}/runs/once_s1/log.jsonl").read() == before
+
+
+def test_patience_per_stage():
+    """user: stage 1 patience 3 (2026-12-16), stage 2b + twin 3, 2a and stage 3 keep 5 (2026-12-17)."""
+    p = lambda name: load_config(os.path.join(ROOT, "configs", name))["train"]["patience"]   # noqa: E731
+    for dec in ("t5", "byt5", "qwen"):
+        assert p(f"stage1_ytasl_{dec}.yaml") == 3
+        assert p(f"stage2a_openasl_{dec}.yaml") == 5
+        assert p(f"stage2b_openasl_mem_{dec}.yaml") == 3 and p(f"stage2b_openasl_nomem_{dec}.yaml") == 3
+        assert p(f"dyadic_mem_{dec}.yaml") == 5 and p(f"dyadic_nomem_{dec}.yaml") == 5
