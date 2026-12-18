@@ -306,3 +306,18 @@ def test_hide_streams_zeroes_only_the_current_clip(tmp_path):
     ds.items[0]["hide_streams"] = ["face", "body"]
     h2 = ds[0]
     assert h2["face"].abs().sum() == 0 and h2["body"].abs().sum() == 0 and torch.equal(h2["left_hand"], plain["left_hand"])
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_check_memory_use_streams(tmp_path, kind):
+    """eval/check_memory_use.py on memory read through SHuBERT: entries captured, attention shares, NLL, gradients."""
+    from eval.check_memory_use import check
+    m = model(kind)
+    own, swap, none = dataset(tmp_path), dataset(tmp_path, swap_memory=True), dataset(tmp_path, memory=False)
+    r = check(m, own, swap, none, batch_size=2, grad_batches=1, bf16=False, log=lambda *a, **k: None)
+    assert r["entries"] == 3 and 0 < r["content_diversity"] <= 1 and r["content_ratio"] > 0
+    assert all(r["attn"][k] > 0 for k in ("persistent", "state", "bank", "video"))
+    assert sum(r["attn"].values()) <= 1 + 1e-4
+    assert r["nll"]["own"] != r["nll"]["none"]
+    assert r["grad"]["memory pool"]["grad"] > 0 and r["grad"]["memory core"]["grad"] > 0
+    assert not hasattr(m.memory.__dict__, "frame_entries") and "frame_entries" not in m.memory.__dict__

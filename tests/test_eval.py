@@ -234,3 +234,22 @@ def test_gains_table_and_paired_differences(trained, capsys):
     rows = analyses.load_gains(f"{run}/eval_gains_all")
     g = analyses.gain_stat(rows, list(rows))
     assert abs(res["all"][0] - g) < 1e-9 and res["all"][1] <= g <= res["all"][2]
+
+
+def test_check_memory_use_runs_on_a_saved_run(trained, capsys):
+    from eval import check_memory_use
+    check_memory_use.main(["--run", f"{trained}/runs/mem_s1", "--n", "6", "--batch_size", "2", "--grad_batches", "2"])
+    out = capsys.readouterr().out
+    assert "0. coverage" in out and "memory_gap subset" in out and "RESULT" in out
+    div = float(out.split("differs between entries: ")[1].split()[0])
+    assert 0 < div <= 1                                                  # random features: entries differ
+    assert "4. NLL per token: own memory" in out
+    grads = {l.split(" grad ")[0].strip(): float(l.split(" grad ")[1].split()[0])
+             for l in out.splitlines() if " grad " in l and "tensors" in l}
+    assert grads["memory pool"] > 0 and grads["memory core"] > 0       # the loss reaches the memory
+
+
+def test_check_memory_use_needs_a_memory_run(trained):
+    from eval import check_memory_use
+    with pytest.raises(SystemExit):
+        check_memory_use.main(["--run", f"{trained}/runs/nomem_s1", "--n", "2"])
