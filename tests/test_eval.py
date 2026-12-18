@@ -199,3 +199,23 @@ def test_targets_without_features_are_left_out_not_scored_as_empty(trained, caps
     assert len(units) == len(rows) and "no_such_clip" not in {u["id"] for u in units}
     summ = json.load(open(f"{out}/summary.json"))
     assert summ["targets"] == len(rows) and summ["no_features_left_out"] == 1
+
+
+def test_memory_from_self_or_partner_keeps_only_those_entries(trained):
+    """19b / RQ2-D: --memory_from filters the memory entries at test and writes to its own folder."""
+    from eval import evaluate
+    run = f"{trained}/runs/mem_s1"
+    for who in ("self", "partner"):
+        evaluate.main(["--run", run, "--split", "test", "--no_translate", "--memory_from", who,
+                       "--nll_max_seconds", "3", "--body_dir", "none"])
+        out = f"{run}/eval_test_mem-{who}"
+        ents = [e for l in open(f"{out}/memory.jsonl") for e in json.loads(l)["entries"]]
+        assert ents and all(e["rel"] == who for e in ents)
+        assert json.load(open(f"{out}/summary.json"))["memory_from"] == who
+
+
+def test_hide_streams_needs_stream_files(trained):
+    from eval import evaluate
+    with pytest.raises(SystemExit, match="needs a run that reads the stream files"):
+        evaluate.main(["--run", f"{trained}/runs/mem_s1", "--split", "test", "--no_translate", "--hide_streams",
+                       "face", "--body_dir", "none"])

@@ -249,6 +249,12 @@ def main(argv=None):
     ap.add_argument("--max_tokens", type=int, default=None,
                     help="batch budget for scoring (default: training max_tokens); translation uses it / beams")
     ap.add_argument("--batch_size", type=int, default=None, help="most clips per batch (default: training value)")
+    ap.add_argument("--hide_streams", nargs="+", choices=["face", "hands", "body"], default=[],
+                    help="RQ2-E: set these streams of the CURRENT clip to zero (memory untouched); output folder "
+                         "gets a _hide-... suffix")
+    ap.add_argument("--memory_from", choices=["all", "self", "partner"], default="all",
+                    help="RQ2-D / 19b: keep only memory entries signed by the same signer (self) or by the partner; "
+                         "output folder gets a _mem-... suffix")
     a = ap.parse_args(argv)
     cfg, model = load_run(a.run, a.ckpt)
     device = model.device
@@ -288,7 +294,19 @@ def main(argv=None):
     if no_feat:
         items = [r for r in items if all(p in index for p in r.get("parts", [r["id"]]))]
         print(f"{len(no_feat)} targets without a feature file left out (e.g. {no_feat[:3]})", flush=True)
-    out = a.out or os.path.join(a.run, f"eval_{a.split}")
+    suffix = (f"_hide-{'-'.join(a.hide_streams)}" if a.hide_streams else "") + \
+        (f"_mem-{a.memory_from}" if a.memory_from != "all" else "")
+    if a.hide_streams:                                        # read by the dataset for every pass (RQ2-E)
+        if d["mode"] != "streams":
+            raise SystemExit("--hide_streams needs a run that reads the stream files (data mode: streams)")
+        items = [dict(r, hide_streams=list(a.hide_streams)) for r in items]
+    if a.memory_from != "all":                                # filter BEFORE the max_history cap (dataset)
+        if not uses_memory(cfg):
+            raise SystemExit("--memory_from needs a run with memory")
+        items = [dict(r, history=[h for h in r.get("history", []) if h["rel"] == a.memory_from]) for r in items]
+        kept = sum(len(r["history"]) for r in items)
+        print(f"memory: only {a.memory_from} entries kept ({kept} in all)", flush=True)
+    out = a.out or os.path.join(a.run, f"eval_{a.split}{suffix}")
     os.makedirs(out, exist_ok=True)
     mem = uses_memory(cfg)
     nll_items = [r for r in items if float(r["end"]) - float(r["start"]) <= a.nll_max_seconds]
@@ -362,6 +380,7 @@ def main(argv=None):
         model.memory.bank_cap = old
     tot = lambda dct: -sum(x["logp"] for x in dct.values()) / max(sum(x["ntok"] for x in dct.values()), 1)
     summ = dict(run=a.run, split=a.split, targets=len(items), no_features_left_out=len(no_feat),
+                hide_streams=list(a.hide_streams), memory_from=a.memory_from,
                 nll_targets=len(nll_items), nll=tot(real),
                 nll_swapvid=tot(swapvid), video_gap=tot(swapvid) - tot(real))
     if mem:

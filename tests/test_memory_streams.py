@@ -291,3 +291,18 @@ def test_memory_runs_in_fp32_and_shubert_keeps_the_callers_autocast(tmp_path, ki
     with torch.no_grad():                                                   # same numbers without autocast
         lp32 = m.eval().score(b)["logp"]
     assert torch.isfinite(lp32).all()
+
+
+def test_hide_streams_zeroes_only_the_current_clip(tmp_path):
+    """RQ2-E: hiding the hands sets both hand streams of the current clip to zero; face, body and memory stay."""
+    ds = dataset(tmp_path)
+    plain = ds[0]
+    ds.items[0]["hide_streams"] = ["hands"]
+    hidden = ds[0]
+    assert hidden["left_hand"].abs().sum() == 0 and hidden["right_hand"].abs().sum() == 0
+    assert torch.equal(hidden["face"], plain["face"]) and torch.equal(hidden["body"], plain["body"])
+    assert all(torch.equal(u["left_hand"], v["left_hand"]) for e, f in zip(hidden["memory"], plain["memory"])
+               for u, v in zip(e["units"], f["units"]))
+    ds.items[0]["hide_streams"] = ["face", "body"]
+    h2 = ds[0]
+    assert h2["face"].abs().sum() == 0 and h2["body"].abs().sum() == 0 and torch.equal(h2["left_hand"], plain["left_hand"])

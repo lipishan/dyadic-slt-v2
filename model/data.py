@@ -39,6 +39,7 @@ import torch
 
 PATH_COLUMNS = ("file", "face", "hand1", "hand2", "body", "npz")
 NPZ_KEYS = {"face": "face", "left_hand": "left_hand", "right_hand": "right_hand", "body": "body_posture"}
+HIDE_GROUPS = {"face": ("face",), "hands": ("left_hand", "right_hand"), "body": ("body",)}   # RQ2-E
 
 
 def read_index(path):
@@ -125,15 +126,23 @@ class DyadDataset(torch.utils.data.Dataset):
             return 0
         return sum(int(self.index[u]["frames"]) for h in self.history(i) for u in h["units"] if u in self.index)
 
-    def _target(self, parts):
+    def _target(self, parts, hide=()):
+        """hide (RQ2-E stream ablation, evaluation only): streams of the CURRENT clip set to zero, e.g. ("face",),
+        ("hands",) = both hands, ("body",). Memory units are never hidden."""
         if self.mode == "features":
+            if hide:
+                raise ValueError("hiding streams needs the stream files (streams mode)")
             return {"target": torch.from_numpy(np.concatenate(
                 [np.load(self.index[p]["file"]).astype(np.float32) for p in parts], axis=1))}
         streams = {"face": [], "left_hand": [], "right_hand": [], "body": []}
         for p in parts:
             for k, a in read_streams(self.index[p]).items():
                 streams[k].append(a)
-        return {k: torch.from_numpy(np.concatenate(v, 0)) for k, v in streams.items()}
+        out = {k: torch.from_numpy(np.concatenate(v, 0)) for k, v in streams.items()}
+        for h in hide:
+            for k in HIDE_GROUPS[h]:
+                out[k] = torch.zeros_like(out[k])
+        return out
 
     def _pieces(self, unit_ids):
         parts = []
@@ -153,7 +162,8 @@ class DyadDataset(torch.utils.data.Dataset):
 
     def __getitem__(self, i):
         r = self.items[i]
-        ex = dict(id=r["id"], video=r["video"], text=r["text"], memory=[], **self._target(r["parts"]))
+        ex = dict(id=r["id"], video=r["video"], text=r["text"], memory=[],
+                  **self._target(r["parts"], r.get("hide_streams", ())))
         if self.memory and (self.mode == "streams" or self.memory_dir):
             for h in self.history(i):
                 if self.mode == "streams":
