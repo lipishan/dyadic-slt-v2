@@ -10,6 +10,13 @@
                (self / partner) and by turn distance  -> RQ2-A
   attention  for repeated words: share of the bank attention on the turn with the FIRST mention, vs chance
              (1 / number of bank entries), by self/partner and distance (yin2021attention)
+  gains      memory gain (NLL/word without minus with memory) per system, with conversation-bootstrap CIs, and
+             paired differences between systems scored on the same targets: RQ2-D (OpenASL monologue vs dyadic; dyadic
+             all vs self-only vs partner-only memory, evaluate.py --memory_from) and RQ2-E (hidden streams,
+             evaluate.py --hide_streams):
+               python eval/analyses.py gains --eval openasl=runs/stage2b_openasl_mem_qwen_s1/eval_test \
+                   dyadic=runs/dyadic_mem_qwen_s1/eval_test self=runs/dyadic_mem_qwen_s1/eval_test_mem-self \
+                   partner=runs/dyadic_mem_qwen_s1/eval_test_mem-partner
   surprise   per earlier turn: surprise (titans core) or novelty (1 - max cosine to older entries); does it drop for
              turns full of repeated mentions, and does it follow signing time per English word (articulation proxy,
              RQ2-B)?
@@ -59,7 +66,7 @@ def run_of(eval_dir):
 def context(eval_dir, units_path=None, list_path=None):
     """-> units {id: row}, list items {id: item} for this eval dir."""
     cfg = yaml.safe_load(open(os.path.join(run_of(eval_dir), "config.yaml")))
-    split = os.path.basename(os.path.abspath(eval_dir)).replace("eval_", "")
+    split = os.path.basename(os.path.abspath(eval_dir)).replace("eval_", "").split("_")[0]   # eval_test_mem-self
     units_path = units_path or cfg["data"].get("units")
     list_path = list_path or cfg["data"].get(split)
     units = {r["id"]: r for r in csv.DictReader(open(units_path, encoding="utf-8"))}
@@ -134,6 +141,78 @@ def cmd_cxmi(a):
         wins = [x[0] > 0 for v in by.values() for x in v]
         print(f"  share of targets where the real {what} gives the reference a higher likelihood: {np.mean(wins):.3f}")
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------- gains
+def load_gains(eval_dir):
+    """units.csv -> {id: (video, nll_real, nll_nomem, words)}: summed NLL with and without memory, reference words
+    (whitespace words, as metrics.py's NLL/word). Targets without both likelihoods are left out."""
+    out = {}
+    for r in csv.DictReader(open(os.path.join(eval_dir, "units.csv"), encoding="utf-8")):
+        if r["logp"] == "" or r.get("logp_nomem", "") == "":
+            continue
+        out[r["id"]] = (r["video"], -float(r["logp"]), -float(r["logp_nomem"]), max(len(r["ref"].split()), 1))
+    return out
+
+
+def gain_stat(rows, ids):
+    """memory gain in nats per reference word = (NLL without memory - NLL with memory) / words"""
+    num = sum(rows[i][2] - rows[i][1] for i in ids)
+    den = sum(rows[i][3] for i in ids)
+    return num / den if den else float("nan")
+
+
+def boot_gain(rows, other=None, n=1000, seed=0):
+    """-> (value, lo, hi). One system: its memory gain. With `other` (same targets): gain(rows) - gain(other),
+    paired over the shared targets; both resampled by conversation (video)."""
+    ids = sorted(set(rows) & set(other)) if other is not None else sorted(rows)
+    by = defaultdict(list)
+    for i in ids:
+        by[rows[i][0]].append(i)
+    vids = sorted(by)
+
+    def stat(vs):
+        sel = [i for v in vs for i in by[v]]
+        g = gain_stat(rows, sel)
+        return g - gain_stat(other, sel) if other is not None else g
+    rng = np.random.default_rng(seed)
+    bs = [stat([vids[k] for k in rng.integers(0, len(vids), len(vids))]) for _ in range(n)] if vids else [np.nan]
+    lo, hi = np.nanpercentile(bs, [2.5, 97.5])
+    return stat(vids), lo, hi, len(ids)
+
+
+def cmd_gains(a):
+    """RQ2-D (monologue vs dialogue; self vs partner memory) and RQ2-E (stream ablation): memory gain per system.
+    --eval LABEL=DIR ...; systems scored on the same targets (e.g. dyadic all / self-only / partner-only, or normal /
+    hidden hands) are also compared pairwise (B - A, paired by conversation). Different data (OpenASL vs dyadic):
+    each gain with its own CI; no paired difference."""
+    systems = []
+    for spec in a.eval:
+        label, _, d = spec.partition("=")
+        if not d:
+            label, d = os.path.basename(os.path.normpath(spec)), spec
+        systems.append((label, load_gains(d)))
+    print(f"\n{'system':28s} {'targets':>7s} {'NLL/word mem':>12s} {'no mem':>8s} {'gain':>8s}  95% CI (by conversation)")
+    res = {}
+    for label, rows in systems:
+        ids = list(rows)
+        w = sum(rows[i][3] for i in ids) or 1
+        g, lo, hi, n = boot_gain(rows)
+        res[label] = (g, lo, hi)
+        print(f"{label:28s} {n:7d} {sum(rows[i][1] for i in ids) / w:12.4f} {sum(rows[i][2] for i in ids) / w:8.4f} "
+              f"{g:8.4f}  [{lo:.4f}, {hi:.4f}]")
+    pairs = []
+    for i, (la, ra) in enumerate(systems):
+        for lb, rb in systems[i + 1:]:
+            shared = set(ra) & set(rb)
+            if len(shared) >= 0.5 * min(len(ra), len(rb)) and shared:
+                g, lo, hi, n = boot_gain(rb, ra)
+                pairs.append((f"{lb} - {la}", n, g, lo, hi))
+    if pairs:
+        print(f"\npaired differences in memory gain (same targets), nats per word")
+        for name, n, g, lo, hi in pairs:
+            print(f"  {name:44s} {n:6d} {g:+8.4f}  [{lo:+.4f}, {hi:+.4f}]")
+    return res
 
 
 # ---------------------------------------------------------------------------------------------------------- pcxmi
@@ -280,14 +359,15 @@ def cmd_surprise(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise"])
+    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains"])
     ap.add_argument("--eval", nargs="+", required=True)
     ap.add_argument("--units")
     ap.add_argument("--list")
     ap.add_argument("--vs", default="lp_nomem", choices=["lp_nomem", "lp_swapmem"], help="pcxmi: compare against")
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])
     a = ap.parse_args(argv)
-    return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise)[a.what](a)
+    return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise,
+                gains=cmd_gains)[a.what](a)
 
 
 if __name__ == "__main__":

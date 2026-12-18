@@ -219,3 +219,18 @@ def test_hide_streams_needs_stream_files(trained):
     with pytest.raises(SystemExit, match="needs a run that reads the stream files"):
         evaluate.main(["--run", f"{trained}/runs/mem_s1", "--split", "test", "--no_translate", "--hide_streams",
                        "face", "--body_dir", "none"])
+
+
+def test_gains_table_and_paired_differences(trained, capsys):
+    """RQ2-D / RQ2-E: memory gain per system, and paired differences for systems on the same targets."""
+    from eval import analyses, evaluate
+    run = f"{trained}/runs/mem_s1"
+    for extra in ([], ["--memory_from", "self"]):
+        evaluate.main(["--run", run, "--split", "test", "--no_translate", "--nll_max_seconds", "3", "--body_dir",
+                       "none"] + extra + (["--out", f"{run}/eval_gains_all"] if not extra else []))
+    res = analyses.main(["gains", "--eval", f"all={run}/eval_gains_all", f"self={run}/eval_test_mem-self"])
+    out = capsys.readouterr().out
+    assert set(res) == {"all", "self"} and "self - all" in out
+    rows = analyses.load_gains(f"{run}/eval_gains_all")
+    g = analyses.gain_stat(rows, list(rows))
+    assert abs(res["all"][0] - g) < 1e-9 and res["all"][1] <= g <= res["all"][2]
