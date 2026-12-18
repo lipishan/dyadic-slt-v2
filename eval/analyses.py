@@ -26,6 +26,9 @@
              visual checks for pointing, fingerspelling and reuses-partner's-sign:
                python eval/analyses.py tags --eval runs/dyadic_mem_qwen_s1/eval_test --tags data-bin/dyadasl/tags/tags.csv \
                    [--sheet data-bin/dyadasl/tags/check_sheet_test.csv]
+  kinematics RQ2-B: memory gain vs signing kinematics per target (features/kinematics.py: seconds / path per word,
+             signing space): Spearman correlation and gain by thirds of each measure:
+               python eval/analyses.py kinematics --eval runs/dyadic_mem_qwen_s1/eval_test --kin data-bin/dyadasl/kinematics.csv
   surprise   per earlier turn: surprise (titans core) or novelty (1 - max cosine to older entries); does it drop for
              turns full of repeated mentions, and does it follow signing time per English word (articulation proxy,
              RQ2-B)?
@@ -486,6 +489,80 @@ def cmd_tags(a):
     return res
 
 
+# ---------------------------------------------------------------------------------------------------------- kinematics
+KIN_MEASURES = ["sec_per_word", "path_per_word", "extent", "seconds", "path"]
+
+
+def ranks(x):
+    """ranks with ties sharing their average rank (as Spearman's correlation needs)"""
+    x = np.asarray(x, dtype=float)
+    _, inv, counts = np.unique(x, return_inverse=True, return_counts=True)
+    first = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    return (first + (counts - 1) / 2.0)[inv]
+
+
+def cmd_kinematics(a):
+    """RQ2-B: is the memory gain larger on more reduced signing? Per target: memory gain per word (NLL without - with
+    memory) against its kinematics (features/kinematics.py). Per measure: Spearman correlation, and the gain in the
+    lowest / middle / highest third of the measure (thirds of the scored targets, fixed before looking at gains).
+    Reduced signing = low seconds per word, low path per word, small extent. CIs by conversation bootstrap.
+    Targets whose wrists were found in fewer than half of the frames are left out."""
+    if not a.kin:
+        raise SystemExit("--kin data-bin/dyadasl/kinematics.csv is needed")
+    kin = {}
+    for r in csv.DictReader(open(a.kin, encoding="utf-8")):
+        if float(r["valid_frac"]) >= 0.5:
+            kin[r["id"]] = r
+    rows = {}
+    for d in a.eval:
+        rows.update(load_gains(d))
+    ids = [i for i in rows if i in kin]
+    if len(ids) < 10:
+        raise SystemExit(f"only {len(ids)} scored targets with kinematics")
+    gain = {i: (rows[i][2] - rows[i][1]) / rows[i][3] for i in ids}
+    by = defaultdict(list)
+    for i in ids:
+        by[rows[i][0]].append(i)
+    vids = sorted(by)
+    rng = np.random.default_rng(0)
+    samples = [[i for k in rng.integers(0, len(vids), len(vids)) for i in by[vids[k]]] for _ in range(a.n)]
+    print(f"\n{len(ids)} targets with kinematics, {len(vids)} conversations; gain = nats per word")
+    res = {}
+    for m in KIN_MEASURES:
+        vals = {i: float(kin[i][m]) for i in ids if kin[i][m] not in ("", "nan")}
+        use = [i for i in ids if i in vals and np.isfinite(vals[i])]
+        if len(use) < 10 or np.ptp([vals[i] for i in use]) == 0:
+            print(f"\n{m}: skipped (fewer than 10 targets with a value, or the same value for all)")
+            continue
+
+        def rho(sel):
+            sel = [i for i in sel if i in vals and np.isfinite(vals[i])]
+            if len(sel) < 3:
+                return np.nan
+            return float(np.corrcoef(ranks(np.array([vals[i] for i in sel])),
+                                     ranks(np.array([gain[i] for i in sel])))[0, 1])
+        r0 = rho(use)
+        lo, hi = np.nanpercentile([rho(s_) for s_ in samples], [2.5, 97.5])
+        cut = np.percentile([vals[i] for i in use], [100 / 3, 200 / 3])
+        thirds = []
+        for k, name in enumerate(("lowest third", "middle third", "highest third")):
+            sel = [i for i in use if (k == 0 and vals[i] <= cut[0]) or (k == 1 and cut[0] < vals[i] <= cut[1])
+                   or (k == 2 and vals[i] > cut[1])]
+            if not sel:
+                thirds.append((name, 0, float("nan"), float("nan"), float("nan")))
+                continue
+            in_sel = set(sel)
+            g = gain_stat(rows, sel)
+            bs = [gain_stat(rows, [i for i in s_ if i in in_sel]) for s_ in samples[:200]]
+            bs = [x for x in bs if np.isfinite(x)]
+            thirds.append((name, len(sel), g, *(np.percentile(bs, [2.5, 97.5]) if bs else (np.nan, np.nan))))
+        res[m] = (r0, lo, hi)
+        print(f"\n{m}: Spearman (measure vs gain) {r0:+.3f}  [{lo:+.3f}, {hi:+.3f}]")
+        for name, n, g, l2, h2 in thirds:
+            print(f"  {name:14s} n {n:4d}  gain {g:.4f}  [{l2:.4f}, {h2:.4f}]")
+    return res
+
+
 # ---------------------------------------------------------------------------------------------------------- attention
 def cmd_attention(a):
     rows = defaultdict(lambda: defaultdict(list))
@@ -575,7 +652,9 @@ def cmd_surprise(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains", "mentions", "tags"])
+    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains", "mentions", "tags",
+                                     "kinematics"])
+    ap.add_argument("--kin", help="kinematics: kinematics.csv from features/kinematics.py")
     ap.add_argument("--tags", help="tags: tags.csv from data/make_tags.py")
     ap.add_argument("--sheet", help="tags: the filled check sheet (your yes / no for the three visual tags)")
     ap.add_argument("--baseline", help="mentions: eval dir of the no-memory model on the same targets (term recall)")
@@ -587,7 +666,7 @@ def main(argv=None):
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])
     a = ap.parse_args(argv)
     return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise,
-                gains=cmd_gains, mentions=cmd_mentions, tags=cmd_tags)[a.what](a)
+                gains=cmd_gains, mentions=cmd_mentions, tags=cmd_tags, kinematics=cmd_kinematics)[a.what](a)
 
 
 if __name__ == "__main__":
