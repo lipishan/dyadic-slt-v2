@@ -22,6 +22,10 @@
              frequency (conversation bootstrap); --baseline adds term recall with vs without memory:
                python eval/analyses.py mentions --eval runs/dyadic_mem_qwen_s1/eval_test \
                    --baseline runs/dyadic_nomem_qwen_s1/eval_test                 (needs evaluate.py --tokens)
+  tags       RQ2-C: memory gain with vs without each of the six per-turn tags (data/make_tags.py); --sheet uses your
+             visual checks for pointing, fingerspelling and reuses-partner's-sign:
+               python eval/analyses.py tags --eval runs/dyadic_mem_qwen_s1/eval_test --tags data-bin/dyadasl/tags/tags.csv \
+                   [--sheet data-bin/dyadasl/tags/check_sheet_test.csv]
   surprise   per earlier turn: surprise (titans core) or novelty (1 - max cosine to older entries); does it drop for
              turns full of repeated mentions, and does it follow signing time per English word (articulation proxy,
              RQ2-B)?
@@ -418,6 +422,70 @@ def cmd_mentions(a):
     return dict(coef=full.tolist(), n=len(recs))
 
 
+# ---------------------------------------------------------------------------------------------------------- tags
+TAG_NAMES = ["overlaps_partner", "backchannel", "answers_partner", "fingerspelling_guess", "reuses_candidate",
+             "pointing_guess"]
+VISUAL_CHECK = {"fingerspelling_guess": "fingerspelling_check", "reuses_candidate": "reuses_check",
+                "pointing_guess": "pointing_check"}
+
+
+def cmd_tags(a):
+    """RQ2-C: memory gain per word (NLL without - with memory) for units with vs without each tag
+    (data/make_tags.py). With --sheet (the filled check sheet), the three visual tags use the user's yes / no answers
+    on the checked test targets instead of the code's guesses. CIs by conversation bootstrap; the difference
+    (with tag - without) is resampled by conversation too."""
+    if not a.tags:
+        raise SystemExit("--tags data-bin/dyadasl/tags/tags.csv is needed")
+    tags = {r["id"]: r for r in csv.DictReader(open(a.tags, encoding="utf-8"))}
+    checks = {}
+    if a.sheet:
+        for r in csv.DictReader(open(a.sheet, encoding="utf-8")):
+            checks[r["id"]] = r
+    rows = {}
+    for d in a.eval:
+        rows.update(load_gains(d))
+    print(f"\n{'tag':24s} {'source':12s} {'with':>5s} {'gain with':>10s} {'without':>8s} {'gain without':>12s} "
+          f"{'with - without':>15s}  95% CI")
+    res = {}
+    for t in TAG_NAMES:
+        label = {}
+        src = "code"
+        if t in VISUAL_CHECK and checks:
+            src = "your check"
+            for i, c in checks.items():
+                v = c.get(VISUAL_CHECK[t], "").strip().lower()
+                if v in ("yes", "no"):
+                    label[i] = v == "yes"
+                elif t == "reuses_candidate" and v == "n/a":
+                    label[i] = False                            # no candidate pair: not a reuse
+        else:
+            label = {i: r[t] == "1" for i, r in tags.items()}
+        ids = [i for i in rows if i in label]
+        yes = {i: rows[i] for i in ids if label[i]}
+        no = {i: rows[i] for i in ids if not label[i]}
+        if not yes or not no:
+            print(f"{t:24s} {src:12s} {len(yes):5d}  (needs targets with and without the tag)")
+            continue
+        g_yes, *_ = boot_gain(yes)
+        g_no, *_ = boot_gain(no)
+        by = defaultdict(lambda: ([], []))
+        for i in ids:
+            by[rows[i][0]][0 if label[i] else 1].append(i)
+        vids = sorted(by)
+        rng = np.random.default_rng(0)
+
+        def diff(vs):
+            y = [i for v in vs for i in by[v][0]]
+            n = [i for v in vs for i in by[v][1]]
+            return gain_stat(rows, y) - gain_stat(rows, n) if y and n else np.nan
+        bs = [diff([vids[k] for k in rng.integers(0, len(vids), len(vids))]) for _ in range(a.n)]
+        lo, hi = np.nanpercentile(bs, [2.5, 97.5])
+        res[t] = (g_yes - g_no, lo, hi)
+        print(f"{t:24s} {src:12s} {len(yes):5d} {g_yes:10.4f} {len(no):8d} {g_no:12.4f} {g_yes - g_no:+15.4f}  "
+              f"[{lo:+.4f}, {hi:+.4f}]")
+    return res
+
+
 # ---------------------------------------------------------------------------------------------------------- attention
 def cmd_attention(a):
     rows = defaultdict(lambda: defaultdict(list))
@@ -507,7 +575,9 @@ def cmd_surprise(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains", "mentions"])
+    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains", "mentions", "tags"])
+    ap.add_argument("--tags", help="tags: tags.csv from data/make_tags.py")
+    ap.add_argument("--sheet", help="tags: the filled check sheet (your yes / no for the three visual tags)")
     ap.add_argument("--baseline", help="mentions: eval dir of the no-memory model on the same targets (term recall)")
     ap.add_argument("--n", type=int, default=1000, help="bootstrap samples")
     ap.add_argument("--eval", nargs="+", required=True)
@@ -517,7 +587,7 @@ def main(argv=None):
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])
     a = ap.parse_args(argv)
     return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise,
-                gains=cmd_gains, mentions=cmd_mentions)[a.what](a)
+                gains=cmd_gains, mentions=cmd_mentions, tags=cmd_tags)[a.what](a)
 
 
 if __name__ == "__main__":
