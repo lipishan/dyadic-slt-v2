@@ -145,8 +145,12 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   score / translate / attention), `data.py` (loader), `build.py`, `config.py`
 - `train.py` + `configs/` (one YAML per experiment, `base:` inheritance)
 - `eval/` `evaluate.py` (translations, NLL real / no / swapped memory, swapped video, tokens, attention, surprise,
-  bank curve, pause-cut windows), `metrics.py` (BLEU-1..4, chrF, ROUGE-L, BLEURT-20, NLL, bootstrap), `analyses.py`
-  (CXMI, P-CXMI, attention, surprise), `windows.py`
+  bank curve, pause-cut windows; `--hide_streams` RQ2-E, `--memory_from self|partner` 19b), `metrics.py` (BLEU-1..4,
+  chrF, ROUGE-L, BLEURT-20, NLL, bootstrap), `analyses.py` (CXMI, P-CXMI, attention, surprise; RQ2 built 2026-12-17:
+  `gains` RQ2-D/E, `mentions` RQ2-A, `tags` RQ2-C, `kinematics` RQ2-B), `windows.py`, `check_video_use.py`
+- RQ2 inputs: `data/make_tags.py` (six per-turn tags + check sheet for the 3 visual tags), `features/kinematics.py`
+  (wrist path, signing space, time per word from the body stream). RQ2-A repeated mentions: English side only
+  (option a, user 2026-12-17); side-by-side visual check of ~50 pairs later (option b).
 - `tests/` causality, shapes, padding invariance, end-to-end train -> evaluate -> metrics -> analyses (tiny offline
   models); torch tests skip without torch/transformers/peft
 - Training libraries: `requirements_train.txt`, installed into the `feature_extraction` env (no new env).
