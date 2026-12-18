@@ -17,6 +17,11 @@
                python eval/analyses.py gains --eval openasl=runs/stage2b_openasl_mem_qwen_s1/eval_test \
                    dyadic=runs/dyadic_mem_qwen_s1/eval_test self=runs/dyadic_mem_qwen_s1/eval_test_mem-self \
                    partner=runs/dyadic_mem_qwen_s1/eval_test_mem-partner
+  mentions   RQ2-A, main RQ2 analysis: memory gain per word by mention number (1st / 2nd / 3rd+ in the
+             conversation), content words and names, and the regression gain ~ mention index + turn index + log
+             frequency (conversation bootstrap); --baseline adds term recall with vs without memory:
+               python eval/analyses.py mentions --eval runs/dyadic_mem_qwen_s1/eval_test \
+                   --baseline runs/dyadic_nomem_qwen_s1/eval_test                 (needs evaluate.py --tokens)
   surprise   per earlier turn: surprise (titans core) or novelty (1 - max cosine to older entries); does it drop for
              turns full of repeated mentions, and does it follow signing time per English word (articulation proxy,
              RQ2-B)?
@@ -270,6 +275,149 @@ def cmd_pcxmi(a):
          [(k, sum(len(v) for v in rows[k].values()), boot(rows[k])) for k in order if k in rows])
 
 
+# ---------------------------------------------------------------------------------------------------------- mentions
+NOT_PLURAL = set("news series species always perhaps yes lens ethics physics politics economics mathematics "
+                 "athletics christmas sometimes".split())     # end in -s but are not plurals (news != new)
+
+
+def lemma(w):
+    """rough English lemma without a tagger: lower case, no possessive 's, simple plural endings
+    (signs -> sign, stories -> story, boxes -> box). An approximation, stated in the paper. What matters for counting
+    mentions is that every form of a word maps to the same key."""
+    w = w.lower()
+    if w.endswith("'s"):
+        w = w[:-2]
+    if w in NOT_PLURAL:
+        return w
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 4 and w.endswith(("ches", "shes", "sses", "xes")):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
+
+
+def mention_kind(word, initial, names):
+    """'name', 'content' (content word) or None (stop word / short word: not a mention)"""
+    lw = word.lower()
+    if lw in STOP or len(lw) < 3:
+        return None
+    if lw in names or (word[0].isupper() and not initial):
+        return "name"
+    return "content"
+
+
+def earlier_counts(item, units):
+    """lemma -> number of EARLIER units of the conversation that contain it (all of the target's history, which
+    follows the causality rule: only units that ended before the target starts)"""
+    out = defaultdict(int)
+    for h in item.get("history", []):
+        for u in h["units"]:
+            for lm in {lemma(w) for w, *_ in words(units.get(u, {}).get("text", ""))}:
+                out[lm] += 1
+    return out
+
+
+def mention_bucket(m):
+    return "1st mention" if m == 1 else "2nd mention" if m == 2 else "3rd+ mention"
+
+
+def ols(X, y):
+    beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+    return beta
+
+
+def cmd_mentions(a):
+    """RQ2-A (main RQ2 analysis): does the memory gain grow with the mention number of a word in the conversation?
+    Words = content words and names of the reference (English side, no ASL expert; option (a), user 2026-12-17).
+    Per word: gain = log-prob with memory - without (tokens.jsonl, evaluate.py --tokens). Mention number = 1 + number
+    of earlier units of the conversation (gold English, analysis only) containing the same lemma. Controls: turn index
+    (number of earlier turns) and log word frequency in the run's training references. Regression
+    gain ~ mention index (capped at 3, as the 3rd+ bucket) + turn index + log(1 + frequency), CIs by conversation
+    bootstrap. With --baseline (eval dir of the no-memory model on the same targets): term recall, i.e. how often the
+    word appears in the translation, with and without memory."""
+    import random
+    names_all, recs = set(), []
+    for d in a.eval:
+        cfg = yaml.safe_load(open(os.path.join(run_of(d), "config.yaml")))
+        content = cfg.get("model", {}).get("memory", {}).get("content", "video")
+        if content != "video":
+            print(f"WARNING: {d} uses memory content '{content}'; RQ2-A should use video-only memory (a text memory "
+                  f"can copy the repeated word)")
+        units, items = context(d, a.units, a.list)
+        freq = defaultdict(int)
+        train = cfg["data"].get("train")
+        if train and os.path.exists(train):
+            for l in open(train, encoding="utf-8"):
+                if l.strip():
+                    for w, *_ in words(json.loads(l)["text"]):
+                        freq[lemma(w)] += 1
+        names = {w.lower() for u in units.values() for w in WORD.findall(u.get("signer", "")) if len(w) >= 3}
+        hyps = {}
+        for r in csv.DictReader(open(os.path.join(d, "units.csv"), encoding="utf-8")):
+            hyps[r["id"]] = {lemma(w) for w, *_ in words(r.get("hyp", ""))}
+        base = {}
+        if a.baseline:
+            for r in csv.DictReader(open(os.path.join(a.baseline, "units.csv"), encoding="utf-8")):
+                base[r["id"]] = {lemma(w) for w, *_ in words(r.get("hyp", ""))}
+        for line in open(os.path.join(d, "tokens.jsonl"), encoding="utf-8"):
+            rec = json.loads(line)
+            if "lp_nomem" not in rec:
+                raise SystemExit("tokens.jsonl has no memory comparison: score a memory model with evaluate.py --tokens")
+            item = items[rec["id"]]
+            counts = earlier_counts(item, units)
+            turn = len(item.get("history", []))
+            for (w, _, _, initial), g in word_gains(rec, "lp_nomem"):
+                kind = mention_kind(w, initial, names)
+                if kind is None:
+                    continue
+                lm = lemma(w)
+                recs.append(dict(video=rec["video"], kind=kind, m=1 + counts.get(lm, 0), turn=turn,
+                                 logf=float(np.log1p(freq.get(lm, 0))), gain=g, hit=lm in hyps.get(rec["id"], set()),
+                                 hit_base=(lm in base[rec["id"]]) if rec["id"] in base else None))
+    if not recs:
+        raise SystemExit("no content words or names found")
+    for kind in ("all", "content", "name"):
+        sel = [r for r in recs if kind == "all" or r["kind"] == kind]
+        by = defaultdict(lambda: defaultdict(list))
+        for r in sel:
+            by[mention_bucket(r["m"])][r["video"]].append(r["gain"])
+        show(f"memory gain per word by mention number ({kind} words), nats (log-prob with - without memory)",
+             [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b in
+              ("1st mention", "2nd mention", "3rd+ mention") if by[b]])
+    # regression with conversation bootstrap
+    vids = sorted({r["video"] for r in recs})
+    byv = defaultdict(list)
+    for r in recs:
+        byv[r["video"]].append(r)
+
+    def fit(rs):
+        X = np.array([[1.0, min(r["m"], 3), r["turn"], r["logf"]] for r in rs])
+        return ols(X, np.array([r["gain"] for r in rs]))
+    full = fit(recs)
+    rng = random.Random(0)
+    bs = []
+    for _ in range(a.n):
+        rs = [r for v in (rng.choice(vids) for _ in vids) for r in byv[v]]
+        if len(rs) > 4:
+            bs.append(fit(rs))
+    bs = np.array(bs)
+    print(f"\nregression: gain ~ mention index (1, 2, 3+) + turn index + log(1 + training frequency); "
+          f"{len(recs)} words, {len(vids)} conversations")
+    for k, name in enumerate(["intercept", "mention index", "turn index", "log frequency"]):
+        lo, hi = np.nanpercentile(bs[:, k], [2.5, 97.5]) if len(bs) else (float("nan"), float("nan"))
+        print(f"  {name:16s} {full[k]:+.4f}  [{lo:+.4f}, {hi:+.4f}]")
+    if any(r["hit_base"] is not None for r in recs):
+        print("\nterm recall (word appears in the translation), by mention number")
+        for b in ("1st mention", "2nd mention", "3rd+ mention"):
+            sel = [r for r in recs if mention_bucket(r["m"]) == b and r["hit_base"] is not None]
+            if sel:
+                print(f"  {b:14s} n {len(sel):5d}  with memory {np.mean([r['hit'] for r in sel]):.3f}  "
+                      f"without {np.mean([r['hit_base'] for r in sel]):.3f}")
+    return dict(coef=full.tolist(), n=len(recs))
+
+
 # ---------------------------------------------------------------------------------------------------------- attention
 def cmd_attention(a):
     rows = defaultdict(lambda: defaultdict(list))
@@ -359,7 +507,9 @@ def cmd_surprise(a):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains"])
+    ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains", "mentions"])
+    ap.add_argument("--baseline", help="mentions: eval dir of the no-memory model on the same targets (term recall)")
+    ap.add_argument("--n", type=int, default=1000, help="bootstrap samples")
     ap.add_argument("--eval", nargs="+", required=True)
     ap.add_argument("--units")
     ap.add_argument("--list")
@@ -367,7 +517,7 @@ def main(argv=None):
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])
     a = ap.parse_args(argv)
     return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise,
-                gains=cmd_gains)[a.what](a)
+                gains=cmd_gains, mentions=cmd_mentions)[a.what](a)
 
 
 if __name__ == "__main__":
