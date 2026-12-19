@@ -219,6 +219,11 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   Order (user): twin -> raw-5 -> hybrid; recent-raw count ablated later on dyadic.
 - **Reconstruction objective dropped (user, 2026-12-19):** never run (built for K-query pooling, superseded by raw frames);
   not used in ECHO or its ablations. Code stays (`recon_weight` 0 by default).
+- **One memory design for monologue and dialogue (user, 2026-12-19):** `configs/memory_echo.yaml` is the single source of
+  the ECHO memory (hybrid: 2 raw recent turns + Mamba-compressed older turns, 8 tokens each; **4 persistent tokens ON**,
+  user; no summary token). Used by `stage2b_openasl_hybrid_qwen` and, when stage 3 is prepared, by the dyadic ECHO
+  configs; the stage-3 ablations then change one thing at a time from it. rawmem2 / rawmem5 (no persistent tokens) are
+  OpenASL diagnostics.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

@@ -1,0 +1,16 @@
+# ECHO memory (user's design, 2026-12-19). ONE file for every ECHO run, monologue (OpenASL stage 2b) and dialogue
+# (dyadic stage 3), so the memory design is identical in both (user 2026-12-19: same design, for evidence across them).
+#  - the 2 nearest earlier turns as raw frames (video marker + learned self/partner and distance markers)
+#  - every older turn: 8 tokens from a bidirectional Mamba over its frames (FrameCompressor, BIMBA-style)
+#  - 4 persistent tokens in front of the memory (Titans, behrouz2024titans; on: user 2026-12-19)
+#  - no single summary token over all turns (state none; stage-3 ablation: + Titans / Mamba summary)
+model:
+  memory:
+    entry_mode: hybrid
+    raw_turns: 2
+    compress_tokens: 8
+    compressor_dim: 256
+    compressor_layers: 1
+    compressor_impl: official   # mamba_ssm; fallback ssd = Mamba-2 in plain PyTorch (model/ssd.py)
+    state: none
+    n_persistent: 4

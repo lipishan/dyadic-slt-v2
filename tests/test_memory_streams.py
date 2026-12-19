@@ -508,8 +508,9 @@ def test_frame_compressor_tokens_order_padding_and_direction(impl):
         assert seq.shape == (10, 8) and qpos == [2, 6, 9]                     # pieces of 2, 3, 2 frames
 
 
-@pytest.mark.parametrize("kind,impl", [("t5", "torch"), ("qwen", "torch"), ("t5", "ssd"), ("qwen", "ssd")])
-def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind, impl):
+@pytest.mark.parametrize("kind,impl,n_pers", [("t5", "torch", 0), ("qwen", "torch", 0), ("t5", "ssd", 2),
+                                             ("qwen", "ssd", 2)])
+def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind, impl, n_pers):
     """entry_mode hybrid, raw_turns 1: the nearest turn enters as its frames (video marker), the older turn as M
     compressed tokens (memory marker), farthest first; same scores alone and in a batch; trains under bf16 with
     gradients into the compressor; reconstruction works on the compressed turn."""
@@ -517,7 +518,7 @@ def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind, impl):
     ds = dataset(tmp_path, mem_texts=TEXTS)
     torch.manual_seed(0)
     m = Translator(config(kind, video_mode="streams", recon_weight=1.0,
-                          memory=dict(state="none", n_persistent=0, entry_mode="hybrid", raw_turns=1,
+                          memory=dict(state="none", n_persistent=n_pers, entry_mode="hybrid", raw_turns=1,
                                       compress_tokens=2, compressor_dim=8, compressor_impl=impl)),
                    tokenizer(kind), streams_module=FakeStreams()).eval()
     b = collate([ds[0]])
@@ -525,6 +526,8 @@ def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind, impl):
         prefix, pmask, layout, info = m.prefix(b)
         codes = layout[0][pmask[0]].tolist()
         assert [c for c in codes if c >= 0] == [1, 1, 0, 0, 0] and codes.count(VIDEO) == 6   # entry 0 = A__3 (3 frames)
+        from model.translator import PERSISTENT
+        assert codes[:n_pers] == [PERSISTENT] * n_pers and codes.count(PERSISTENT) == n_pers
         u = b["mem_units"][0]                                                   # A__3, the nearest turn
         y = m.video.streams(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
                             torch.ones(1, 3, dtype=torch.bool))[0]
