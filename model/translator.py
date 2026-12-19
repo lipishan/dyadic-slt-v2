@@ -284,7 +284,7 @@ class Translator(nn.Module):
         if E and self.memory.core is not None:
             codes.append(STATE)
         if E and self.memory.use_bank:
-            codes += list(range(E - 1, -1, -1))                  # bank is farthest -> nearest
+            codes += [e for e in range(E - 1, -1, -1) for _ in range(self.memory.n_queries)]   # farthest -> nearest
         codes = torch.tensor(codes, device=dev, dtype=torch.long).unsqueeze(0).expand(tok.shape[0], -1)
         return tok + self.type_emb.weight[0], mask, codes, info
 

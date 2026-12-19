@@ -261,19 +261,22 @@ def test_segment_pool_accepts_bf16_frames_and_returns_fp32():
     """2b crash 2026-12-16: under bf16 autocast the pooled frames were bf16 and the weights fp32 (index_add error)."""
     from model.memory import AttnPool, segment_pool
     torch.manual_seed(0)
-    pool, x = AttnPool(16), torch.randn(9, 16)
     seg = torch.tensor([0, 0, 0, 1, 1, 2, 2, 2, 2])
-    ref, _ = segment_pool(pool, x, seg, 3)
-    out, a = segment_pool(pool, x.bfloat16(), seg, 3)
-    assert out.dtype == torch.float32 and a.dtype == torch.float32
-    assert torch.allclose(out, ref, atol=0.05)
+    for K in (1, 4):                                                        # one query, and K queries (2026-12-18)
+        pool, x = AttnPool(16, K), torch.randn(9, 16)
+        ref, _ = segment_pool(pool, x, seg, 3)
+        out, a = segment_pool(pool, x.bfloat16(), seg, 3)
+        assert out.dtype == torch.float32 and a.dtype == torch.float32
+        assert out.shape == ((3, 16) if K == 1 else (3, K, 16)) and torch.allclose(out, ref, atol=0.05)
+        same, _ = pool(x.view(1, 9, 16)[:, :3], torch.ones(1, 3, dtype=torch.bool))     # segment 0 by AttnPool
+        assert torch.allclose(same[0], ref[0], atol=1e-5)
 
 
 @pytest.mark.parametrize("kind", ["t5", "qwen"])
-@pytest.mark.parametrize("state", ["mamba", "mts", "gru", "titans"])
-def test_memory_runs_in_fp32_and_shubert_keeps_the_callers_autocast(tmp_path, kind, state):
+@pytest.mark.parametrize("state,K", [("mamba", 1), ("mts", 1), ("gru", 1), ("titans", 1), ("mamba", 8)])
+def test_memory_runs_in_fp32_and_shubert_keeps_the_callers_autocast(tmp_path, kind, state, K):
     ds = dataset(tmp_path)
-    m = model(kind, state=state).train()
+    m = model(kind, state=state, n_queries=K).train()
     b = collate([ds[0], ds[1]])
     seen = {}
     def note(key):
@@ -309,10 +312,11 @@ def test_hide_streams_zeroes_only_the_current_clip(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["t5", "qwen"])
-def test_check_memory_use_streams(tmp_path, kind):
+@pytest.mark.parametrize("K", [1, 3])
+def test_check_memory_use_streams(tmp_path, kind, K):
     """eval/check_memory_use.py on memory read through SHuBERT: entries captured, attention shares, NLL, gradients."""
     from eval.check_memory_use import check
-    m = model(kind)
+    m = model(kind, n_queries=K)
     own, swap, none = dataset(tmp_path), dataset(tmp_path, swap_memory=True), dataset(tmp_path, memory=False)
     r = check(m, own, swap, none, batch_size=2, grad_batches=1, bf16=False, log=lambda *a, **k: None)
     assert r["entries"] == 3 and 0 < r["content_diversity"] <= 1 and r["content_ratio"] > 0
@@ -321,3 +325,32 @@ def test_check_memory_use_streams(tmp_path, kind):
     assert r["nll"]["own"] != r["nll"]["none"]
     assert r["grad"]["memory pool"]["grad"] > 0 and r["grad"]["memory core"]["grad"] > 0
     assert not hasattr(m.memory.__dict__, "frame_entries") and "frame_entries" not in m.memory.__dict__
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_k_queries_over_frames(tmp_path, kind):
+    """n_queries 3: each entry = 3 attention averages over all frames of its units (one per query), checked by hand;
+    the prefix layout repeats each entry's code 3 times; a sample scores the same alone and in a batch."""
+    ds = dataset(tmp_path)
+    m = model(kind, n_queries=3)
+    b = collate([ds[0]])
+    with torch.no_grad():
+        v, _ = m.memory.frame_entries(b["mem_units"], b["mem_unit_entry"], 2)
+        assert v.shape == (2, 3, m.memory.d_model)
+        enc = m.video.streams
+        layers = [enc(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
+                      torch.ones(1, u["face"].shape[0], dtype=torch.bool))[0] for u in b["mem_units"][1:]]
+        x = m.video.adapter(m.video.mix(torch.cat(layers, 1).unsqueeze(0)))[0]
+        p = m.memory.pool
+        for j in range(3):
+            a = torch.softmax(p.k(x) @ p.q[j] / x.shape[-1] ** 0.5, 0)
+            assert torch.allclose(v[1, j], (a.unsqueeze(-1) * x).sum(0), atol=1e-5)
+        from model.translator import STATE
+        _, pmask, layout, _ = m.prefix(b)
+        codes = layout[0][pmask[0]].tolist()
+        bank = [c for c in codes if c >= 0]
+        assert bank == [1, 1, 1, 0, 0, 0] and codes.count(STATE) == 1
+        both = collate([ds[0], ds[1]])
+        one = m.score(collate([ds[0]]))["logp"]
+        two = m.score(both)["logp"]
+        assert torch.allclose(one, two[:1], atol=1e-4)

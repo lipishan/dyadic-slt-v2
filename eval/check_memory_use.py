@@ -79,10 +79,11 @@ def check(model, own, swap, none, batch_size=2, grad_batches=4, label_smoothing=
 
     def fe(units, unit_entry, n_entries):
         out, a = orig_fe(units, unit_entry, n_entries)
-        cap["content"] = out.detach().float()
+        cap["content"] = (out.mean(1) if out.dim() == 3 else out).detach().float()     # K queries: mean
         return out, a
     mem.frame_entries = fe
-    hook = mem.pool.register_forward_hook(lambda m, i, o: cap.__setitem__("content", o[0].detach().float()))
+    hook = mem.pool.register_forward_hook(lambda m, i, o: cap.__setitem__(
+        "content", (o[0].mean(1) if o[0].dim() == 3 else o[0]).detach().float()))
 
     res = dict(content=[], clips=[], content_ratio=[], norms={k: [] for k in KINDS},
                attn={k: 0.0 for k in KINDS}, attn_pos={k: 0.0 for k in KINDS}, attn_n=0)

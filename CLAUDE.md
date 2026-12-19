@@ -188,6 +188,10 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   arrive, but memory gap +0.003, attention per bank entry 12x below a video frame). Stopped after epoch 3. Decision
   (user): option A = `stage2b_openasl_memonly_qwen` (only memory.* trained, rest frozen at 2a, lr 1e-3; no twin:
   stage-3 no-memory starts from 2a). If its memory gap stays ~0: go to stage 3 directly (option C).
+- **Memory design fix (user, 2026-12-18):** the 2b memory squeezed each earlier sentence into ONE attention-pooled vector
+  and ran Mamba over those vectors (not over frames, as the user had intended). New option `memory.n_queries` K: K learned
+  queries per earlier turn -> K bank tokens per turn (Perceiver Resampler / Q-Former style); first test
+  `stage2b_openasl_memonly_k8_qwen` (K 8). Mamba over frames (user's design) needs `mamba_ssm` (not installed yet).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

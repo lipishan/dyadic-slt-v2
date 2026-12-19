@@ -337,3 +337,11 @@ def test_memory_only_gold_text_config_and_training(tmp_path):
     train.main([cfg, "--seed", "1"])
     b = torch.load(f"{root}/runs/gt_s1/best/model.pt", weights_only=False)["state"]
     assert any(k.startswith("memory.text_pool") for k in b)
+
+
+def test_memory_only_k8_config():
+    c = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_k8_qwen.yaml"))
+    m = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_qwen.yaml"))
+    assert c["model"]["memory"]["n_queries"] == 8 and c["model"]["train_only_memory"] is True
+    assert {k: v for k, v in c["model"]["memory"].items() if k != "n_queries"} == m["model"]["memory"]
+    assert c["train"] == m["train"] and c["data"] == m["data"]

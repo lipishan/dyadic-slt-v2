@@ -133,3 +133,20 @@ def test_ablations():
     empty = {k: v[:, :0] for k, v in batch().items()}
     tok, mask, _ = make(n_persistent=2)(**empty)
     assert tok.shape == (3, 2, D) and mask.all()
+
+
+def test_k_queries_give_k_tokens_per_entry_in_order_and_ignore_padding():
+    """n_queries K (2026-12-18): K bank tokens per entry, side by side, farthest entry first; padding changes nothing."""
+    m = make(n_persistent=2, n_queries=3)
+    b = batch()
+    tok, mask, info = m(**b)
+    E = b["mem_mask"].shape[1]
+    assert tok.shape == (3, 2 + 1 + 3 * E, D) and info["entry_vectors"].shape == (3, E, D)
+    assert mask[:, 3:].tolist() == [[x for x in row.flip(0).tolist() for _ in range(3)] for row in b["mem_mask"]]
+    assert info["piece_attn"].shape == b["mem_piece_mask"].shape
+    k1 = make(n_persistent=2)
+    assert k1(**b)[0].shape == (3, 2 + 1 + E, D) and k1.pool.q.dim() == 1      # K = 1: earlier checkpoints still load
+    b2 = batch(n_entries=(1, 2, 0))
+    t1, m1, _ = m(**b2)
+    t2, m2, _ = m(**{k: v[:, :2] for k, v in b2.items()})
+    assert torch.allclose(t1[m1], t2[m2], atol=1e-5)

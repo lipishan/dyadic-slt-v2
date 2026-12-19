@@ -20,6 +20,9 @@ Optionally the English of each earlier turn (token ids, B, E, Lt) for the text-m
 5. Persistent tokens (behrouz2024titans): `n_persistent` learned tokens, the same for every input, placed first.
 6. Memory dropout (training only): each earlier turn is dropped with probability `entry_dropout`.
 
+n_queries K (default 1): K learned queries per earlier turn -> K bank tokens per turn (side by side); the compressed
+state reads the mean of a turn's K vectors.
+
 Output: tokens (B, N, d_model), mask (B, N) in the order [persistent][state][bank, farthest -> nearest], and info:
 piece_attn (B, E, P), surprise (B, E; titans core), entry_vectors (B, E, d) - all nearest first, for the analyses.
 """
@@ -30,18 +33,23 @@ from model.state_cores import make_core
 
 
 class AttnPool(nn.Module):
-    """One learned query attends over a set (a turn's pieces or tokens) -> one vector."""
+    """Learned queries attend over a set (a turn's frames, pieces or tokens). n_queries 1 -> one vector (q of shape
+    (d,), as in earlier checkpoints); n_queries K > 1 -> K vectors (q (K, d); Perceiver-Resampler / Q-Former style,
+    alayrac2022flamingo, li2023blip2; user 2026-12-18 after one vector per turn went unused in 2b)."""
 
-    def __init__(self, d):
+    def __init__(self, d, n_queries=1):
         super().__init__()
-        self.q = nn.Parameter(torch.randn(d) * d ** -0.5)
+        self.n_queries = n_queries
+        self.q = nn.Parameter(torch.randn(d) * d ** -0.5 if n_queries == 1 else torch.randn(n_queries, d) * d ** -0.5)
         self.k = nn.Linear(d, d)
 
-    def forward(self, x, mask):                                   # x (N, P, d), mask (N, P)
-        s = self.k(x) @ self.q / x.shape[-1] ** 0.5
-        s = s.masked_fill(~mask, float("-inf"))
+    def forward(self, x, mask):                    # x (N, P, d), mask (N, P) -> (N, d) or (N, K, d); weights (N, [K,] P)
+        q = self.q.view(-1, x.shape[-1]).to(x.dtype)                       # (K, d)
+        s = (self.k(x) @ q.t() / x.shape[-1] ** 0.5).transpose(1, 2)      # (N, K, P)
+        s = s.masked_fill(~mask.unsqueeze(1), float("-inf"))
         a = torch.softmax(s, -1).nan_to_num(0.0)                 # rows with nothing -> all zeros
-        return (a.unsqueeze(-1) * x).sum(1), a
+        out = a @ x                                                        # (N, K, d)
+        return (out[:, 0], a[:, 0]) if self.q.dim() == 1 else (out, a)
 
 
 STREAM_KEYS = ("face", "left_hand", "right_hand", "body")
@@ -49,21 +57,26 @@ STREAM_KEYS = ("face", "left_hand", "right_hand", "body")
 
 def segment_pool(pool, x, seg, n_seg):
     """Attention pooling over variable-length segments without padding: x (F, d) frames, seg (F,) segment index.
-    Same maths as AttnPool (one learned query, softmax over a segment's frames). -> (n_seg, d), weights (F,)"""
+    Same maths as AttnPool (learned queries, softmax over a segment's frames). -> (n_seg, d) and weights (F,) for one
+    query; (n_seg, K, d) and (F, K) for K queries."""
     x = x.float()                     # fp32 throughout (under bf16 autocast exp() returns fp32: mixed types, 2026-12-16)
-    s = pool.k(x) @ pool.q.float() / x.shape[-1] ** 0.5
-    m = torch.full((n_seg,), float("-inf"), device=x.device, dtype=s.dtype).scatter_reduce(0, seg, s, "amax")
+    q = pool.q.float().view(-1, x.shape[-1])                                   # (K, d)
+    K = q.shape[0]
+    s = pool.k(x) @ q.t() / x.shape[-1] ** 0.5                                 # (F, K)
+    m = torch.full((n_seg, K), float("-inf"), device=x.device, dtype=s.dtype).scatter_reduce(
+        0, seg.unsqueeze(1).expand(-1, K), s, "amax")
     e = torch.exp(s - m[seg])
-    z = torch.zeros(n_seg, device=x.device, dtype=e.dtype).index_add(0, seg, e)
-    a = e / z[seg]
-    out = torch.zeros(n_seg, x.shape[-1], device=x.device, dtype=x.dtype).index_add(0, seg, a.unsqueeze(-1) * x)
-    return out, a
+    z = torch.zeros(n_seg, K, device=x.device, dtype=e.dtype).index_add(0, seg, e)
+    a = e / z[seg]                                                             # (F, K)
+    out = torch.zeros(n_seg, K, x.shape[-1], device=x.device, dtype=x.dtype).index_add(
+        0, seg, a.unsqueeze(-1) * x.unsqueeze(1))
+    return (out[:, 0], a[:, 0]) if pool.q.dim() == 1 else (out, a)
 
 
 class Memory(nn.Module):
     def __init__(self, mix, adapter, d_model=768, state="mamba", use_bank=True, bank_cap=None, n_persistent=4,
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
-                 mem_chunk_frames=32000, **core_kw):
+                 mem_chunk_frames=32000, n_queries=1, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -76,7 +89,9 @@ class Memory(nn.Module):
         self.mem_chunk_frames = mem_chunk_frames
         self.content = content
         self.text_embed = text_embed                               # the decoder's embedding layer (not owned here)
-        self.pool = AttnPool(d_model)
+        # vectors per earlier turn (video content); text content keeps one pooled vector per turn
+        self.n_queries = n_queries if content != "text" else 1
+        self.pool = AttnPool(d_model, self.n_queries)
         if content != "video":
             self.text_in = nn.Linear(text_dim or d_model, d_model)
             self.text_pool = AttnPool(d_model)
@@ -148,26 +163,27 @@ class Memory(nn.Module):
     def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
                 unit_entry=None):
         B, E = mem_mask.shape
-        v = torch.zeros(B, E, self.d_model, device=mem_mask.device)
+        K = self.n_queries
+        v = torch.zeros(B, E, K, self.d_model, device=mem_mask.device)    # K vectors per entry (K = 1: one)
         attn = None
         if self.content in ("video", "video+text") and units is not None:
             pv, attn = self.frame_entries(units, unit_entry.to(mem_mask.device), B * E)
-            v = v + pv.reshape(B, E, -1).to(v.dtype)
+            v = v + pv.reshape(B, E, K, -1).to(v.dtype)
         elif self.content in ("video", "video+text"):
             L, P, D = mem.shape[2:]
             x = self.adapter(self.mix(mem.reshape(B * E, L, P, D)))           # (B*E, P, d)
             pv, attn = self.pool(x, piece_mask.reshape(B * E, P))
-            v = v + pv.reshape(B, E, -1)
-            attn = attn.reshape(B, E, P)
+            v = v + pv.reshape(B, E, K, -1)
+            attn = attn.reshape(B, E, -1, P).mean(2)                          # (B, E, P): mean over the queries
         if self.content in ("video+text", "text"):
             if text_ids is None:
                 raise ValueError(f"memory content '{self.content}' needs mem_text_ids in the batch")
             Lt = text_ids.shape[-1]
             t = self.text_in(self.text_embed(text_ids.reshape(B * E, Lt)).float())
             pt, _ = self.text_pool(t, text_mask.reshape(B * E, Lt))
-            v = v + pt.reshape(B, E, -1)
-        v = v + self.rel(rel) + self.dist(dist.clamp(max=self.max_dist - 1))
-        return self.norm(v) * mem_mask.unsqueeze(-1), attn
+            v = v + pt.reshape(B, E, 1, -1)
+        v = v + (self.rel(rel) + self.dist(dist.clamp(max=self.max_dist - 1))).unsqueeze(2)
+        return self.norm(v) * mem_mask[:, :, None, None], attn                   # (B, E, K, d)
 
     def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
                 mem_units=None, mem_unit_entry=None, **_):
@@ -191,8 +207,10 @@ class Memory(nn.Module):
         if mem_mask.shape[1] > 0:
             if self.training and self.entry_dropout > 0:
                 mem_mask = mem_mask & (torch.rand(mem_mask.shape, device=dev) >= self.entry_dropout)
-            v, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
-                                   mem_units, mem_unit_entry)
+            vk, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
+                                    mem_units, mem_unit_entry)                 # (B, E, K, d)
+            K = vk.shape[2]
+            v = vk.mean(2)                         # one vector per entry: input of the compressed state, analyses
             info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask)
             if self.core is not None:
                 E = v.shape[1]
@@ -212,8 +230,8 @@ class Memory(nn.Module):
                 keep = mem_mask.clone()
                 if self.bank_cap:
                     keep &= (mem_mask.long().cumsum(1) <= self.bank_cap)    # nearest real entries first
-                tokens.append(v.flip(1))                                    # farthest -> nearest (nearest next to video)
-                masks.append(keep.flip(1))
+                tokens.append(vk.flip(1).reshape(B, -1, vk.shape[-1]))      # farthest -> nearest (nearest next to video),
+                masks.append(keep.flip(1).repeat_interleave(K, 1))          # the K tokens of an entry side by side
         if not tokens:
             return torch.zeros(B, 0, self.d_model, device=dev), torch.zeros(B, 0, dtype=torch.bool, device=dev), info
         return torch.cat(tokens, 1), torch.cat(masks, 1), info

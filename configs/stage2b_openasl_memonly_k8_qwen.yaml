@@ -1,0 +1,7 @@
+# Stage 2b memory-only with 8 learned queries per earlier sentence (user 2026-12-18): as stage2b_openasl_memonly_qwen,
+# but each earlier sentence gives 8 memory tokens instead of one (Perceiver-Resampler / Q-Former style), because one
+# attention-pooled vector per sentence went unused in 2b. 64 earlier sentences -> 512 bank tokens per target.
+base: stage2b_openasl_memonly_qwen.yaml
+model:
+  memory:
+    n_queries: 8
