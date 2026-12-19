@@ -1,0 +1,11 @@
+# Diagnostic (user 2026-12-18): as stage2b_openasl_memonly_qwen, but each memory entry is the GOLD English of the
+# earlier sentence (oracle; attention-pooled to one vector per sentence, as the text-memory ablations), not its video.
+# Question: does OpenASL context help at all when the memory holds the exact earlier words?
+#   clear memory gap -> context is useful and the video memory is the bottleneck; ~0 -> little to gain on OpenASL news
+#   (or one pooled vector per sentence loses the words; the plain-token check would separate the two).
+base: stage2b_openasl_memonly_qwen.yaml
+data:
+  mem_texts: data-bin/openasl/lists/openasl_units.csv
+model:
+  memory:
+    content: text

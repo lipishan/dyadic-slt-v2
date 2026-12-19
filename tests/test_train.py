@@ -317,3 +317,23 @@ def test_memory_only_config():
     assert c["model"]["train_only_memory"] is True and c["model"]["memory"] == m["model"]["memory"]
     assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s1/best" and c["train"]["lr"] == 1e-3
     assert c["data"] == m["data"] and c["train"]["patience"] == 3
+
+
+def test_memory_only_gold_text_config_and_training(tmp_path):
+    c = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_goldtext_qwen.yaml"))
+    m = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_qwen.yaml"))
+    assert c["model"]["memory"]["content"] == "text" and c["data"]["mem_texts"] == "data-bin/openasl/lists/openasl_units.csv"
+    assert c["model"]["train_only_memory"] is True and c["train"] == m["train"]
+    assert {k: v for k, v in c["model"]["memory"].items() if k != "content"} == \
+        {k: v for k, v in m["model"]["memory"].items() if k != "content"}
+    import torch
+    train = load_train()
+    root = make_data(str(tmp_path))
+    train.main([write_config(root, "full", memory=True), "--seed", "1"])
+    cfg = write_config(root, "gt", memory=dict(state="mamba", n_persistent=2, content="text"),
+                       extra=dict(model=dict(train_only_memory=True),
+                                  data=dict(mem_texts=f"{root}/lists/units.csv"),
+                                  train=dict(init_from=f"{root}/runs/full_s1/best")))
+    train.main([cfg, "--seed", "1"])
+    b = torch.load(f"{root}/runs/gt_s1/best/model.pt", weights_only=False)["state"]
+    assert any(k.startswith("memory.text_pool") for k in b)
