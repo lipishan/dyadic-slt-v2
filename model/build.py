@@ -74,15 +74,19 @@ def memory_tokens(cfg, ds):
     towards the batch budget like the clip's own frames. None for other memories (a few tokens per turn: not counted,
     as before)."""
     mem = (cfg.get("model") or {}).get("memory") or {}
-    if mem.get("entry_mode") != "merge" or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
+    mode = mem.get("entry_mode")
+    if mode not in ("merge", "hybrid") or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
         return None
     M = mem.get("merge_tokens")
     out = []
     for i in range(len(ds)):
         n = 0
-        for h in ds.history(i):
+        for j, h in enumerate(ds.history(i)):                          # nearest first
             f = sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index)
-            n += f if M is None else min(f, M)
+            if mode == "hybrid":                                       # recent turns raw, older ones compressed
+                n += f if j < mem.get("raw_turns", 2) else (mem.get("compress_tokens", 8) if f else 0)
+            else:
+                n += f if M is None else min(f, M)
         out.append(n)
     return out
 

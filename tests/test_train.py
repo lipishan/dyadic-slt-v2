@@ -40,6 +40,8 @@ def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(pa
         mc = dict(mem)
         if mc.get("state_impl") == "official":
             mc["state_impl"] = "torch"                              # mamba_ssm not installed in tests
+        if mc.get("compressor_impl") == "official":
+            mc["compressor_impl"] = "torch"
         text = mc.get("content", "video") != "video"
         if text:
             assert cfg["data"].get("mem_texts")
@@ -383,3 +385,14 @@ def test_no_pooling_configs():
     assert raw["model"]["memory"]["state"] == "none" and raw["model"]["memory"]["n_persistent"] == 0
     assert m16["model"]["memory"]["merge_tokens"] == 16 and m16["data"]["max_history"] == full["data"]["max_history"]
     assert m16["model"]["memory"]["state"] == "mamba"
+
+
+def test_rawmem5_and_hybrid_configs():
+    raw2 = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_rawmem2_qwen.yaml"))
+    raw5 = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_rawmem5_qwen.yaml"))
+    hy = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_qwen.yaml"))
+    assert raw5["data"]["max_history"] == 5 and raw5["model"] == raw2["model"] and raw5["train"] == raw2["train"]
+    m = hy["model"]["memory"]
+    assert m["entry_mode"] == "hybrid" and m["raw_turns"] == 2 and m["compress_tokens"] == 8
+    assert m["compressor_impl"] == "official" and m["state"] == "none" and m["n_persistent"] == 0
+    assert hy["data"]["max_history"] == 64 and hy["train"] == raw2["train"] and not hy["model"].get("train_only_memory")

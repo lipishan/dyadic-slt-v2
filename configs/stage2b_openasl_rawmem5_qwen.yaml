@@ -1,0 +1,6 @@
+# Stage 2b, raw frames of the 5 nearest earlier sentences (user 2026-12-19): as stage2b_openasl_rawmem2_qwen with
+# max_history 5. Question: do sentences beyond the nearest 2 help at all on OpenASL? (If not, a compressor for older
+# turns can only show its value on dyadic data.)
+base: stage2b_openasl_rawmem2_qwen.yaml
+data:
+  max_history: 5

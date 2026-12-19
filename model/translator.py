@@ -285,19 +285,26 @@ class Translator(nn.Module):
         codes = [PERSISTENT] * n_p
         if E and self.memory.core is not None:
             codes.append(STATE)
+        frame = [False] * len(codes)
         if E and self.memory.use_bank:
-            L = info.get("tokens_per_entry", self.memory.n_queries)
-            codes += [e for e in range(E - 1, -1, -1) for _ in range(L)]     # farthest -> nearest, L tokens each
+            if "bank_codes" in info:                                     # hybrid: older compressed, recent raw frames
+                codes += info["bank_codes"]
+                frame += info["bank_is_frame"]
+            else:
+                L = info.get("tokens_per_entry", self.memory.n_queries)
+                bank = [e for e in range(E - 1, -1, -1) for _ in range(L)]   # farthest -> nearest, L tokens each
+                codes += bank
+                frame += [self.memory.entry_mode == "merge"] * len(bank)
         codes = torch.tensor(codes, device=dev, dtype=torch.long).unsqueeze(0).expand(tok.shape[0], -1)
-        return tok + self.mem_type(codes >= 0), mask, codes, info
+        frame = torch.tensor(frame, device=dev, dtype=torch.bool).unsqueeze(0).expand(tok.shape[0], -1)
+        return tok + self.mem_type(frame), mask, codes, info
 
-    def mem_type(self, is_bank):
-        """Type marker for memory positions: memory type everywhere, except bank tokens of entry_mode 'merge', which
-        are earlier frames and get the video marker (they then look like video; learned markers tell them apart)."""
+    def mem_type(self, is_frame):
+        """Type marker for memory positions: the memory marker, except where a memory token is an earlier FRAME
+        (entry_mode merge, and the raw recent turns of hybrid), which gets the video marker (it then looks like video;
+        learned self/partner and distance markers tell them apart)."""
         t0, t1 = self.type_emb.weight[0], self.type_emb.weight[1]
-        if self.memory is None or self.memory.entry_mode != "merge":
-            return t0
-        return torch.where(is_bank.unsqueeze(-1), t1, t0)
+        return torch.where(is_frame.unsqueeze(-1), t1, t0)
 
     def prefix(self, batch):
         """-> prefix (B, S, d), mask (B, S), layout codes (B, S), memory info. Real positions packed together:
@@ -359,14 +366,18 @@ class Translator(nn.Module):
         if vk is None or texts is None:
             return None
         R = self.cfg["recon_entries"]
-        sel = [(b, e) for b in range(vk.shape[0]) for e in range(min(R, vk.shape[1]))
-               if mm[b, e] and e < len(texts[b]) and texts[b][e]]       # nearest first; dropped / empty entries out
+        has = info["entry_token_mask"].any(-1) & mm                         # hybrid: only the compressed entries
+        sel = []
+        for b in range(vk.shape[0]):                                        # the R nearest usable entries per target
+            es = [e for e in range(vk.shape[1]) if has[b, e] and e < len(texts[b]) and texts[b][e]]
+            sel += [(b, e) for e in es[:R]]
         if not sel:
             return None
         bi = torch.tensor([b for b, _ in sel], device=vk.device)
         ei = torch.tensor([e for _, e in sel], device=vk.device)
         pmask = info["entry_token_mask"][bi, ei]                           # (N, L)
-        prefix = vk[bi, ei] + self.mem_type(pmask)                         # (N, L, d), as in the full prefix
+        frame = pmask if self.memory.entry_mode == "merge" else torch.zeros_like(pmask)
+        prefix = vk[bi, ei] + self.mem_type(frame)                         # (N, L, d), as in the full prefix
         ids, idmask = self.decoder.labels([texts[b][e] for b, e in sel], self.cfg["max_target_tokens"])
         ids, idmask = ids.to(vk.device), idmask.to(vk.device)
         lp, _, _, _ = self.decoder.token_logp(prefix, pmask, ids, idmask)

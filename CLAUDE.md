@@ -204,6 +204,15 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   Configs (everything trains, from 2a): `stage2b_openasl_rawmem2_qwen` (raw frames of the 2 nearest sentences, no state,
   no persistent tokens; decisive test, stop by step 3,000 if memory_gap ~0) and `stage2b_openasl_merge16_qwen` (16 merged
   tokens per sentence, all history, Mamba state).
+- **Raw frames work (2026-12-19):** `stage2b_openasl_rawmem2_qwen` (2 nearest sentences raw): memory_gap 0.07-0.11 all
+  through training; OpenASL valid CXMI 0.062 [0.050, 0.073] (62% of sentences better; ~0 without earlier sentences); vs 2a
+  BLEU-4 -1.6, NLL/word +0.07 (2b training overfits: best epoch 1, valid 1.830 vs 2a 1.793). Twin running.
+- **ECHO hybrid memory (user's design, 2026-12-19; deep review = related-work point 13):** `entry_mode: hybrid`: the
+  `raw_turns` nearest turns as raw frames; every OLDER turn compressed to `compress_tokens` tokens by `FrameCompressor`
+  (bidirectional Mamba over the older turns' frames, oldest first, query tokens interleaved per turn, outputs at query
+  positions; BIMBA-style). Needs mamba_ssm (`compressor_impl: official`). Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
+  nearest; does older context help on OpenASL?) and `stage2b_openasl_hybrid_qwen` (raw 2 + compressed older, up to 64).
+  Order (user): twin -> raw-5 -> hybrid; recent-raw count ablated later on dyadic.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

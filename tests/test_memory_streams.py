@@ -484,3 +484,70 @@ def test_merge_memory_frames_count_in_the_batch_budget(tmp_path):
     assert memory_tokens(raw, dataset(tmp_path, memory=False)) is None
     s = LengthBatches(ds, 16, 40, shuffle=False, extra_lens=memory_tokens(raw, ds))
     assert s.lengths == [6 + 15, 8 + 4]
+
+
+def test_frame_compressor_tokens_order_padding_and_direction():
+    """FrameCompressor (2026-12-19): M tokens per older turn; a target's tokens do not depend on what else is in the
+    batch (padding); the scan runs both ways inside a target's history; turns of other targets never mix in."""
+    from model.memory import FrameCompressor
+    torch.manual_seed(0)
+    c = FrameCompressor(16, d=8, M=3, layers=1, impl="torch").eval()
+    a = [torch.randn(7, 16), torch.randn(2, 16)]                               # target 0: two turns, oldest first
+    b = [torch.randn(11, 16)]
+    with torch.no_grad():
+        both = c([a, b])
+        alone = c([a])
+        assert len(both[0]) == 2 and both[0][0].shape == (3, 16) and len(both[1]) == 1
+        assert all(torch.allclose(x, y, atol=1e-5) for x, y in zip(both[0], alone[0]))
+        a2 = [a[0], a[1] + 1.0]                                               # change the NEWER turn of target 0
+        out2 = c([a2, b])
+        assert not torch.allclose(out2[0][0], both[0][0])                      # backward scan: older turn sees it
+        assert torch.allclose(out2[1][0], both[1][0], atol=1e-6)               # other target unchanged
+        seq, qpos = c.interleave(torch.randn(7, 8))
+        assert seq.shape == (10, 8) and qpos == [2, 6, 9]                     # pieces of 2, 3, 2 frames
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind):
+    """entry_mode hybrid, raw_turns 1: the nearest turn enters as its frames (video marker), the older turn as M
+    compressed tokens (memory marker), farthest first; same scores alone and in a batch; trains under bf16 with
+    gradients into the compressor; reconstruction works on the compressed turn."""
+    from model.translator import Translator, VIDEO
+    ds = dataset(tmp_path, mem_texts=TEXTS)
+    torch.manual_seed(0)
+    m = Translator(config(kind, video_mode="streams", recon_weight=1.0,
+                          memory=dict(state="none", n_persistent=0, entry_mode="hybrid", raw_turns=1,
+                                      compress_tokens=2, compressor_dim=8)),
+                   tokenizer(kind), streams_module=FakeStreams()).eval()
+    b = collate([ds[0]])
+    with torch.no_grad():
+        prefix, pmask, layout, info = m.prefix(b)
+        codes = layout[0][pmask[0]].tolist()
+        assert [c for c in codes if c >= 0] == [1, 1, 0, 0, 0] and codes.count(VIDEO) == 6   # entry 0 = A__3 (3 frames)
+        u = b["mem_units"][0]                                                   # A__3, the nearest turn
+        y = m.video.streams(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
+                            torch.ones(1, 3, dtype=torch.bool))[0]
+        frames = m.video.adapter(m.video.mix(y.unsqueeze(0)))[0] + m.type_emb.weight[1]
+        bank = prefix[0][pmask[0] & (layout[0] >= 0)]
+        assert torch.allclose(bank[2:], frames, atol=1e-5)
+        assert info["entry_token_mask"][0].tolist() == [[False, False], [True, True]]
+        one = m.score(collate([ds[0]]))["logp"]
+        two = m.score(collate([ds[0], ds[1]]))["logp"]
+        assert torch.allclose(one, two[:1], atol=1e-4)
+        both = collate([ds[0], ds[1]])
+        assert m.recon_nll(both, m.score(both)["info"]) is not None
+    m.train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"]) and m.memory.compressor.q.grad.abs().sum() > 0
+    assert m.memory.compressor.bwd[0].out_proj.weight.grad.abs().sum() > 0
+
+
+def test_hybrid_memory_counts_in_the_batch_budget(tmp_path):
+    from model.build import memory_tokens
+    ds = dataset(tmp_path)
+    cfg = dict(model=dict(memory=dict(entry_mode="hybrid", raw_turns=1, compress_tokens=2)))
+    assert memory_tokens(cfg, ds) == [3 + 2, 4]                                 # A__4: A__3 raw + 1 older turn x 2
+    with pytest.raises(ValueError):
+        model("t5", entry_mode="hybrid", content="video+text")

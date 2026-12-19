@@ -105,10 +105,83 @@ def merge_segments(y, seg, n_seg, M):
     return tok, mask
 
 
+class FrameCompressor(nn.Module):
+    """Mamba over the FRAMES of the older earlier turns (user's design, 2026-12-19; BIMBA-style, islam2025bimba).
+    Per target, the older turns are read in time order (oldest first). Inside each turn, M query tokens are
+    interleaved at regular intervals among its frames (query i = mean of the i-th of M equal pieces + a learned query
+    vector); a bidirectional selective scan (forward + backward over the whole sequence, residual, pre-LayerNorm)
+    runs over frames and queries; the outputs at a turn's query positions are its M memory tokens. Every turn read
+    here ended before the current unit, so looking backward inside this sequence stays causal.
+    impl "official" = mamba_ssm (CUDA, fast); "torch" = our sequential MambaBlock (tests / short inputs only)."""
+
+    def __init__(self, d_model, d=256, M=8, layers=1, d_state=16, impl="torch"):
+        super().__init__()
+        self.M = M
+        self.inp, self.out = nn.Linear(d_model, d), nn.Linear(d, d_model)
+        self.q = nn.Parameter(torch.randn(M, d) * 0.02)
+        if impl == "official":
+            try:
+                from mamba_ssm import Mamba
+            except ImportError as e:
+                raise ImportError("compressor_impl 'official' needs the mamba_ssm package (pip install mamba-ssm)") from e
+            mk = lambda: Mamba(d_model=d, d_state=d_state)                        # noqa: E731
+        elif impl == "torch":
+            from model.state_cores import MambaBlock
+            mk = lambda: MambaBlock(d, d_state=d_state)                           # noqa: E731
+        else:
+            raise ValueError(f"unknown compressor impl {impl}")
+        self.fwd = nn.ModuleList(mk() for _ in range(layers))
+        self.bwd = nn.ModuleList(mk() for _ in range(layers))
+        self.norms = nn.ModuleList(nn.LayerNorm(d) for _ in range(layers))
+        self.final = nn.LayerNorm(d)
+
+    def interleave(self, x):
+        """x (T, d) one turn -> sequence (T + M, d) with query i after piece i, and the M query positions."""
+        T, M = x.shape[0], self.M
+        bounds = [round(i * T / M) for i in range(M + 1)]
+        pieces, qpos, n = [], [], 0
+        for i in range(M):
+            c = x[bounds[i]:bounds[i + 1]]
+            q = (c.mean(0) if len(c) else x.mean(0)) + self.q[i]
+            pieces += [c, q.unsqueeze(0)]
+            n += len(c)
+            qpos.append(n)
+            n += 1
+        return torch.cat(pieces), qpos
+
+    def forward(self, seqs):
+        """seqs: per target a list of frame tensors (T_e, d_model), oldest turn first -> per target a list of (M,
+        d_model) token tensors, same order."""
+        rows, qpos = [], []
+        for turns in seqs:
+            parts, pos, off = [], [], 0
+            for x in turns:
+                sq, p = self.interleave(self.inp(x))
+                parts.append(sq)
+                pos.append([off + j for j in p])
+                off += len(sq)
+            rows.append(torch.cat(parts) if parts else self.q.new_zeros(0, self.q.shape[1]))
+            qpos.append(pos)
+        lens = torch.tensor([len(r) for r in rows], device=self.q.device)
+        L = max(int(lens.max()) if len(rows) else 0, 1)
+        X = self.q.new_zeros(len(rows), L, self.q.shape[1])
+        for i, r in enumerate(rows):
+            X[i, :len(r)] = r
+        ar = torch.arange(L, device=X.device).unsqueeze(0)
+        rev = torch.where(ar < lens.unsqueeze(1), lens.unsqueeze(1) - 1 - ar, ar)    # reverse inside each length
+        idx = rev.unsqueeze(-1).expand(-1, -1, X.shape[-1])
+        for f, b, ln in zip(self.fwd, self.bwd, self.norms):
+            h = ln(X)
+            X = X + f(h) + b(h.gather(1, idx)).gather(1, idx)       # padding stays after the real positions
+        X = self.out(self.final(X))
+        return [[X[i, p] for p in pos] for i, pos in enumerate(qpos)]
+
+
 class Memory(nn.Module):
     def __init__(self, mix, adapter, d_model=768, state="mamba", use_bank=True, bank_cap=None, n_persistent=4,
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
-                 mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, **core_kw):
+                 mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
+                 compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch", **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -127,12 +200,18 @@ class Memory(nn.Module):
         # entry_mode "merge" (2026-12-18): no pooling, an earlier turn's frames in order (merge_tokens M: merged down to
         # M by similarity; None = all frames). Its tokens look like video frames (video type marker in the translator)
         # plus learned self/partner and distance markers that start at zero (so at first: a longer video).
-        if entry_mode not in ("pool", "merge"):
+        # entry_mode "hybrid" (user, 2026-12-19): the raw_turns nearest turns as raw frames (as "merge" with all
+        # frames); every OLDER turn compressed to compress_tokens tokens by FrameCompressor (Mamba over frames).
+        if entry_mode not in ("pool", "merge", "hybrid"):
             raise ValueError(f"unknown entry_mode {entry_mode}")
-        if entry_mode == "merge" and content != "video":
-            raise ValueError("entry_mode 'merge' is for video memory only")
+        if entry_mode != "pool" and content != "video":
+            raise ValueError(f"entry_mode '{entry_mode}' is for video memory only")
         self.entry_mode, self.merge_tokens = entry_mode, merge_tokens
-        if entry_mode == "merge":
+        self.raw_turns, self.compress_tokens = raw_turns, compress_tokens
+        if entry_mode == "hybrid":
+            self.compressor = FrameCompressor(d_model, compressor_dim, compress_tokens, compressor_layers,
+                                              core_kw.get("mamba_d_state", 16), compressor_impl)
+        if entry_mode in ("merge", "hybrid"):
             self.merge_rel = nn.Embedding(2, d_model)
             self.merge_dist = nn.Embedding(max_dist, d_model)
             nn.init.zeros_(self.merge_rel.weight)
@@ -210,6 +289,52 @@ class Memory(nn.Module):
             return merge_segments(y, seg, n_entries, self.merge_tokens)       # tokens (n, L, d), mask (n, L)
         return segment_pool(self.pool, y, seg, n_entries)
 
+    def hybrid_entries(self, mem_mask, rel, dist, units, unit_entry):
+        """entry_mode hybrid -> dict: bank (B, N, d) farthest -> nearest [older: M tokens each][recent: frames each],
+        bank_mask (B, N), codes / is_frame (per bank position), entry_vectors (B, E, d) (mean of an entry's tokens),
+        older_tokens (B, E, M, d) + older_mask (B, E, M) (compressed entries only; used by the reconstruction loss)."""
+        B, E = mem_mask.shape
+        dev, d, M = mem_mask.device, self.d_model, self.compress_tokens
+        R = min(self.raw_turns, E)
+        marker = self.merge_rel(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
+        if units:
+            layers = self.unit_layers(units)
+            X = torch.cat(layers, dim=1).float()
+            seg = torch.cat([torch.full((l.shape[1],), int(e), dtype=torch.long, device=dev)
+                             for l, e in zip(layers, unit_entry.tolist())])
+            y = self.adapter(self.mix(X.unsqueeze(0)))[0]
+            parts = list(torch.split(y, torch.bincount(seg, minlength=B * E).tolist()))
+        else:
+            parts = [torch.zeros(0, d, device=dev)] * (B * E)
+        real = mem_mask.tolist()
+        Lr = max([parts[b * E + e].shape[0] for b in range(B) for e in range(R) if real[b][e]] + [1])
+        raw = torch.zeros(B, R, Lr, d, device=dev)
+        rmask = torch.zeros(B, R, Lr, dtype=torch.bool, device=dev)
+        for b in range(B):
+            for e in range(R):
+                x = parts[b * E + e]
+                if real[b][e] and len(x):
+                    raw[b, e, :len(x)] = x
+                    rmask[b, e, :len(x)] = True
+        raw = (raw + marker[:, :R].unsqueeze(2)) * rmask.unsqueeze(-1)
+        older = torch.zeros(B, E, M, d, device=dev)
+        omask = torch.zeros(B, E, M, dtype=torch.bool, device=dev)
+        order = [[e for e in range(E - 1, R - 1, -1) if real[b][e] and len(parts[b * E + e])] for b in range(B)]
+        if any(order):
+            out = self.compressor([[parts[b * E + e] for e in order[b]] for b in range(B)])
+            for b in range(B):
+                for e, t in zip(order[b], out[b]):
+                    older[b, e] = t + marker[b, e]
+                    omask[b, e] = True
+        w_raw = rmask.unsqueeze(-1).float()
+        vec = (older * omask.unsqueeze(-1)).sum(2) / omask.sum(2, keepdim=True).clamp(min=1)
+        vec = torch.cat([(raw * w_raw).sum(2) / w_raw.sum(2).clamp(min=1), vec[:, R:]], 1)
+        bank = torch.cat([older[:, R:].flip(1).reshape(B, -1, d), raw.flip(1).reshape(B, -1, d)], 1)
+        bmask = torch.cat([omask[:, R:].flip(1).reshape(B, -1), rmask.flip(1).reshape(B, -1)], 1)
+        codes = [e for e in range(E - 1, R - 1, -1) for _ in range(M)] + [e for e in range(R - 1, -1, -1) for _ in range(Lr)]
+        return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[False] * ((E - R) * M) + [True] * (R * Lr),
+                    entry_vectors=vec, older_tokens=older, older_mask=omask)
+
     def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
                 unit_entry=None):
         """-> tokens (B, E, L, d), token mask (B, E, L), piece attention. L = K queries (pool) or merged frames."""
@@ -266,13 +391,21 @@ class Memory(nn.Module):
         if mem_mask.shape[1] > 0:
             if self.training and self.entry_dropout > 0:
                 mem_mask = mem_mask & (torch.rand(mem_mask.shape, device=dev) >= self.entry_dropout)
-            vk, tm, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
-                                        mem_units, mem_unit_entry)             # (B, E, L, d), (B, E, L)
-            K = vk.shape[2]
-            w = tm.unsqueeze(-1).to(vk.dtype)      # one vector per entry (mean of its tokens): state input, analyses
-            v = (vk * w).sum(2) / w.sum(2).clamp(min=1)
-            info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask, entry_tokens=vk,
-                        entry_token_mask=tm, tokens_per_entry=K)
+            if self.entry_mode == "hybrid":
+                if mem_units is None:
+                    raise ValueError("entry_mode 'hybrid' needs the stream files (memory read through SHuBERT)")
+                hy = self.hybrid_entries(mem_mask, rel, dist, mem_units, mem_unit_entry)
+                v = hy["entry_vectors"]
+                info.update(piece_attn=None, entry_vectors=v, entry_mask=mem_mask, entry_tokens=hy["older_tokens"],
+                            entry_token_mask=hy["older_mask"], bank_codes=hy["codes"], bank_is_frame=hy["is_frame"])
+            else:
+                vk, tm, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
+                                            mem_units, mem_unit_entry)         # (B, E, L, d), (B, E, L)
+                K = vk.shape[2]
+                w = tm.unsqueeze(-1).to(vk.dtype)  # one vector per entry (mean of its tokens): state input, analyses
+                v = (vk * w).sum(2) / w.sum(2).clamp(min=1)
+                info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask, entry_tokens=vk,
+                            entry_token_mask=tm, tokens_per_entry=K)
             if self.core is not None:
                 E = v.shape[1]
                 n = mem_mask.sum(1)
@@ -291,8 +424,13 @@ class Memory(nn.Module):
                 keep = mem_mask.clone()
                 if self.bank_cap:
                     keep &= (mem_mask.long().cumsum(1) <= self.bank_cap)    # nearest real entries first
-                tokens.append(vk.flip(1).reshape(B, -1, vk.shape[-1]))      # farthest -> nearest (nearest next to video),
-                masks.append((keep.unsqueeze(-1) & tm).flip(1).reshape(B, -1))  # an entry's tokens side by side
+                if self.entry_mode == "hybrid":
+                    codes = torch.tensor(hy["codes"], dtype=torch.long, device=dev)
+                    tokens.append(hy["bank"])
+                    masks.append(hy["bank_mask"] & keep[:, codes] if len(codes) else hy["bank_mask"])
+                else:
+                    tokens.append(vk.flip(1).reshape(B, -1, vk.shape[-1]))  # farthest -> nearest (nearest next to video),
+                    masks.append((keep.unsqueeze(-1) & tm).flip(1).reshape(B, -1))  # an entry's tokens side by side
         if not tokens:
             return torch.zeros(B, 0, self.d_model, device=dev), torch.zeros(B, 0, dtype=torch.bool, device=dev), info
         return torch.cat(tokens, 1), torch.cat(masks, 1), info
