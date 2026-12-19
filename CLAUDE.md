@@ -60,7 +60,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 - 2026-12-19 **Titans** (user's paper) stays in the plan: persistent tokens (on in ECHO), Titans state core and its
   surprise analysis (RQ2-B) as stage-3 with/without comparisons.
 - 2026-12-19 **Reconstruction loss dropped.** **Gold-text memory as input** is not part of RQ1 (dropped as a diagnostic).
-- 2026-12-19 **Run order:** twin (done 2026-12-19, best valid NLL 1.841 at epoch 1, ~97 min/epoch) -> raw-5 -> hybrid; the number of raw recent turns is compared later on dyadic.
+- 2026-12-19 **Run order (changed by the user, 18:51):** twin done (best valid NLL 1.841 at epoch 1, ~97 min/epoch) ->
+  **hybrid -> raw-5**; the twin's evaluation comes after both. The 1-epoch cap stays the user's call (runs start with the
+  normal rule, patience 3). The number of raw recent turns is compared later on dyadic.
 - 2026-12-19 **Compressor = official mamba_ssm** (installed from the prebuilt wheel; works on the Blackwell GPU).
 - 2026-12-19 **Stage 3:** overfitting on the small dyadic set is accepted (first benchmark + same-recipe comparison);
   normal early stopping (patience 5), no epoch cap.
