@@ -43,6 +43,33 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     stage or earlier; (2) missing data: targets without features or dropped by length limits, per split; (3) precision:
     every new code path that runs in training is tested under bf16, not only fp32; (4) GPU memory check on the heaviest
     batch; (5) paths: configs read the intended lists, start from the intended checkpoint, no run folder overwritten.
+19. **User decisions are final** (user, 2026-12-19). Before answering, check the **Decision log** below. Never re-open,
+    re-frame or change a recorded decision (or call it a "consequence"/side effect) without the user asking; record
+    every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
+
+## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-19 **Pending, user decides:** (a) after the twin's epoch lines: stop it after epoch 2 or not, and a 1-epoch cap
+  for raw-5 and the hybrid; (b) dyadic data prep starts only when the user says so; (c) whether to rebase the old
+  stage-3 ablation configs on the ECHO memory (Titans parts are wanted, see below).
+- 2026-12-19 **ECHO memory design = `configs/memory_echo.yaml`, identical for monologue (OpenASL) and dialogue (dyadic):**
+  2 nearest turns as raw frames; older turns compressed by Mamba over their frames (8 tokens each); **persistent tokens
+  ON (4)**; no summary token. Reason: same design in both for evidence across them.
+- 2026-12-19 **raw-2 and raw-5 have no persistent tokens: a deliberate design choice** (they isolate "do raw frames
+  work" and "do older sentences help" on OpenASL). They are diagnostics, not paper baselines; the paper's short-window
+  baseline is run in stage 3 with the ECHO design minus the older turns.
+- 2026-12-19 **Titans** (user's paper) stays in the plan: persistent tokens (on in ECHO), Titans state core and its
+  surprise analysis (RQ2-B) as stage-3 with/without comparisons.
+- 2026-12-19 **Reconstruction loss dropped.** **Gold-text memory as input** is not part of RQ1 (dropped as a diagnostic).
+- 2026-12-19 **Run order:** twin (running) -> raw-5 -> hybrid; the number of raw recent turns is compared later on dyadic.
+- 2026-12-19 **Compressor = official mamba_ssm** (installed from the prebuilt wheel; works on the Blackwell GPU).
+- 2026-12-19 **Stage 3:** overfitting on the small dyadic set is accepted (first benchmark + same-recipe comparison);
+  normal early stopping (patience 5), no epoch cap.
+- 2026-12-19 **Evaluation:** decisions on valid; test once, at the end. Metrics: BLEU-1..4, chrF, ROUGE-L, BLEURT, NLL/word,
+  paired bootstrap over videos; memory: own vs no vs another conversation's memory.
+- 2026-12-18 **Paper framing:** monologue (one person's narrative) has its own context but is not dialogue; if OpenASL
+  memory gains less than dyadic, that supports the story. Base system "on par with the state of the art" (not "beats").
+- 2026-12-18 **No pooling** of earlier turns into one vector (it failed every time); the user's Mamba-over-frames idea.
+- 2026-12-17 **Seeds:** seed 1 for the whole chain first; seeds 2-3 only if time. **Clean pipeline is final.**
 
 ## Paper motivation and citations
 Motivation (2026-12-09): conversation partners build **common ground**; repeated references get shorter
@@ -222,8 +249,8 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - **One memory design for monologue and dialogue (user, 2026-12-19):** `configs/memory_echo.yaml` is the single source of
   the ECHO memory (hybrid: 2 raw recent turns + Mamba-compressed older turns, 8 tokens each; **4 persistent tokens ON**,
   user; no summary token). Used by `stage2b_openasl_hybrid_qwen` and, when stage 3 is prepared, by the dyadic ECHO
-  configs; the stage-3 ablations then change one thing at a time from it. rawmem2 / rawmem5 (no persistent tokens) are
-  OpenASL diagnostics.
+  configs; the stage-3 ablations then change one thing at a time from it. rawmem2 / rawmem5 have no persistent tokens
+  by design (OpenASL diagnostics; see Decision log).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)
