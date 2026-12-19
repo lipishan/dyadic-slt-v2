@@ -3,3 +3,8 @@
 # Mamba over its frames (BIMBA-style, islam2025bimba; raw recent turns keep exact signs retrievable, as state-space
 # models copy poorly, jelassi2024repeat), plus 4 persistent tokens. Everything trains, from 2a, as rawmem2.
 base: [stage2b_openasl_mem_qwen.yaml, memory_echo.yaml]
+data:
+  # memory check 2026-12-19: the batch with the most memory frames (150,000) peaked at 87% of the GPU (limit 85%);
+  # 120,000 splits only the heaviest batches. Every sentence still gets its full memory (up to 64 earlier sentences);
+  # a sentence whose own memory is larger than the cap forms a batch of its own (nothing is skipped).
+  batch_mem_frames: 120000
