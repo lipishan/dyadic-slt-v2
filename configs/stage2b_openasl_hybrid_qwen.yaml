@@ -1,8 +1,8 @@
 # Stage 2b, ECHO hybrid memory (user's design, 2026-12-19): the 2 nearest earlier sentences as raw frames (what works:
 # rawmem2), every OLDER sentence (up to 64 in all) compressed to 8 tokens by a bidirectional Mamba over its frames,
 # read oldest first with 8 query tokens interleaved per sentence (BIMBA-style, islam2025bimba); raw recent turns keep
-# exact signs retrievable (state-space models copy poorly, jelassi2024repeat). The compressor is Mamba-2 in plain
-# PyTorch (compressor_impl ssd, model/ssd.py). Everything trains, from 2a, as rawmem2. Compare with rawmem2 (short window) and rawmem5.
+# exact signs retrievable (state-space models copy poorly, jelassi2024repeat). The compressor is the official Mamba
+# (mamba_ssm 2.3.2.post1, prebuilt wheel; checked on the Blackwell GPU 2026-12-19: 38 ms vs 97 ms for model/ssd.py). Everything trains, from 2a, as rawmem2. Compare with rawmem2 (short window) and rawmem5.
 base: stage2b_openasl_mem_qwen.yaml
 model:
   memory:
@@ -11,6 +11,6 @@ model:
     compress_tokens: 8
     compressor_dim: 256
     compressor_layers: 1
-    compressor_impl: ssd      # Mamba-2 in plain PyTorch (model/ssd.py); mamba_ssm cannot be built here (no nvcc)
+    compressor_impl: official # mamba_ssm (Mamba); fallback: ssd = Mamba-2 in plain PyTorch (model/ssd.py)
     state: none
     n_persistent: 0
