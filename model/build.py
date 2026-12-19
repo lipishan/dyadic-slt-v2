@@ -68,13 +68,33 @@ def make_dataset(cfg, list_path, max_seconds=None, **kw):
     return DyadDataset(list_path, d["features"], d["memory_dir"], **opts)
 
 
+def memory_tokens(cfg, ds):
+    """Memory tokens per item that the decoder reads, for batching (2026-12-18): with memory entry_mode "merge" an
+    earlier turn adds its frames (merge_tokens None) or up to merge_tokens tokens to the decoder input, so they count
+    towards the batch budget like the clip's own frames. None for other memories (a few tokens per turn: not counted,
+    as before)."""
+    mem = (cfg.get("model") or {}).get("memory") or {}
+    if mem.get("entry_mode") != "merge" or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
+        return None
+    M = mem.get("merge_tokens")
+    out = []
+    for i in range(len(ds)):
+        n = 0
+        for h in ds.history(i):
+            f = sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index)
+            n += f if M is None else min(f, M)
+        out.append(n)
+    return out
+
+
 def make_loader(cfg, ds, shuffle, seed=0, batch_size=None, max_tokens=None):
     """batch_size / max_tokens override the config (evaluation uses a smaller budget for beam search)."""
     d = data_cfg(cfg, saved_run=True)
     items = ds.items if hasattr(ds, "items") else [ds.dataset.items[i] for i in ds.indices]   # Subset too
     tgt = target_lengths(cfg, [r["text"] for r in items]) if len(ds) else []
     sampler = LengthBatches(ds, batch_size or d["batch_size"], max_tokens or d["max_tokens"], shuffle=shuffle,
-                            seed=seed, batch_mem_frames=d["batch_mem_frames"], tgt_lens=tgt)
+                            seed=seed, batch_mem_frames=d["batch_mem_frames"], tgt_lens=tgt,
+                            extra_lens=memory_tokens(cfg, ds))
     return torch.utils.data.DataLoader(ds, batch_sampler=sampler, collate_fn=collate, num_workers=d["num_workers"],
                                        persistent_workers=d["num_workers"] > 0)
 

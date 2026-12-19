@@ -468,3 +468,19 @@ def test_merge_mode_without_any_frames():
     m = model("t5", entry_mode="merge", merge_tokens=4)
     tok, mask = m.memory.frame_entries([], torch.zeros(0, dtype=torch.long), 3)
     assert tok.shape == (3, 1, m.memory.d_model) and not mask.any()
+
+
+def test_merge_memory_frames_count_in_the_batch_budget(tmp_path):
+    """OOM on the server (2026-12-18): with raw earlier frames the decoder input is memory + clip, so the batch budget
+    counts both; merge_tokens M caps each entry at M; pooled memories are not counted (unchanged)."""
+    from model.build import memory_tokens
+    from model.data import LengthBatches
+    ds = dataset(tmp_path)
+    raw = dict(model=dict(memory=dict(entry_mode="merge", merge_tokens=None)))
+    m2 = dict(model=dict(memory=dict(entry_mode="merge", merge_tokens=2)))
+    assert memory_tokens(raw, ds) == [3 + 5 + 7, 4]                       # A__4: A__3 + (A__1, A__2); B__2: B__1
+    assert memory_tokens(m2, ds) == [2 + 2, 2]
+    assert memory_tokens(dict(model=dict(memory=dict(n_queries=8))), ds) is None
+    assert memory_tokens(raw, dataset(tmp_path, memory=False)) is None
+    s = LengthBatches(ds, 16, 40, shuffle=False, extra_lens=memory_tokens(raw, ds))
+    assert s.lengths == [6 + 15, 8 + 4]

@@ -255,8 +255,11 @@ class LengthBatches(torch.utils.data.Sampler):
     epoch (training) or fixed (evaluation). A clip longer than max_tokens forms a batch of its own (no clip is
     skipped). For memory read through SHuBERT, the memory units' frames per batch are capped too (batch_mem_frames)."""
 
-    def __init__(self, ds, batch_size, max_tokens=None, shuffle=True, seed=0, batch_mem_frames=None, tgt_lens=None):
+    def __init__(self, ds, batch_size, max_tokens=None, shuffle=True, seed=0, batch_mem_frames=None, tgt_lens=None,
+                 extra_lens=None):
         frames = [ds.frames(i) for i in range(len(ds))]
+        if extra_lens is not None:          # memory tokens the decoder also reads (entry_mode merge): count them too
+            frames = [f + e for f, e in zip(frames, extra_lens)]
         tgt = tgt_lens if tgt_lens is not None else [0] * len(ds)
         self.lengths = [max(f, t) for f, t in zip(frames, tgt)]
         mf = getattr(ds, "mem_frames", None)
