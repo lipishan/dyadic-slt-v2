@@ -1,0 +1,14 @@
+# Stage 2b, memory only (user 2026-12-18): as stage2b_openasl_mem_qwen, but ONLY the memory parts are trained
+# (SHuBERT, layer mix + adapter, Qwen LoRA, type embedding and start vector frozen at 2a), with a higher learning rate.
+# Why: in the full 2b run valid NLL rose from epoch 1 (memorising the train sentences) and the memory stayed unused
+# (check_memory_use: memory_gap +0.003, attention per bank entry 12x lower than per video frame). With the rest frozen,
+# the only way to lower the loss is to use the memory. No twin needed: without memory nothing would be trained, so
+# the no-memory model for stage 3 is 2a itself (same base weights as this run).
+base: [base_qwen.yaml, data_openasl_spans.yaml, recipe_stage2.yaml, memory_main.yaml]
+model:
+  train_only_memory: true
+train:
+  init_from: runs/stage2a_openasl_qwen_s1/best
+  lr: 1.0e-3                # memory parts only (group "new"); the other groups have no trained weights
+  warmup_steps: 500
+  patience: 3

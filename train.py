@@ -272,11 +272,14 @@ def main(argv=None):
             if a.gap_every and state["step"] % a.gap_every == 0:
                 own = mean_nll(model, loaders["gap_own"], t, device)
                 gap = mean_nll(model, loaders["gap_swap_video"], t, device) - own
+                rec = dict(gap=True, step=state["step"], video_gap=gap, gap_set_nll=own)
+                if "gap_swap_memory" in loaders:
+                    rec["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
                 model.train()
-                print(f"  step {state['step']}: video_gap {gap:.3f} (gap set NLL {own:.3f})", flush=True)
+                mg = f", memory_gap {rec['memory_gap']:.3f}" if "memory_gap" in rec else ""
+                print(f"  step {state['step']}: video_gap {gap:.3f}{mg} (gap set NLL {own:.3f})", flush=True)
                 with open(os.path.join(out, "log.jsonl"), "a") as f:
-                    f.write(json.dumps(dict(gap=True, step=state["step"], video_gap=gap, gap_set_nll=own,
-                                            minutes=(time.time() - t0) / 60)) + "\n")
+                    f.write(json.dumps(dict(rec, minutes=(time.time() - t0) / 60)) + "\n")
             if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:
                 break
         state["epoch"] = epoch + 1

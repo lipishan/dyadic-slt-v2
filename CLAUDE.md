@@ -183,6 +183,11 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   best valid NLL 2.415 at epoch 12, video gap 1.71. Clean 2a: best valid NLL 1.775 (leaky 1.712). OpenASL test (962
   scored), clean vs leaky: BLEU-4 25.32 vs 27.78, chrF 49.66 vs 50.96, BLEURT 0.65 vs 0.66 (clean lower: all OpenASL
   videos removed from stage 1, as SHuBERT did). Same protocol as SHuBERT, which reports 23.2 BLEU / 60.6 BLEURT: we beat it.
+- **2b memory unused (2026-12-18):** full 2b overfit from epoch 1 (valid NLL 1.848 -> 1.919 -> 2.020; before training
+  1.793) and the memory stayed unused (`eval/check_memory_use.py` on best: no bug, entries differ and gradients
+  arrive, but memory gap +0.003, attention per bank entry 12x below a video frame). Stopped after epoch 3. Decision
+  (user): option A = `stage2b_openasl_memonly_qwen` (only memory.* trained, rest frozen at 2a, lr 1e-3; no twin:
+  stage-3 no-memory starts from 2a). If its memory gap stays ~0: go to stage 3 directly (option C).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

@@ -288,3 +288,32 @@ def test_patience_per_stage():
         assert p(f"stage2a_openasl_{dec}.yaml") == 5
         assert p(f"stage2b_openasl_mem_{dec}.yaml") == 3 and p(f"stage2b_openasl_nomem_{dec}.yaml") == 3
         assert p(f"dyadic_mem_{dec}.yaml") == 5 and p(f"dyadic_nomem_{dec}.yaml") == 5
+
+
+def test_memory_only_training_freezes_the_rest_but_saves_everything(tmp_path, capsys):
+    """stage 2b memory-only (2026-12-18): only memory.* changes; the checkpoint still holds adapter, decoder parts;
+    the short test logs memory_gap next to video_gap."""
+    import torch
+    train = load_train()
+    root = make_data(str(tmp_path))
+    train.main([write_config(root, "full", memory=True), "--seed", "1"])
+    cfg = write_config(root, "monly", memory=True,
+                       extra=dict(model=dict(train_only_memory=True), train=dict(init_from=f"{root}/runs/full_s1/best")))
+    train.main([cfg, "--seed", "1", "--max_steps", "2", "--gap_every", "1"])
+    log = [json.loads(l) for l in open(f"{root}/runs/monly_s1/log.jsonl")]
+    assert all("memory_gap" in r for r in log)
+    assert "memory_gap" in capsys.readouterr().out
+    train.main([cfg, "--seed", "2"])
+    a = torch.load(f"{root}/runs/full_s1/best/model.pt", weights_only=False)["state"]
+    b = torch.load(f"{root}/runs/monly_s2/best/model.pt", weights_only=False)["state"]
+    assert set(a) == set(b)                                             # nothing missing from the checkpoint
+    changed = {k for k in a if not torch.equal(a[k], b[k])}
+    assert changed and all(k.startswith("memory.") for k in changed)
+
+
+def test_memory_only_config():
+    c = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_qwen.yaml"))
+    m = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_mem_qwen.yaml"))
+    assert c["model"]["train_only_memory"] is True and c["model"]["memory"] == m["model"]["memory"]
+    assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s1/best" and c["train"]["lr"] == 1e-3
+    assert c["data"] == m["data"] and c["train"]["patience"] == 3

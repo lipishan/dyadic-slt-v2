@@ -191,6 +191,7 @@ DEFAULTS = dict(
     shubert_repo="third_party/SHuBERT", shubert_ckpt=None, video_stride=1, adapter_dropout=0.1,
     max_target_tokens=256,
     memory=None,                      # None = no memory; else a dict of Memory options (see model/memory.py)
+    train_only_memory=False,          # stage 2b-memonly (2026-12-18): only memory.* is trained; the rest is frozen
     beams=5, max_new_tokens=200, no_repeat_ngram=3,
     encoder_fp32=False,               # T5 / ByT5: run the T5 encoder in fp32 even when training uses bf16
 )
@@ -225,6 +226,14 @@ class Translator(nn.Module):
                                  text_embed=self.decoder.embed() if text else None,
                                  text_dim=self.decoder.embed().weight.shape[1] if text else None,
                                  encoder=self.video.streams, **mc)
+        # weights saved in checkpoints: those trainable by the model's design (Qwen base and a frozen official SHuBERT
+        # are not saved). Fixed BEFORE train_only_memory, so a memory-only run still saves SHuBERT, adapter and LoRA.
+        self._saved_names = {n for n, p in self.named_parameters() if p.requires_grad}
+        if cfg.get("train_only_memory"):
+            if self.memory is None:
+                raise ValueError("train_only_memory needs a memory")
+            for n, p in self.named_parameters():               # shared layer mix + adapter are named video.*: frozen
+                p.requires_grad_(n.startswith("memory."))
 
     @property
     def device(self):
@@ -332,7 +341,7 @@ class Translator(nn.Module):
 
     # ------------------------------------------------------------------ checkpoints
     def trainable_state(self):
-        names = {n for n, p in self.named_parameters() if p.requires_grad}
+        names = getattr(self, "_saved_names", None) or {n for n, p in self.named_parameters() if p.requires_grad}
         return {k: v.detach().cpu() for k, v in self.state_dict().items() if k in names}
 
     def save(self, path, extra=None):
