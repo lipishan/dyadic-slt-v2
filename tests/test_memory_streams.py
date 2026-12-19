@@ -354,3 +354,44 @@ def test_k_queries_over_frames(tmp_path, kind):
         one = m.score(collate([ds[0]]))["logp"]
         two = m.score(both)["logp"]
         assert torch.allclose(one, two[:1], atol=1e-4)
+
+
+TEXTS = {"A__1": "hello", "A__2": "world", "A__3": "we are signing", "B__1": "my name alex"}
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_reconstruction_objective(tmp_path, kind):
+    """recon (2026-12-18): an entry's K memory tokens alone -> its English; equals scoring by hand; trains the memory;
+    only in training; gold text never changes the memory tokens (memory stays video-only); runs under bf16."""
+    from model.translator import Translator
+    ds = dataset(tmp_path, mem_texts=TEXTS)
+    torch.manual_seed(0)
+    m = Translator(config(kind, video_mode="streams", recon_weight=1.0, recon_entries=4,
+                          memory=dict(state="mamba", n_persistent=2, n_queries=3)),
+                   tokenizer(kind), streams_module=FakeStreams()).eval()
+    b = collate([ds[0], ds[1]])
+    assert b["mem_texts"] == [["we are signing", "hello world"], ["my name alex"]]
+    with torch.no_grad():
+        r = m.score(b)
+        rec = m.recon_nll(b, r["info"])
+        vk = r["info"]["entry_tokens"]
+        lp_sum, n = 0.0, 0
+        for bb, e, t in ((0, 0, "we are signing"), (0, 1, "hello world"), (1, 0, "my name alex")):
+            ids, im = m.decoder.labels([t], m.cfg["max_target_tokens"])
+            lp, _, _, _ = m.decoder.token_logp((vk[bb, e] + m.type_emb.weight[0]).unsqueeze(0),
+                                               torch.ones(1, 3, dtype=torch.bool), ids, im)
+            lp_sum, n = lp_sum + float(lp.sum()), n + int(im.sum())
+        assert abs(float(rec) + lp_sum / n) < 1e-4
+        assert "recon_nll" not in m(b)                                           # eval: no reconstruction
+        other = collate([dataset(tmp_path, mem_texts={k: "yes no" for k in TEXTS})[i] for i in (0, 1)])
+        assert torch.equal(m.prefix(b)[0], m.prefix(other)[0])                  # text never enters the memory
+        assert m.recon_nll(b, dict(r["info"], entry_tokens=None)) is None
+    m.train()
+    out = m(b)
+    assert "recon_nll" in out and torch.isfinite(out["loss"])
+    out["recon_nll"].backward()
+    assert m.memory.pool.q.grad.abs().sum() > 0                                 # the objective reaches the queries
+    m.zero_grad()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(b)
+    assert torch.isfinite(out["recon_nll"]) and torch.isfinite(out["loss"])

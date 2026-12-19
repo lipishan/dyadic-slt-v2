@@ -345,3 +345,28 @@ def test_memory_only_k8_config():
     assert c["model"]["memory"]["n_queries"] == 8 and c["model"]["train_only_memory"] is True
     assert {k: v for k, v in c["model"]["memory"].items() if k != "n_queries"} == m["model"]["memory"]
     assert c["train"] == m["train"] and c["data"] == m["data"]
+
+
+def test_reconstruction_training_logs_and_config(tmp_path, capsys):
+    """option b (2026-12-18): train recon, valid memory_recon (epoch log and --gap_every lines); recon_texts is a
+    target only and cannot be combined with mem_texts."""
+    c = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_k8_recon_qwen.yaml"))
+    k8 = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_memonly_k8_qwen.yaml"))
+    assert c["model"]["recon_weight"] == 1.0 and c["model"]["recon_entries"] == 4
+    assert c["data"]["recon_texts"] == "data-bin/openasl/lists/openasl_units.csv" and not c["data"].get("mem_texts")
+    assert c["model"]["memory"] == k8["model"]["memory"] and c["train"] == k8["train"]
+    train = load_train()
+    root = make_data(str(tmp_path))
+    cfg = write_config(root, "rec", memory=dict(state="mamba", n_persistent=2, n_queries=2),
+                       extra=dict(model=dict(recon_weight=1.0), data=dict(recon_texts=f"{root}/lists/units.csv")))
+    train.main([cfg, "--seed", "1"])
+    log = [json.loads(l) for l in open(f"{root}/runs/rec_s1/log.jsonl")]
+    assert all("train_recon_nll" in r and "memory_recon" in r for r in log)
+    train.main([cfg, "--seed", "2", "--max_steps", "2", "--gap_every", "1"])
+    gl = [json.loads(l) for l in open(f"{root}/runs/rec_s2/log.jsonl")]
+    assert all("memory_recon" in r for r in gl) and "memory_recon" in capsys.readouterr().out
+    from model.build import make_dataset
+    bad = load_config(cfg)
+    bad["data"]["mem_texts"] = f"{root}/lists/units.csv"
+    with pytest.raises(ValueError):
+        make_dataset(bad, bad["data"]["valid"])

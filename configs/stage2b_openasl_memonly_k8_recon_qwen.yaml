@@ -1,0 +1,11 @@
+# Stage 2b memory-only, K 8 queries + reconstruction objective (user 2026-12-18, option b): besides translating, the
+# 8 memory tokens of each of the 4 nearest earlier sentences must, ALONE, let Qwen write that sentence's English
+# (BLIP-2 style: the queries must carry what the text needs). The gold English is a training target only, never an
+# input: at valid / test the memory stays video-only (RQ1). Logged: train "recon", valid "memory_recon" (lower = the
+# memory holds more of its sentence's words), next to memory_gap.
+base: stage2b_openasl_memonly_k8_qwen.yaml
+data:
+  recon_texts: data-bin/openasl/lists/openasl_units.csv
+model:
+  recon_weight: 1.0
+  recon_entries: 4

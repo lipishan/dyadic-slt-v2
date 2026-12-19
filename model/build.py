@@ -12,7 +12,7 @@ from model.translator import Translator, build_tokenizer
 # tokens) per clip, plus at most batch_size clips (the SHuBERT paper's 16 per update).
 DATA_DEFAULTS = dict(train=None, valid=None, test=None, features=None, memory_dir=None, mode="features",
                      max_seconds=None, valid_max_seconds=None, max_history=None, mem_texts=None,
-                     mem_texts_column=None, batch_size=16, max_tokens=None, batch_mem_frames=None, num_workers=4)
+                     mem_texts_column=None, recon_texts=None, batch_size=16, max_tokens=None, batch_mem_frames=None, num_workers=4)
 
 
 def data_cfg(cfg, saved_run=False):
@@ -58,6 +58,10 @@ def uses_memory(cfg):
 def make_dataset(cfg, list_path, max_seconds=None, **kw):
     d = data_cfg(cfg, saved_run=True)
     mem_texts = read_texts(d["mem_texts"], d["mem_texts_column"]) if d["mem_texts"] else None
+    if d["recon_texts"]:          # gold English of earlier units as a TRAINING TARGET only (model.recon_weight > 0);
+        if mem_texts is not None:  # with memory content "video" it never enters the memory, so test stays video-only
+            raise ValueError("set mem_texts or recon_texts, not both")
+        mem_texts = read_texts(d["recon_texts"], "text")
     opts = dict(mode=d["mode"], max_seconds=max_seconds, max_history=d["max_history"], memory=uses_memory(cfg),
                 mem_texts=mem_texts)
     opts.update(kw)                                        # e.g. memory=False, swap_memory=True, items=[...]

@@ -192,6 +192,8 @@ DEFAULTS = dict(
     max_target_tokens=256,
     memory=None,                      # None = no memory; else a dict of Memory options (see model/memory.py)
     train_only_memory=False,          # stage 2b-memonly (2026-12-18): only memory.* is trained; the rest is frozen
+    recon_weight=0.0,                 # reconstruction loss (2026-12-18, BLIP-2 style): from an earlier turn's memory
+    recon_entries=4,                  # tokens alone, write that turn's English (nearest recon_entries per target)
     beams=5, max_new_tokens=200, no_repeat_ngram=3,
     encoder_fp32=False,               # T5 / ByT5: run the T5 encoder in fp32 even when training uses bf16
 )
@@ -331,7 +333,35 @@ class Translator(nn.Module):
         loss = nll if not label_smoothing else (1 - label_smoothing) * nll - label_smoothing * r["logp_mean"].sum() / n
         # hf_nll: Hugging Face's own loss for the same batch (T5 / ByT5; mean over target tokens, no smoothing):
         # must equal nll up to rounding; logged next to it as a check
-        return dict(loss=loss, nll=nll, hf_nll=r["hf_loss"], logp=r["logp"], ntok=r["ntok"])
+        out = dict(loss=loss, nll=nll, hf_nll=r["hf_loss"], logp=r["logp"], ntok=r["ntok"])
+        if self.cfg["recon_weight"] and self.training:
+            rec = self.recon_nll(batch, r["info"])
+            if rec is not None:
+                out["loss"] = loss + self.cfg["recon_weight"] * rec
+                out["recon_nll"] = rec
+        return out
+
+    def recon_nll(self, batch, info):
+        """Reconstruction (training objective; 2026-12-18, after the memory went unused in 2b): the K memory tokens of
+        an earlier turn ALONE (no current clip, no other memory) -> that turn's English, scored by the decoder. The
+        gold English is only a target, never an input, so at test the memory stays video-only (RQ1). Following BLIP-2
+        (li2023blip2): the queries must carry what the text needs. -> NLL per token, or None if nothing to score."""
+        vk, mm, texts = info.get("entry_tokens"), info.get("entry_mask"), batch.get("mem_texts")
+        if vk is None or texts is None:
+            return None
+        R = self.cfg["recon_entries"]
+        sel = [(b, e) for b in range(vk.shape[0]) for e in range(min(R, vk.shape[1]))
+               if mm[b, e] and e < len(texts[b]) and texts[b][e]]       # nearest first; dropped / empty entries out
+        if not sel:
+            return None
+        bi = torch.tensor([b for b, _ in sel], device=vk.device)
+        ei = torch.tensor([e for _, e in sel], device=vk.device)
+        prefix = vk[bi, ei] + self.type_emb.weight[0]                      # (N, K, d), as in the full prefix
+        pmask = torch.ones(prefix.shape[:2], dtype=torch.bool, device=vk.device)
+        ids, idmask = self.decoder.labels([texts[b][e] for b, e in sel], self.cfg["max_target_tokens"])
+        ids, idmask = ids.to(vk.device), idmask.to(vk.device)
+        lp, _, _, _ = self.decoder.token_logp(prefix, pmask, ids, idmask)
+        return -lp.sum() / idmask.sum().clamp(min=1)
 
     @torch.no_grad()
     def translate(self, batch, beams=None, max_new=None):

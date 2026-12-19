@@ -192,6 +192,11 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   and ran Mamba over those vectors (not over frames, as the user had intended). New option `memory.n_queries` K: K learned
   queries per earlier turn -> K bank tokens per turn (Perceiver Resampler / Q-Former style); first test
   `stage2b_openasl_memonly_k8_qwen` (K 8). Mamba over frames (user's design) needs `mamba_ssm` (not installed yet).
+- **Memory runs 2026-12-18:** A (memory-only, K 1) memory_gap -0.003 at step 3000 (failed); K 8 -0.002 at step 1000.
+  Next (user, option b): reconstruction objective `model.recon_weight` (+ `recon_entries`, `data.recon_texts`): an earlier
+  sentence's K memory tokens alone must let the decoder write its English (BLIP-2 style; gold English = training target
+  only, memory stays video-only at test). Config `stage2b_openasl_memonly_k8_recon_qwen`. Logs train `recon`, valid
+  `memory_recon`. Gold-text memory as INPUT is only a labelled oracle diagnostic, never part of RQ1.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

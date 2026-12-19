@@ -211,7 +211,7 @@ class Memory(nn.Module):
                                     mem_units, mem_unit_entry)                 # (B, E, K, d)
             K = vk.shape[2]
             v = vk.mean(2)                         # one vector per entry: input of the compressed state, analyses
-            info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask)
+            info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask, entry_tokens=vk)
             if self.core is not None:
                 E = v.shape[1]
                 n = mem_mask.sum(1)

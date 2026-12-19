@@ -86,6 +86,20 @@ def mean_nll(model, loader, t, device, max_batches=None):
     return -lp / max(n, 1)
 
 
+@torch.no_grad()
+def mean_recon(model, loader, t, device):
+    """Reconstruction NLL per token on a valid loader (model.recon_weight > 0): can an earlier sentence's memory
+    tokens alone give back its English? Lower = the memory carries more of the words. None if nothing to score."""
+    model.eval()
+    s = n = 0.0
+    for b in loader:
+        with autocast(t, device):
+            x = model.recon_nll(b, model.score(b)["info"])
+        if x is not None:
+            s, n = s + float(x), n + 1
+    return s / n if n else None
+
+
 def gap_loaders(cfg, valid_ds, valid_loader, n_batches, max_seconds):
     """The gap checks score ONE fixed set of valid targets (the first n_batches valid batches) three ways: own video
     and memory, another conversation's video, another conversation's memory. Same targets -> same reference tokens,
@@ -105,6 +119,10 @@ def validate(model, cfg, loaders, t, device):
     out["video_gap"] = mean_nll(model, loaders["gap_swap_video"], t, device) - own
     if "gap_swap_memory" in loaders:
         out["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
+    if cfg["model"].get("recon_weight"):
+        r = mean_recon(model, loaders["gap_own"], t, device)
+        if r is not None:
+            out["memory_recon"] = r
     return out
 
 
@@ -235,6 +253,7 @@ def main(argv=None):
         loaders["train"].batch_sampler.set_epoch(epoch)
         run_loss, run_nll, run_hf, run_n = 0.0, 0.0, 0.0, 0      # epoch averages (log.jsonl)
         win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0      # last log_every steps (step lines)
+        run_rec, win_rec, n_rec, wn_rec = 0.0, 0.0, 0, 0         # reconstruction NLL (model.recon_weight > 0)
         has_hf = False
         for k, b in enumerate(loaders["train"]):
             with autocast(t, device):
@@ -246,6 +265,9 @@ def main(argv=None):
             win_loss += float(o["loss"])
             win_nll += float(o["nll"])
             win_n += 1
+            if o.get("recon_nll") is not None:
+                run_rec, win_rec = run_rec + float(o["recon_nll"]), win_rec + float(o["recon_nll"])
+                n_rec, wn_rec = n_rec + 1, wn_rec + 1
             if o.get("hf_nll") is not None:                     # Hugging Face's own loss (T5 / ByT5)
                 has_hf = True
                 run_hf += float(o["hf_nll"])
@@ -263,6 +285,8 @@ def main(argv=None):
                 left = el / done_steps * (total - state["step"])
                 lr = next(g["lr"] for g in opt.param_groups if g["name"].startswith("decoder") or g["name"] == "new")
                 hf = f", hf {win_hf / win_n:.3f}" if has_hf else ""
+                hf += f", recon {win_rec / wn_rec:.3f}" if wn_rec else ""
+                win_rec, wn_rec = 0.0, 0
                 print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {win_loss / win_n:.3f} "
                       f"(nll {win_nll / win_n:.3f}{hf}) lr {lr:.2e} | {el / 60:.1f} min so far, about "
                       f"{left / 60:.0f} min left", flush=True)
@@ -275,8 +299,13 @@ def main(argv=None):
                 rec = dict(gap=True, step=state["step"], video_gap=gap, gap_set_nll=own)
                 if "gap_swap_memory" in loaders:
                     rec["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
+                if cfg["model"].get("recon_weight"):
+                    r = mean_recon(model, loaders["gap_own"], t, device)
+                    if r is not None:
+                        rec["memory_recon"] = r
                 model.train()
                 mg = f", memory_gap {rec['memory_gap']:.3f}" if "memory_gap" in rec else ""
+                mg += f", memory_recon {rec['memory_recon']:.3f}" if "memory_recon" in rec else ""
                 print(f"  step {state['step']}: video_gap {gap:.3f}{mg} (gap set NLL {own:.3f})", flush=True)
                 with open(os.path.join(out, "log.jsonl"), "a") as f:
                     f.write(json.dumps(dict(rec, minutes=(time.time() - t0) / 60)) + "\n")
@@ -290,6 +319,8 @@ def main(argv=None):
                        train_nll=run_nll / max(run_n, 1), **v, minutes=(time.time() - t0) / 60)
             if has_hf:
                 rec["train_hf_nll"] = run_hf / max(run_n, 1)
+            if n_rec:
+                rec["train_recon_nll"] = run_rec / n_rec
             with open(os.path.join(out, "log.jsonl"), "a") as f:
                 f.write(json.dumps(rec) + "\n")
             better = v["valid_nll"] < state["best"]
