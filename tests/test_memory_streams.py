@@ -486,12 +486,13 @@ def test_merge_memory_frames_count_in_the_batch_budget(tmp_path):
     assert s.lengths == [6 + 15, 8 + 4]
 
 
-def test_frame_compressor_tokens_order_padding_and_direction():
+@pytest.mark.parametrize("impl", ["torch", "ssd"])
+def test_frame_compressor_tokens_order_padding_and_direction(impl):
     """FrameCompressor (2026-12-19): M tokens per older turn; a target's tokens do not depend on what else is in the
     batch (padding); the scan runs both ways inside a target's history; turns of other targets never mix in."""
     from model.memory import FrameCompressor
     torch.manual_seed(0)
-    c = FrameCompressor(16, d=8, M=3, layers=1, impl="torch").eval()
+    c = FrameCompressor(16, d=8, M=3, layers=1, impl=impl).eval()
     a = [torch.randn(7, 16), torch.randn(2, 16)]                               # target 0: two turns, oldest first
     b = [torch.randn(11, 16)]
     with torch.no_grad():
@@ -507,8 +508,8 @@ def test_frame_compressor_tokens_order_padding_and_direction():
         assert seq.shape == (10, 8) and qpos == [2, 6, 9]                     # pieces of 2, 3, 2 frames
 
 
-@pytest.mark.parametrize("kind", ["t5", "qwen"])
-def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind):
+@pytest.mark.parametrize("kind,impl", [("t5", "torch"), ("qwen", "torch"), ("t5", "ssd"), ("qwen", "ssd")])
+def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind, impl):
     """entry_mode hybrid, raw_turns 1: the nearest turn enters as its frames (video marker), the older turn as M
     compressed tokens (memory marker), farthest first; same scores alone and in a batch; trains under bf16 with
     gradients into the compressor; reconstruction works on the compressed turn."""
@@ -517,7 +518,7 @@ def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind):
     torch.manual_seed(0)
     m = Translator(config(kind, video_mode="streams", recon_weight=1.0,
                           memory=dict(state="none", n_persistent=0, entry_mode="hybrid", raw_turns=1,
-                                      compress_tokens=2, compressor_dim=8)),
+                                      compress_tokens=2, compressor_dim=8, compressor_impl=impl)),
                    tokenizer(kind), streams_module=FakeStreams()).eval()
     b = collate([ds[0]])
     with torch.no_grad():
@@ -542,6 +543,7 @@ def test_hybrid_memory_recent_raw_older_compressed(tmp_path, kind):
     out["loss"].backward()
     assert torch.isfinite(out["loss"]) and m.memory.compressor.q.grad.abs().sum() > 0
     assert m.memory.compressor.bwd[0].out_proj.weight.grad.abs().sum() > 0
+    assert m.memory.compressor.fwd[0].A_log.grad.abs().sum() > 0
 
 
 def test_hybrid_memory_counts_in_the_batch_budget(tmp_path):
@@ -551,3 +553,24 @@ def test_hybrid_memory_counts_in_the_batch_budget(tmp_path):
     assert memory_tokens(cfg, ds) == [3 + 2, 4]                                 # A__4: A__3 raw + 1 older turn x 2
     with pytest.raises(ValueError):
         model("t5", entry_mode="hybrid", content="video+text")
+
+
+def test_ssd_chunked_scan_equals_the_step_by_step_recurrence():
+    """model/ssd.py (2026-12-19): the chunked Mamba-2 scan is exact (lengths not a multiple of the chunk, several
+    chunks), and a Mamba2Block is causal (later input cannot change earlier output) with finite gradients."""
+    from model.ssd import Mamba2Block, ssd_scan, ssd_scan_ref
+    torch.manual_seed(0)
+    b, l, h, p, n = 2, 11, 3, 4, 5
+    x, B, C = torch.randn(b, l, h, p), torch.randn(b, l, h, n), torch.randn(b, l, h, n)
+    a = -torch.rand(b, l, h)
+    for chunk in (4, 16):
+        assert torch.allclose(ssd_scan(x, a, B, C, chunk), ssd_scan_ref(x, a, B, C), atol=1e-4)
+    blk = Mamba2Block(8, d_state=4, headdim=4, chunk=4)
+    u = torch.randn(2, 13, 8, requires_grad=True)
+    y = blk(u)
+    assert torch.allclose(y, blk(u, ref=True), atol=1e-4)
+    u2 = u.detach().clone()
+    u2[:, 9:] += 1.0
+    assert torch.allclose(blk(u2)[:, :9], y[:, :9].detach(), atol=1e-5)
+    y.sum().backward()
+    assert torch.isfinite(u.grad).all() and torch.isfinite(blk.A_log.grad).all()

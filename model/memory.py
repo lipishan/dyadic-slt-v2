@@ -112,7 +112,8 @@ class FrameCompressor(nn.Module):
     vector); a bidirectional selective scan (forward + backward over the whole sequence, residual, pre-LayerNorm)
     runs over frames and queries; the outputs at a turn's query positions are its M memory tokens. Every turn read
     here ended before the current unit, so looking backward inside this sequence stays causal.
-    impl "official" = mamba_ssm (CUDA, fast); "torch" = our sequential MambaBlock (tests / short inputs only)."""
+    impl "ssd" = Mamba-2 in plain PyTorch with the chunked scan (model/ssd.py; fast on GPU, no install; main);
+    "official" = mamba_ssm (needs its compiled kernel); "torch" = our step-by-step Mamba-1 block (tests only)."""
 
     def __init__(self, d_model, d=256, M=8, layers=1, d_state=16, impl="torch"):
         super().__init__()
@@ -128,6 +129,9 @@ class FrameCompressor(nn.Module):
         elif impl == "torch":
             from model.state_cores import MambaBlock
             mk = lambda: MambaBlock(d, d_state=d_state)                           # noqa: E731
+        elif impl == "ssd":                     # Mamba-2 in plain PyTorch, chunked scan: fast on GPU, no install
+            from model.ssd import Mamba2Block
+            mk = lambda: Mamba2Block(d, d_state=d_state)                          # noqa: E731
         else:
             raise ValueError(f"unknown compressor impl {impl}")
         self.fwd = nn.ModuleList(mk() for _ in range(layers))

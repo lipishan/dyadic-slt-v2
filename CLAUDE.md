@@ -210,7 +210,9 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - **ECHO hybrid memory (user's design, 2026-12-19; deep review = related-work point 13):** `entry_mode: hybrid`: the
   `raw_turns` nearest turns as raw frames; every OLDER turn compressed to `compress_tokens` tokens by `FrameCompressor`
   (bidirectional Mamba over the older turns' frames, oldest first, query tokens interleaved per turn, outputs at query
-  positions; BIMBA-style). Needs mamba_ssm (`compressor_impl: official`). Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
+  positions; BIMBA-style). Compressor = Mamba-2 in plain PyTorch with the chunked SSD scan (`model/ssd.py`,
+  `compressor_impl: ssd`; exact vs the step-by-step recurrence): mamba_ssm cannot be built on the server (no nvcc) and
+  imports its compiled kernel on load. Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
   nearest; does older context help on OpenASL?) and `stage2b_openasl_hybrid_qwen` (raw 2 + compressed older, up to 64).
   Order (user): twin -> raw-5 -> hybrid; recent-raw count ablated later on dyadic.
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).

@@ -394,5 +394,5 @@ def test_rawmem5_and_hybrid_configs():
     assert raw5["data"]["max_history"] == 5 and raw5["model"] == raw2["model"] and raw5["train"] == raw2["train"]
     m = hy["model"]["memory"]
     assert m["entry_mode"] == "hybrid" and m["raw_turns"] == 2 and m["compress_tokens"] == 8
-    assert m["compressor_impl"] == "official" and m["state"] == "none" and m["n_persistent"] == 0
+    assert m["compressor_impl"] == "ssd" and m["state"] == "none" and m["n_persistent"] == 0
     assert hy["data"]["max_history"] == 64 and hy["train"] == raw2["train"] and not hy["model"].get("train_only_memory")
