@@ -48,8 +48,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
-- 2026-12-19 **Pending, user decides:** (a) after the twin's epoch lines: stop it after epoch 2 or not, and a 1-epoch cap
-  for raw-5 and the hybrid; (b) dyadic data prep starts only when the user says so; (c) whether to rebase the old
+- 2026-12-19 **Pending, user decides:** (a) a 1-epoch cap for raw-5 and the hybrid (the twin question is settled: it
+  stopped on its own after epoch 4, best = epoch 1, valid NLL 1.841; rawmem2 best 1.830, also epoch 1); (b) dyadic data prep starts only when the user says so; (c) whether to rebase the old
   stage-3 ablation configs on the ECHO memory (Titans parts are wanted, see below).
 - 2026-12-19 **ECHO memory design = `configs/memory_echo.yaml`, identical for monologue (OpenASL) and dialogue (dyadic):**
   2 nearest turns as raw frames; older turns compressed by Mamba over their frames (8 tokens each); **persistent tokens
@@ -60,7 +60,7 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 - 2026-12-19 **Titans** (user's paper) stays in the plan: persistent tokens (on in ECHO), Titans state core and its
   surprise analysis (RQ2-B) as stage-3 with/without comparisons.
 - 2026-12-19 **Reconstruction loss dropped.** **Gold-text memory as input** is not part of RQ1 (dropped as a diagnostic).
-- 2026-12-19 **Run order:** twin (running) -> raw-5 -> hybrid; the number of raw recent turns is compared later on dyadic.
+- 2026-12-19 **Run order:** twin (done 2026-12-19, best valid NLL 1.841 at epoch 1, ~97 min/epoch) -> raw-5 -> hybrid; the number of raw recent turns is compared later on dyadic.
 - 2026-12-19 **Compressor = official mamba_ssm** (installed from the prebuilt wheel; works on the Blackwell GPU).
 - 2026-12-19 **Stage 3:** overfitting on the small dyadic set is accepted (first benchmark + same-recipe comparison);
   normal early stopping (patience 5), no epoch cap.
