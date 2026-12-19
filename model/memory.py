@@ -197,6 +197,9 @@ class Memory(nn.Module):
         (trainable, shared with the current clip) -> attention over all frames -> one vector per entry."""
         dev = unit_entry.device
         if not units:
+            if self.entry_mode == "merge":                             # no frames: one masked token per entry
+                return (torch.zeros(n_entries, 1, self.d_model, device=dev),
+                        torch.zeros(n_entries, 1, dtype=torch.bool, device=dev))
             return torch.zeros(n_entries, self.d_model, device=dev), None
         layers = self.unit_layers(units)
         X = torch.cat(layers, dim=1).float()                                   # (L, F, D), entry by entry

@@ -462,3 +462,9 @@ def test_merge_mode_with_m_tokens_and_check_memory_use(tmp_path):
     assert r["entries"] == 3 and r["nll"]["own"] != r["nll"]["none"]
     with pytest.raises(ValueError):
         model("t5", entry_mode="merge", content="text")
+
+
+def test_merge_mode_without_any_frames():
+    m = model("t5", entry_mode="merge", merge_tokens=4)
+    tok, mask = m.memory.frame_entries([], torch.zeros(0, dtype=torch.long), 3)
+    assert tok.shape == (3, 1, m.memory.d_model) and not mask.any()
