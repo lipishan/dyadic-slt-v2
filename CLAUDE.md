@@ -240,8 +240,7 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   positions; BIMBA-style). Compressor = official Mamba (`compressor_impl: official`): mamba_ssm 2.3.2.post1 installed
   from the Astral prebuilt wheel index (no nvcc on the server), checked on the Blackwell GPU with
   `eval/check_mamba_install.py` (38 ms fwd+bwd for 8 x 12,000 x 256 vs 97 ms for our plain-PyTorch Mamba-2,
-  `model/ssd.py`, kept as fallback `compressor_impl: ssd`). Citation to add to the tracker: dao2024mamba2 (Dao & Gu 2024, Transformers are SSMs / SSD,
-  arXiv:2405.21060; to check). Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
+  `model/ssd.py`, kept as fallback `compressor_impl: ssd`). Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
   nearest; does older context help on OpenASL?) and `stage2b_openasl_hybrid_qwen` (raw 2 + compressed older, up to 64).
   Order (user): twin -> raw-5 -> hybrid; recent-raw count ablated later on dyadic.
 - **Reconstruction objective dropped (user, 2026-12-19):** never run (built for K-query pooling, superseded by raw frames);
