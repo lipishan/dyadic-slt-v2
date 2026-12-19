@@ -370,3 +370,16 @@ def test_reconstruction_training_logs_and_config(tmp_path, capsys):
     bad["data"]["mem_texts"] = f"{root}/lists/units.csv"
     with pytest.raises(ValueError):
         make_dataset(bad, bad["data"]["valid"])
+
+
+def test_no_pooling_configs():
+    full = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_mem_qwen.yaml"))
+    raw = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_rawmem2_qwen.yaml"))
+    m16 = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_merge16_qwen.yaml"))
+    for c in (raw, m16):
+        assert c["model"]["memory"]["entry_mode"] == "merge" and not c["model"].get("train_only_memory")
+        assert c["train"] == full["train"] and c["model"]["decoder_name"] == full["model"]["decoder_name"]
+    assert raw["model"]["memory"]["merge_tokens"] is None and raw["data"]["max_history"] == 2
+    assert raw["model"]["memory"]["state"] == "none" and raw["model"]["memory"]["n_persistent"] == 0
+    assert m16["model"]["memory"]["merge_tokens"] == 16 and m16["data"]["max_history"] == full["data"]["max_history"]
+    assert m16["model"]["memory"]["state"] == "mamba"

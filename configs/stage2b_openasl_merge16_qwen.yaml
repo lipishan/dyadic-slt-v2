@@ -1,0 +1,9 @@
+# Stage 2b, NO pooling, merged frames (user 2026-12-18): every earlier sentence (up to 64) keeps 16 tokens in time
+# order, made by merging similar neighbouring frames (MovieChat / MA-LMM style; one-pass cut at the 15 weakest links).
+# The practical version for long histories, if stage2b_openasl_rawmem2_qwen shows that earlier frames help.
+# Everything trains as in stage2b_openasl_mem_qwen; Mamba state over the entries' mean vectors, 4 persistent tokens.
+base: stage2b_openasl_mem_qwen.yaml
+model:
+  memory:
+    entry_mode: merge
+    merge_tokens: 16

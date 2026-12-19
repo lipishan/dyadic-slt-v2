@@ -395,3 +395,70 @@ def test_reconstruction_objective(tmp_path, kind):
     with torch.autocast("cpu", dtype=torch.bfloat16):
         out = m(b)
     assert torch.isfinite(out["recon_nll"]) and torch.isfinite(out["loss"])
+
+
+def test_merge_segments_keeps_order_and_merges_alike_neighbours():
+    from model.memory import merge_segments
+    a, b, c = torch.full((4,), 1.0), torch.tensor([1.0, -1, 1, -1]), torch.tensor([0.0, 2, 0, 2])
+    x = torch.stack([a, a * 1.01, a, b, b, c, c * 0.99, c, c])                 # entry 0: 3 blocks; then entry 1: 2 frames
+    x = torch.cat([x, torch.randn(2, 4)])
+    seg = torch.tensor([0] * 9 + [1, 1])
+    tok, m = merge_segments(x, seg, 3, 3)                                     # third entry: empty
+    assert tok.shape == (3, 3, 4) and m.tolist() == [[True] * 3, [True, True, False], [False] * 3]
+    assert torch.allclose(tok[0, 0], x[:3].mean(0)) and torch.allclose(tok[0, 1], b) and torch.allclose(tok[0, 2], x[5:9].mean(0))
+    assert torch.equal(tok[1, :2], x[9:])                                     # shorter than M: frames unchanged
+    full, fm = merge_segments(x, seg, 3, None)                                # None: every frame, in order
+    assert torch.equal(full[0], x[:9]) and fm.sum() == 11
+    with pytest.raises(ValueError):
+        merge_segments(x, seg.flip(0), 3, 3)
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_merge_mode_memory_is_the_earlier_frames(tmp_path, kind):
+    """entry_mode merge, merge_tokens None: the bank holds the adapter outputs of the earlier units' frames, in time
+    order, farthest entry first, with the VIDEO type marker (markers start at zero); layout codes per frame; a sample
+    scores the same alone and in a batch; trains (markers get gradient) under bf16; reconstruction works."""
+    from model.translator import Translator, VIDEO
+    ds = dataset(tmp_path, mem_texts=TEXTS)
+    torch.manual_seed(0)
+    m = Translator(config(kind, video_mode="streams", recon_weight=1.0,
+                          memory=dict(state="none", n_persistent=0, entry_mode="merge", merge_tokens=None)),
+                   tokenizer(kind), streams_module=FakeStreams()).eval()
+    b = collate([ds[0]])
+    with torch.no_grad():
+        prefix, pmask, layout, info = m.prefix(b)
+        enc = m.video.streams
+        frames = []
+        for u in b["mem_units"]:                                              # entry 0 = A__3; entry 1 = A__1 + A__2
+            y = enc(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
+                    torch.ones(1, u["face"].shape[0], dtype=torch.bool))[0]
+            frames.append(m.video.adapter(m.video.mix(y.unsqueeze(0)))[0])
+        expect = torch.cat([frames[1], frames[2], frames[0]]) + m.type_emb.weight[1]   # farthest entry first
+        bank = prefix[0][pmask[0] & (layout[0] >= 0)]
+        assert torch.allclose(bank, expect, atol=1e-5)
+        codes = layout[0][pmask[0]].tolist()
+        assert [c for c in codes if c >= 0] == [1] * (7 + 5) + [0] * 3 and codes.count(VIDEO) == 6
+        one = m.score(collate([ds[0]]))["logp"]
+        two = m.score(collate([ds[0], ds[1]]))["logp"]
+        assert torch.allclose(one, two[:1], atol=1e-4)
+        assert m.recon_nll(collate([ds[0], ds[1]]), m.score(collate([ds[0], ds[1]]))["info"]) is not None
+    m.train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"]) and m.memory.merge_dist.weight.grad.abs().sum() > 0
+    assert m.memory.merge_rel.weight.grad.abs().sum() > 0
+
+
+def test_merge_mode_with_m_tokens_and_check_memory_use(tmp_path):
+    from eval.check_memory_use import check
+    torch.manual_seed(0)
+    m = model("qwen", entry_mode="merge", merge_tokens=2)
+    own, swap, none = dataset(tmp_path), dataset(tmp_path, swap_memory=True), dataset(tmp_path, memory=False)
+    with torch.no_grad():
+        _, pmask, layout, _ = m.prefix(collate([own[0]]))
+    assert [c for c in layout[0][pmask[0]].tolist() if c >= 0] == [1, 1, 0, 0]  # 2 tokens per entry
+    r = check(m, own, swap, none, batch_size=2, grad_batches=1, bf16=False, log=lambda *a, **k: None)
+    assert r["entries"] == 3 and r["nll"]["own"] != r["nll"]["none"]
+    with pytest.raises(ValueError):
+        model("t5", entry_mode="merge", content="text")

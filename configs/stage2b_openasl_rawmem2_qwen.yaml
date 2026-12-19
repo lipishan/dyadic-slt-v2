@@ -1,0 +1,15 @@
+# Stage 2b, NO pooling, raw frames (user 2026-12-18): the memory is the frames of the 2 nearest earlier sentences, in
+# order, exactly as the current clip is read (adapter outputs, video type marker, plus learned self/partner and
+# distance markers that start at zero). This is the concatenation baseline of context-aware speech translation
+# (zhang2021beyond) and the upper bound for any compressed memory: if Qwen does not use even the raw earlier frames,
+# no compressor will help. Everything trains as in stage2b_openasl_mem_qwen (LoRA must learn to read earlier frames);
+# watch memory_gap with --gap_every 1000 and stop by step 3,000 if it stays ~0. No Mamba state, no persistent tokens.
+base: stage2b_openasl_mem_qwen.yaml
+data:
+  max_history: 2
+model:
+  memory:
+    entry_mode: merge
+    merge_tokens: null        # all frames
+    state: none
+    n_persistent: 0

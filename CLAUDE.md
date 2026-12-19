@@ -197,6 +197,13 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   sentence's K memory tokens alone must let the decoder write its English (BLIP-2 style; gold English = training target
   only, memory stays video-only at test). Config `stage2b_openasl_memonly_k8_recon_qwen`. Logs train `recon`, valid
   `memory_recon`. Gold-text memory as INPUT is only a labelled oracle diagnostic, never part of RQ1.
+- **No pooling (user, 2026-12-18):** working systems never squeeze an earlier segment into one vector (dialogue LLMs:
+  text; context-aware ST: concatenation, zhang2021beyond; long-video LLMs: frame tokens merged by similarity, MA-LMM notes
+  temporal average pooling is worse). New `memory.entry_mode: merge` (`merge_tokens` M; null = all frames): an earlier
+  turn's adapter frames in order, video type marker + zero-initialised learned self/partner and distance markers.
+  Configs (everything trains, from 2a): `stage2b_openasl_rawmem2_qwen` (raw frames of the 2 nearest sentences, no state,
+  no persistent tokens; decisive test, stop by step 3,000 if memory_gap ~0) and `stage2b_openasl_merge16_qwen` (16 merged
+  tokens per sentence, all history, Mamba state).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)

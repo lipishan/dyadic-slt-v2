@@ -79,7 +79,11 @@ def check(model, own, swap, none, batch_size=2, grad_batches=4, label_smoothing=
 
     def fe(units, unit_entry, n_entries):
         out, a = orig_fe(units, unit_entry, n_entries)
-        cap["content"] = (out.mean(1) if out.dim() == 3 else out).detach().float()     # K queries: mean
+        if a is not None and a.dtype == torch.bool:                  # entry_mode merge: tokens + mask -> mean
+            w = a.unsqueeze(-1).float()
+            cap["content"] = ((out * w).sum(1) / w.sum(1).clamp(min=1)).detach().float()
+        else:
+            cap["content"] = (out.mean(1) if out.dim() == 3 else out).detach().float()  # K queries: mean
         return out, a
     mem.frame_entries = fe
     hook = mem.pool.register_forward_hook(lambda m, i, o: cap.__setitem__(
@@ -103,7 +107,8 @@ def check(model, own, swap, none, batch_size=2, grad_batches=4, label_smoothing=
             B, E = mm.shape
             if "content" in cap and E:
                 c = cap["content"].reshape(B, E, -1)
-                pos = mem.rel(b["rel"].to(dev)) + mem.dist(b["dist"].to(dev).clamp(max=mem.max_dist - 1))
+                rel_e, dist_e = (mem.merge_rel, mem.merge_dist) if mem.entry_mode == "merge" else (mem.rel, mem.dist)
+                pos = rel_e(b["rel"].to(dev)) + dist_e(b["dist"].to(dev).clamp(max=mem.max_dist - 1))
                 for i in range(B):
                     for e in range(E):
                         if mm[i, e] and c[i, e].norm() > 0:

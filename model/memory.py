@@ -73,10 +73,42 @@ def segment_pool(pool, x, seg, n_seg):
     return (out[:, 0], a[:, 0]) if pool.q.dim() == 1 else (out, a)
 
 
+def merge_segments(y, seg, n_seg, M):
+    """No pooling (user 2026-12-18, after pooled memory went unused): each entry keeps its frames IN ORDER; with M set,
+    an entry longer than M frames is cut at its M-1 weakest links (lowest cosine similarity between neighbouring
+    frames) and each piece is averaged, so neighbouring frames that look alike merge while distinct moments stay
+    (one-pass form of the similar-neighbour merging in MovieChat / MA-LMM; song2024moviechat, he2024malmm).
+    M None = all frames (plain concatenation of the earlier sentence). y (F, d), seg (F,) entry index, entries
+    contiguous. -> tokens (n_seg, L, d), mask (n_seg, L), L = longest entry after merging."""
+    counts = torch.bincount(seg, minlength=n_seg) if seg.numel() else torch.zeros(n_seg, dtype=torch.long)
+    if seg.numel() > 1 and not bool((seg[1:] >= seg[:-1]).all()):
+        raise ValueError("merge_segments: frames must come entry by entry")
+    parts, out = list(torch.split(y, counts.tolist())), []
+    for x in parts:
+        T = x.shape[0]
+        if M is None or T <= M:
+            out.append(x)
+            continue
+        sim = nn.functional.cosine_similarity(x[:-1], x[1:], dim=-1)          # (T-1) links between neighbours
+        cut = torch.topk(-sim, M - 1).indices + 1                             # the M-1 weakest links
+        piece = torch.zeros(T, dtype=torch.long, device=x.device)
+        piece[cut] = 1
+        piece = piece.cumsum(0)                                               # 0..M-1, in time order
+        n = torch.bincount(piece, minlength=M).clamp(min=1).unsqueeze(1).to(x.dtype)
+        out.append(torch.zeros(M, x.shape[1], device=x.device, dtype=x.dtype).index_add(0, piece, x) / n)
+    L = max([o.shape[0] for o in out] + [1])
+    tok = y.new_zeros(n_seg, L, y.shape[-1])
+    mask = torch.zeros(n_seg, L, dtype=torch.bool, device=y.device)
+    for i, o in enumerate(out):
+        tok[i, :o.shape[0]] = o
+        mask[i, :o.shape[0]] = True
+    return tok, mask
+
+
 class Memory(nn.Module):
     def __init__(self, mix, adapter, d_model=768, state="mamba", use_bank=True, bank_cap=None, n_persistent=4,
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
-                 mem_chunk_frames=32000, n_queries=1, **core_kw):
+                 mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -92,6 +124,19 @@ class Memory(nn.Module):
         # vectors per earlier turn (video content); text content keeps one pooled vector per turn
         self.n_queries = n_queries if content != "text" else 1
         self.pool = AttnPool(d_model, self.n_queries)
+        # entry_mode "merge" (2026-12-18): no pooling, an earlier turn's frames in order (merge_tokens M: merged down to
+        # M by similarity; None = all frames). Its tokens look like video frames (video type marker in the translator)
+        # plus learned self/partner and distance markers that start at zero (so at first: a longer video).
+        if entry_mode not in ("pool", "merge"):
+            raise ValueError(f"unknown entry_mode {entry_mode}")
+        if entry_mode == "merge" and content != "video":
+            raise ValueError("entry_mode 'merge' is for video memory only")
+        self.entry_mode, self.merge_tokens = entry_mode, merge_tokens
+        if entry_mode == "merge":
+            self.merge_rel = nn.Embedding(2, d_model)
+            self.merge_dist = nn.Embedding(max_dist, d_model)
+            nn.init.zeros_(self.merge_rel.weight)
+            nn.init.zeros_(self.merge_dist.weight)
         if content != "video":
             self.text_in = nn.Linear(text_dim or d_model, d_model)
             self.text_pool = AttnPool(d_model)
@@ -158,11 +203,22 @@ class Memory(nn.Module):
         seg = torch.cat([torch.full((l.shape[1],), int(e), dtype=torch.long, device=dev)
                          for l, e in zip(layers, unit_entry.tolist())])
         y = self.adapter(self.mix(X.unsqueeze(0)))[0]                          # (F, d)
+        if self.entry_mode == "merge":
+            return merge_segments(y, seg, n_entries, self.merge_tokens)       # tokens (n, L, d), mask (n, L)
         return segment_pool(self.pool, y, seg, n_entries)
 
     def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
                 unit_entry=None):
+        """-> tokens (B, E, L, d), token mask (B, E, L), piece attention. L = K queries (pool) or merged frames."""
         B, E = mem_mask.shape
+        if self.entry_mode == "merge":
+            if units is None:
+                raise ValueError("entry_mode 'merge' needs the stream files (memory read through SHuBERT)")
+            tok, tm = self.frame_entries(units, unit_entry.to(mem_mask.device), B * E)
+            L = tok.shape[1]
+            tok, tm = tok.reshape(B, E, L, -1), tm.reshape(B, E, L) & mem_mask.unsqueeze(-1)
+            tok = tok + (self.merge_rel(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))).unsqueeze(2)
+            return tok * tm.unsqueeze(-1), tm, None
         K = self.n_queries
         v = torch.zeros(B, E, K, self.d_model, device=mem_mask.device)    # K vectors per entry (K = 1: one)
         attn = None
@@ -183,7 +239,7 @@ class Memory(nn.Module):
             pt, _ = self.text_pool(t, text_mask.reshape(B * E, Lt))
             v = v + pt.reshape(B, E, 1, -1)
         v = v + (self.rel(rel) + self.dist(dist.clamp(max=self.max_dist - 1))).unsqueeze(2)
-        return self.norm(v) * mem_mask[:, :, None, None], attn                   # (B, E, K, d)
+        return self.norm(v) * mem_mask[:, :, None, None], mem_mask.unsqueeze(-1).expand(-1, -1, K), attn
 
     def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
                 mem_units=None, mem_unit_entry=None, **_):
@@ -207,11 +263,13 @@ class Memory(nn.Module):
         if mem_mask.shape[1] > 0:
             if self.training and self.entry_dropout > 0:
                 mem_mask = mem_mask & (torch.rand(mem_mask.shape, device=dev) >= self.entry_dropout)
-            vk, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
-                                    mem_units, mem_unit_entry)                 # (B, E, K, d)
+            vk, tm, attn = self.entries(mem, mem_piece_mask, mem_mask, rel, dist, mem_text_ids, mem_text_mask,
+                                        mem_units, mem_unit_entry)             # (B, E, L, d), (B, E, L)
             K = vk.shape[2]
-            v = vk.mean(2)                         # one vector per entry: input of the compressed state, analyses
-            info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask, entry_tokens=vk)
+            w = tm.unsqueeze(-1).to(vk.dtype)      # one vector per entry (mean of its tokens): state input, analyses
+            v = (vk * w).sum(2) / w.sum(2).clamp(min=1)
+            info.update(piece_attn=attn, entry_vectors=v, entry_mask=mem_mask, entry_tokens=vk,
+                        entry_token_mask=tm, tokens_per_entry=K)
             if self.core is not None:
                 E = v.shape[1]
                 n = mem_mask.sum(1)
@@ -231,7 +289,7 @@ class Memory(nn.Module):
                 if self.bank_cap:
                     keep &= (mem_mask.long().cumsum(1) <= self.bank_cap)    # nearest real entries first
                 tokens.append(vk.flip(1).reshape(B, -1, vk.shape[-1]))      # farthest -> nearest (nearest next to video),
-                masks.append(keep.flip(1).repeat_interleave(K, 1))          # the K tokens of an entry side by side
+                masks.append((keep.unsqueeze(-1) & tm).flip(1).reshape(B, -1))  # an entry's tokens side by side
         if not tokens:
             return torch.zeros(B, 0, self.d_model, device=dev), torch.zeros(B, 0, dtype=torch.bool, device=dev), info
         return torch.cat(tokens, 1), torch.cat(masks, 1), info
