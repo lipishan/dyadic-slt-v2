@@ -217,6 +217,8 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   arXiv:2405.21060; to check). Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
   nearest; does older context help on OpenASL?) and `stage2b_openasl_hybrid_qwen` (raw 2 + compressed older, up to 64).
   Order (user): twin -> raw-5 -> hybrid; recent-raw count ablated later on dyadic.
+- **Reconstruction objective dropped (user, 2026-12-19):** never run (built for K-query pooling, superseded by raw frames);
+  not used in ECHO or its ablations. Code stays (`recon_weight` 0 by default).
 - Later ablation (user): features from the stage-1 SHuBERT (features mode, reextract + compress code kept).
 
 ## Implementation notes (2026-12-12, still valid unless replaced above)
