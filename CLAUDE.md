@@ -49,6 +49,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Measuring whether older (compressed) memory is used (user, 10:30-10:39; literature: related-work point 16):**
+  build `older_gap` (NLL with only the raw recent turns minus full memory) and `older_swap_gap` (older turns from another
+  conversation), reported for all targets with older turns AND a LoCoMo-style targeted subset (targets repeating a content
+  word found only in older turns); Sankar-style disturbances at test (drop / shuffle order / swap the older turns).
+  Backups if the compressor does not contribute: raw-turn dropout in training (first), compress less, then data weighting.
 - 2026-12-20 **Hybrid stops after epoch 1 (user, 10:25; replaces "runs to its end" from 2026-12-19 22:56):** the
   OpenASL 2b hybrid runs until epoch 1 is validated and `best` is saved (all 4 epochs would take ~37 h more; every 2b
   run so far was best at epoch 1; memory_gap 0.088 at step 14,000), then stage 3 starts.
