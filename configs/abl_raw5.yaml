@@ -4,3 +4,6 @@ base: dyadic_mem_qwen.yaml
 model:
   memory:
     raw_turns: 5
+data:
+  batch_mem_frames: 120000   # user 2026-12-20: the memory check peaked at 86% with 150,000 (BIMBA compressor at 768
+                             # wide over the older turns' frames); as the OpenASL hybrid. Only the heaviest batches split.
