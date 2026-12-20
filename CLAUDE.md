@@ -50,11 +50,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-19 **Dyadic is the main result (user, 21:30):** all ablations run on dyadic (stage 3), not OpenASL; the OpenASL
   memory experiments (rawmem2, raw-5, hybrid, twin) go to the appendix. Next: hybrid and raw-5 finish -> evaluate -> stage 3.
-  Pending (user): whether the main text keeps one line each for the OpenASL base result (on par with the state of the art)
-  and the monologue-vs-dialogue gain (RQ2-D).
+  The main text keeps one line each (user, 21:33): the OpenASL base result (on par with the state of the art) and the
+  monologue-vs-dialogue memory gain (RQ2-D); details in the appendix.
 - 2026-12-19 **Pending, user decides:** (a) a 1-epoch cap for raw-5 and the hybrid (the twin question is settled: it
   stopped on its own after epoch 4, best = epoch 1, valid NLL 1.841; rawmem2 best 1.830, also epoch 1); (b) dyadic data prep starts only when the user says so; (c) whether to rebase the old
-  stage-3 ablation configs on the ECHO memory (Titans parts are wanted, see below).
+  stage-3 ablation configs on the ECHO memory (Titans parts are wanted, see below); (d) memory runs use smaller batches
+  than no-memory runs (memory frames count in the batch budget): report it in the paper, or give the no-memory run the
+  same batches (would mean re-running the 2b twin; for stage 3 built this way from the start).
 - 2026-12-19 **ECHO memory design = `configs/memory_echo.yaml`, identical for monologue (OpenASL) and dialogue (dyadic):**
   2 nearest turns as raw frames; older turns compressed by Mamba over their frames (8 tokens each); **persistent tokens
   ON (4)**; no summary token. Reason: same design in both for evidence across them.
@@ -106,7 +108,8 @@ tracker** (every citation with what it supports and whether it is checked) are i
 - **§2 Model and §3 Training stages:** see the section **Pipeline (agreed with the user 2026-12-14)** below; it
   replaces the earlier versions (frozen SHuBERT + re-extraction, 16 pieces per unit, stage 1b). Memory = bank (one
   entry per earlier turn: visual vector + self/partner + turn distance, all turns kept, cap tested on valid) +
-  compressed state (Mamba main; MTS / GRU / Titans as ablations) + persistent tokens. Decoders T5-base, ByT5-base,
+  compressed state (Mamba main; MTS / GRU / Titans as ablations) + persistent tokens [memory replaced 2026-12-19 by the
+  ECHO memory, `configs/memory_echo.yaml`; see the Decision log]. Decoders T5-base, ByT5-base,
   Qwen3-1.7B-Base + LoRA. Reasons and citations: project docs `DECISIONS_architecture_2026-12-09.md` and
   `PAPER_motivation_related_work.md`.
 - **§4 Evaluation:** chrF, BLEU, a neural metric, per-word NLL; conversation-level paired
@@ -198,6 +201,7 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
 - Stage 3 dyadic: main with memory (from 2b), RQ1 baseline without memory (from the 2b twin).
 - Memory: earlier units go through the current SHuBERT at every step (no gradient into SHuBERT from memory, no
   dropout); all frames of a turn -> attention -> one entry (16-piece compression dropped, user 2026-12-14).
+  [Replaced 2026-12-18/19: no pooling; the ECHO memory, `configs/memory_echo.yaml`, see below and the Decision log.]
 - Decoders: T5-base, ByT5-base (the paper's), Qwen3-1.7B-Base + LoRA (1.7B instead of 4B, user 2026-12-15). Compare
   with eval metrics and NLL per word.
 - Decoder decision (user, 2026-12-15): **T5-base is the main decoder** for all stages (stage 1 done: valid NLL 2.627,
@@ -239,7 +243,8 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   tokens per sentence, all history, Mamba state).
 - **Raw frames work (2026-12-19):** `stage2b_openasl_rawmem2_qwen` (2 nearest sentences raw): memory_gap 0.07-0.11 all
   through training; OpenASL valid CXMI 0.062 [0.050, 0.073] (62% of sentences better; ~0 without earlier sentences); vs 2a
-  BLEU-4 -1.6, NLL/word +0.07 (2b training overfits: best epoch 1, valid 1.830 vs 2a 1.793). Twin running.
+  BLEU-4 -1.6, NLL/word +0.07 (2b training overfits: best epoch 1, valid 1.830 vs 2a 1.793). Twin done: best valid NLL
+  1.841 at epoch 1 (2b re-trains on sentences 2a already learned; related-work point 15).
 - **ECHO hybrid memory (user's design, 2026-12-19; deep review = related-work point 13):** `entry_mode: hybrid`: the
   `raw_turns` nearest turns as raw frames; every OLDER turn compressed to `compress_tokens` tokens by `FrameCompressor`
   (bidirectional Mamba over the older turns' frames, oldest first, query tokens interleaved per turn, outputs at query
@@ -248,7 +253,9 @@ OaSmZgZIbeI, 3aGXbKMHrTU, ao0f8kKzaHk, -wHM55tu2wE. Never change v1; later fixes
   `eval/check_mamba_install.py` (38 ms fwd+bwd for 8 x 12,000 x 256 vs 97 ms for our plain-PyTorch Mamba-2,
   `model/ssd.py`, kept as fallback `compressor_impl: ssd`). Configs: `stage2b_openasl_rawmem5_qwen` (raw 5
   nearest; does older context help on OpenASL?) and `stage2b_openasl_hybrid_qwen` (raw 2 + compressed older, up to 64).
-  Order (user): twin -> raw-5 -> hybrid; recent-raw count ablated later on dyadic.
+  Order (user, changed 2026-12-19 18:51): twin -> hybrid -> raw-5; recent-raw count ablated later on dyadic.
+  Hybrid memory check (2026-12-19): the batch with the most memory frames peaked at 87% -> `batch_mem_frames` 120,000 in
+  the hybrid config (only the heaviest batches are split; every sentence keeps its full memory).
 - **Reconstruction objective dropped (user, 2026-12-19):** never run (built for K-query pooling, superseded by raw frames);
   not used in ECHO or its ablations. Code stays (`recon_weight` 0 by default).
 - **One memory design for monologue and dialogue (user, 2026-12-19):** `configs/memory_echo.yaml` is the single source of
