@@ -592,7 +592,8 @@ def test_bimba_compressor_reads_shubert_frames_and_shares_the_adapter(tmp_path, 
                    tokenizer(kind), streams_module=FakeStreams()).eval()
     c = m.memory.compressor
     assert isinstance(c.inp, nn.Identity) and isinstance(c.out, nn.Identity) and isinstance(c.final, nn.Identity)
-    assert c.q.shape == (2, 768)
+    assert c.q is None                                                         # BIMBA: queries = average pooling only
+    assert not [n for n, _ in c.named_parameters() if n == "q"]
     with pytest.raises(ValueError):
         FrameCompressor(768, 256, bimba=True)                                 # BIMBA: no narrowing
     b = collate([ds[0]])                                                       # A__4: A__3 raw, 1 older turn
@@ -611,5 +612,15 @@ def test_bimba_compressor_reads_shubert_frames_and_shares_the_adapter(tmp_path, 
     with torch.autocast("cpu", dtype=torch.bfloat16):
         out = m(collate([ds[0], ds[1]]))
     out["loss"].backward()
-    assert torch.isfinite(out["loss"]) and c.q.grad.abs().sum() > 0 and c.fwd[0].out_proj.weight.grad.abs().sum() > 0
+    assert torch.isfinite(out["loss"]) and c.fwd[0].out_proj.weight.grad.abs().sum() > 0
+    assert c.fwd[0].A_log.grad.abs().sum() > 0 and c.bwd[0].out_proj.weight.grad.abs().sum() > 0
     assert m.video.adapter.net[1].weight.grad.abs().sum() > 0
+
+
+def test_bimba_queries_start_as_average_pooling_of_each_piece():
+    """BIMBA (user 2026-12-20): query i = the average of piece i of the turn, nothing learned added."""
+    from model.memory import FrameCompressor
+    c = FrameCompressor(8, 8, M=2, bimba=True)
+    x = torch.arange(10, dtype=torch.float).unsqueeze(1).repeat(1, 8)          # frames 0..9, 2 pieces of 5
+    seq, qpos = c.interleave(x)
+    assert qpos == [5, 11] and torch.allclose(seq[5], x[:5].mean(0)) and torch.allclose(seq[11], x[5:].mean(0))

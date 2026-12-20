@@ -125,7 +125,10 @@ class FrameCompressor(nn.Module):
         if bimba and d != d_model:
             raise ValueError(f"bimba compressor works at the encoder width: compressor_dim must be {d_model}, not {d}")
         self.inp, self.out = (nn.Identity(), nn.Identity()) if bimba else (nn.Linear(d_model, d), nn.Linear(d, d_model))
-        self.q = nn.Parameter(torch.randn(M, d) * 0.02)
+        # queries: BIMBA = average pooling of each piece only (user 2026-12-20: as BIMBA); the 2026-12-19 version also
+        # added a learned vector per query (kept only for runs trained with it)
+        self.q = None if bimba else nn.Parameter(torch.randn(M, d) * 0.02)
+        self.register_buffer("_ref", torch.zeros(1, d), persistent=False)      # device / dtype / width
         if impl == "official":
             try:
                 from mamba_ssm import Mamba
@@ -152,7 +155,9 @@ class FrameCompressor(nn.Module):
         pieces, qpos, n = [], [], 0
         for i in range(M):
             c = x[bounds[i]:bounds[i + 1]]
-            q = (c.mean(0) if len(c) else x.mean(0)) + self.q[i]
+            q = c.mean(0) if len(c) else x.mean(0)                              # average pooling of piece i
+            if self.q is not None:
+                q = q + self.q[i]
             pieces += [c, q.unsqueeze(0)]
             n += len(c)
             qpos.append(n)
@@ -170,11 +175,11 @@ class FrameCompressor(nn.Module):
                 parts.append(sq)
                 pos.append([off + j for j in p])
                 off += len(sq)
-            rows.append(torch.cat(parts) if parts else self.q.new_zeros(0, self.q.shape[1]))
+            rows.append(torch.cat(parts) if parts else self._ref.new_zeros(0, self._ref.shape[1]))
             qpos.append(pos)
-        lens = torch.tensor([len(r) for r in rows], device=self.q.device)
+        lens = torch.tensor([len(r) for r in rows], device=self._ref.device)
         L = max(int(lens.max()) if len(rows) else 0, 1)
-        X = self.q.new_zeros(len(rows), L, self.q.shape[1])
+        X = self._ref.new_zeros(len(rows), L, self._ref.shape[1])
         for i, r in enumerate(rows):
             X[i, :len(r)] = r
         ar = torch.arange(L, device=X.device).unsqueeze(0)

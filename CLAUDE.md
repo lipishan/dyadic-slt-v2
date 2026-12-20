@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **BIMBA queries = average pooling only (user, 18:29):** each query starts as the average of its piece of the
+  turn, with no learned vector added (the 2026-12-19 version added one; kept only for runs trained with it). BIMBA: average
+  pooling start beats learned start (Table 1); queries interleaved at regular intervals.
 - 2026-12-20 **abl_raw5: batch_mem_frames 120,000 (user, 18:23):** memory check peaked at 86% (most-memory-frames batch,
   6 targets) with 150,000; as the OpenASL hybrid fix. The other checks: 67-68%. 27 skipped tensors at init = the old compressor.
 - 2026-12-20 **First run with the BIMBA compressor = raw turns 5 (user, 17:53):** `abl_raw5` (5 nearest turns raw + older
