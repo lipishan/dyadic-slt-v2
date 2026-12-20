@@ -1,0 +1,7 @@
+# Hybrid (ECHO) with the 8 nearest turns as raw frames instead of 2; older turns still compressed by Mamba, 4 persistent
+# tokens (user 2026-12-20 16:25: after ECHO main, run hybrid raw-5 and raw-8 to see whether more raw turns help).
+# From the 2b hybrid run. Run --check_memory first: 8 raw turns make the decoder input long.
+base: dyadic_mem_qwen.yaml
+model:
+  memory:
+    raw_turns: 8
