@@ -48,6 +48,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-19 **Dyadic data prep for stage 3 starts now (user, 22:05);** the stage-3 run decisions wait until the 2b
+  runs are done. Prep = index the dyadic stream files, build the v1.1 lists, tags, kinematics, then the data pre-flight
+  check `data/check_dyadic_ready.py` (leakage, missing stream files, >60 s targets, memory frames, config paths).
 - 2026-12-19 **Dyadic is the main result (user, 21:30):** all ablations run on dyadic (stage 3), not OpenASL; the OpenASL
   memory experiments (rawmem2, raw-5, hybrid, twin) go to the appendix. Next: hybrid and raw-5 finish -> evaluate -> stage 3.
   The main text keeps one line each (user, 21:33): the OpenASL base result (on par with the state of the art) and the

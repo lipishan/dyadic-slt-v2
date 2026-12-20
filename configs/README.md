@@ -54,6 +54,7 @@ ROUGE-L / BLEURT and **NLL per word** (NLL per token depends on the tokenizer).
   `data/build_corpus_lists.py --name openasl --table <openasl-v1.0.tsv> --history self --spans --exclude_videos decisions/dyadic_videos.txt --out_dir data-bin/openasl/lists`.
 - Stage 3: the dyadic stream files from the SHuBERT extraction indexed into `data-bin/dyadasl/shubert/streams.csv`
   (`features/index_features.py --dir data-bin/dyadasl/shubert --kind streams`) and the lists (`data/build_lists.py`).
+  Then `data/make_tags.py`, `features/kinematics.py` and the data pre-flight check `data/check_dyadic_ready.py`.
 
 ## Evaluation
 `python eval/evaluate.py --run runs/<run> --split test --tokens --attention --bank_curve 1 2 4 8 16 32 all`;
