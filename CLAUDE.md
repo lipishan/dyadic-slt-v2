@@ -49,6 +49,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **OpenASL 2b hybrid stopped, stage 3 starts (user, 16:04):** hybrid best = epoch 1 (valid NLL 1.821;
+  rawmem2 1.830, twin 1.841; memory_gap 0.090 at epoch 1, 0.07 -> 0.11 over the run; gap-set NLL rising after epoch 1 =
+  overfitting as in every 2b run). No older_gap in this run (started before that code); measure it on `best` in evaluation.
 - 2026-12-20 **Main motivation is NOT dialogue vs monologue (user, 11:22):** the paper's motivation = translating
   conversations needs the conversation's history, from both partners (shortened repeat references, pointing to spots set
   up earlier, short answers that need the partner's question); SLT translates each clip alone and loses this; DyadASL +
