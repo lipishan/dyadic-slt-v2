@@ -52,11 +52,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   memory experiments (rawmem2, raw-5, hybrid, twin) go to the appendix. Next: hybrid and raw-5 finish -> evaluate -> stage 3.
   The main text keeps one line each (user, 21:33): the OpenASL base result (on par with the state of the art) and the
   monologue-vs-dialogue memory gain (RQ2-D); details in the appendix.
-- 2026-12-19 **Pending, user decides:** (a) a 1-epoch cap for raw-5 and the hybrid (the twin question is settled: it
-  stopped on its own after epoch 4, best = epoch 1, valid NLL 1.841; rawmem2 best 1.830, also epoch 1); (b) dyadic data prep starts only when the user says so; (c) whether to rebase the old
-  stage-3 ablation configs on the ECHO memory (Titans parts are wanted, see below); (d) memory runs use smaller batches
-  than no-memory runs (memory frames count in the batch budget): report it in the paper, or give the no-memory run the
-  same batches (would mean re-running the 2b twin; for stage 3 built this way from the start).
+- 2026-12-19 **(user, 21:36):** (a) the user stops raw-5 and the hybrid when they judge it (no cap from us); (b) dyadic
+  data prep starts only when the user says so; (d) memory and no-memory runs keep different batch sizes; the paper states
+  it and gives the reason (memory frames make each input longer and must fit in GPU memory; same data per epoch).
+  **Pending:** (c) whether to rebase the stage-3 ablation configs (abl_*.yaml, built on the old pooled memory) on the
+  ECHO memory (Titans parts are wanted, see below).
 - 2026-12-19 **ECHO memory design = `configs/memory_echo.yaml`, identical for monologue (OpenASL) and dialogue (dyadic):**
   2 nearest turns as raw frames; older turns compressed by Mamba over their frames (8 tokens each); **persistent tokens
   ON (4)**; no summary token. Reason: same design in both for evidence across them.
