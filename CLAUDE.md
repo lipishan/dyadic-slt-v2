@@ -49,6 +49,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Dyadic rationale = context, not the app (user, 11:04):** the paper leads with the research case: dialogue is
+  where context matters most (references built by both partners, short answers that only make sense with the partner's
+  turn), so it is the clearest test of whether SLT can use earlier turns; monologue (narrative) is more self-contained and
+  is the comparison. Support: non-sentential utterances ~11% of BNC dialogue utterances, dependent on dialogue context
+  (Fernandez & Ginzburg 2002); conversation = involved, situation-dependent reference vs explicit, elaborated reference
+  (Biber 1988); conversation translation as a task (Fisher/CALLHOME, Post et al. 2013; WMT chat, Farajian et al. 2020).
+  Use case (captions for non-signers) only briefly; limits stated (no Deaf-hearing conversations; access, not replacing
+  interpreters). Evidence is from spoken/written English; ASL-specific support still to find.
 - 2026-12-20 **Measuring whether older (compressed) memory is used (user, 10:30-10:39; literature: related-work point 16):**
   build `older_gap` (NLL with only the raw recent turns minus full memory) and `older_swap_gap` (older turns from another
   conversation), reported for all targets with older turns AND a LoCoMo-style targeted subset (targets repeating a content
