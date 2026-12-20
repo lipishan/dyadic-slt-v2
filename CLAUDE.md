@@ -54,7 +54,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   2b rawmem2 run (raw-5 reuses raw-2's, no OpenASL raw-5 run). raw-2 / raw-5 have NO persistent tokens (as rawmem2;
   the user wants persistent tokens in ECHO, which keeps them). New: hybrid with raw turns {2, 5, 16} = `dyadic_mem_qwen`,
   `abl_raw5`, `abl_raw16` (replace `abl_raw4`, deleted). raw-16 makes the decoder input long (up to ~36k memory frames):
-  the GPU memory check decides whether it needs gradient checkpointing.
+  Plan (user, 23:10): run the GPU memory check first; raw-16 runs only if it fits, otherwise scale down to raw-8
+  (`abl_raw8`, built only then); the paper states the reason (GPU memory).
 - 2026-12-19 **Memory designs compared on dyadic, not OpenASL (user, 23:00):** raw-5 is NOT run on OpenASL. Stage 3 runs
   raw-2, raw-5 and the hybrid (ECHO) on dyadic as the check of the memory design (OpenASL is monologue). The OpenASL
   hybrid keeps running to its end; then stage 3 starts. Configs (user, 23:01): raw-2 = `abl_window2`, raw-5 = new
