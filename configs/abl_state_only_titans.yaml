@@ -1,6 +1,0 @@
-# Ablation: Memory: compressed state only (Titans neural memory)
-base: dyadic_mem_qwen.yaml
-model:
-  memory:
-    use_bank: false
-    state: titans

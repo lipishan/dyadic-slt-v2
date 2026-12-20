@@ -1,5 +1,0 @@
-# Ablation: Memory: bank only (no compressed state)
-base: dyadic_mem_qwen.yaml
-model:
-  memory:
-    state: none

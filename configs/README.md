@@ -38,8 +38,8 @@ one full training step on the heaviest batches, peak GPU memory must stay below 
 | stage 1 | `stage1_ytasl_{t5,byt5,qwen}`; if time: `stage1_ytasl_t5_frozen_shubert` |
 | stage 2 | `stage2a_openasl_{dec}`, `stage2b_openasl_mem_{dec}`, `stage2b_openasl_nomem_{dec}` |
 | stage 3 | `dyadic_mem_{dec}` (main), `dyadic_nomem_{dec}` (RQ1 baseline) |
-| memory ablations (dyadic, Qwen3) | `abl_bank_only`, `abl_state_only_{mamba,mts,gru,titans}`, `abl_core_{mts,gru,titans}`, `abl_mamba_official`, `abl_no_persistent`, `abl_bankcap_{8,16,32}`, `abl_window{2,4}` (RQ1 short windows), `abl_entry_dropout` |
-| text-memory ablations | `abl_video_predtext`, `abl_text_pred` (predicted English of the no-memory model), `abl_text_gold`, `abl_video_goldtext` (**oracles**) |
+| memory ablations (dyadic, Qwen3; rebased on ECHO 2026-12-19, each changes one thing from `dyadic_mem_qwen` = `memory_echo.yaml`) | `abl_window{2,4}` (RQ1 short windows: nearest turns raw, no older turns), `abl_raw4` (4 raw recent turns), `abl_bankcap_{8,16,32}` (earlier turns kept), `abl_core_{mamba,mts,gru,titans}` (+ one summary token), `abl_no_persistent`, `abl_entry_dropout` |
+| text-memory ablations | `abl_text_pred`, `abl_video_predtext` (predicted English of the no-memory model): **not runnable yet**, text memory for ECHO needs code. Gold-text memory dropped (Decision log 2026-12-19) |
 | if time | `abl_trained_shuffled_memory`; later: features from the stage-1 SHuBERT (features mode, `features/reextract_shubert.py` + `features/compress_memory.py`) |
 
 `{dec}` = `t5`, `byt5` (the paper's decoder) or `qwen` (Qwen3-1.7B-Base + LoRA). **Decision (user, 2026-12-16): Qwen3

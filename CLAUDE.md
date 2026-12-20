@@ -55,8 +55,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 - 2026-12-19 **(user, 21:36):** (a) the user stops raw-5 and the hybrid when they judge it (no cap from us); (b) dyadic
   data prep starts only when the user says so; (d) memory and no-memory runs keep different batch sizes; the paper states
   it and gives the reason (memory frames make each input longer and must fit in GPU memory; same data per epoch).
-  **Pending:** (c) whether to rebase the stage-3 ablation configs (abl_*.yaml, built on the old pooled memory) on the
-  ECHO memory (Titans parts are wanted, see below).
+  (c) (user, 21:40) stage 3 follows the latest design: `dyadic_mem_qwen` = ECHO (`memory_echo.yaml`, from the 2b hybrid
+  run) and every abl_*.yaml changes one thing from it. Removed (old pooled design only): bank_only, state_only_*,
+  mamba_official; gold-text pair (dropped earlier). New: abl_raw4, abl_core_mamba. Still to build: text memory for ECHO
+  (abl_text_pred, abl_video_predtext) and the compressor ablation (Mamba vs merged frames vs none).
 - 2026-12-19 **ECHO memory design = `configs/memory_echo.yaml`, identical for monologue (OpenASL) and dialogue (dyadic):**
   2 nearest turns as raw frames; older turns compressed by Mamba over their frames (8 tokens each); **persistent tokens
   ON (4)**; no summary token. Reason: same design in both for evidence across them.

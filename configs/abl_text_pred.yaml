@@ -1,3 +1,5 @@
+# NOT RUNNABLE YET (2026-12-19): text memory is not built for the ECHO memory (entry_mode hybrid is video-only).
+# Needs code before stage-3 ablations: how the predicted English of earlier turns enters with ECHO.
 # Ablation: Memory = predicted English only (text-history ablation)
 base: dyadic_mem_qwen.yaml
 data:

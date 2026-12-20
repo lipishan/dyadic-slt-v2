@@ -1,5 +1,0 @@
-# Ablation: Bank + Mamba from the official mamba_ssm package (needs pip install mamba-ssm)
-base: dyadic_mem_qwen.yaml
-model:
-  memory:
-    state_impl: official

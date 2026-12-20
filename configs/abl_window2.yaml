@@ -1,7 +1,5 @@
-# Ablation: RQ1 short window: last 2 turns only, bank only
+# RQ1 short-window baseline (Decision log 2026-12-19: ECHO minus the older turns): only the 2 nearest turns, as raw
+# frames; persistent tokens stay on.
 base: dyadic_mem_qwen.yaml
 data:
   max_history: 2
-model:
-  memory:
-    state: none

@@ -16,10 +16,13 @@ from model.config import load_config  # noqa: E402
 
 EXPERIMENTS = sorted(p for p in glob.glob(os.path.join(ROOT, "configs", "*.yaml"))
                      if not os.path.basename(p).startswith(("base_", "data_", "memory_", "recipe_")))
+NOT_BUILT_YET = {"abl_text_pred.yaml", "abl_video_predtext.yaml"}   # text memory with ECHO: needs code
 
 
 @pytest.mark.parametrize("path", EXPERIMENTS, ids=lambda p: os.path.basename(p))
 def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(path):
+    if os.path.basename(path) in NOT_BUILT_YET:
+        pytest.skip("text memory for the ECHO memory is not built yet (2026-12-19)")
     from model.encoder import Adapter, LayerMix
     from model.memory import Memory
     cfg = load_config(path)
@@ -60,7 +63,8 @@ def test_pipeline_chain_and_recipes():
             assert two_b["train"]["init_from"] == f"runs/stage2a_openasl_{dec}_s1/best"   # one 2a run for all seeds
             assert two_b["data"]["train"].endswith("_train_mixed.jsonl") and two_b["data"]["valid"].endswith(
                 "_valid_mixed.jsonl")
-            assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/stage2b_openasl_{kind}_{dec}_s{{seed}}/best"
+            two_b_run = "hybrid" if (kind, dec) == ("mem", "qwen") else kind   # Qwen main = ECHO (2b hybrid), 2026-12-19
+            assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/stage2b_openasl_{two_b_run}_{dec}_s{{seed}}/best"
             assert (c[f"dyadic_{kind}_{dec}"]["model"].get("memory") is not None) == (kind == "mem")
             assert (two_b["model"].get("memory") is not None) == (kind == "mem")
         a, b = c[f"stage2b_openasl_mem_{dec}"], c[f"stage2b_openasl_nomem_{dec}"]
@@ -71,8 +75,12 @@ def test_pipeline_chain_and_recipes():
 
 def test_main_and_ablation_configs_differ_only_where_intended():
     main = load_config(os.path.join(ROOT, "configs", "dyadic_mem_qwen.yaml"))    # Qwen3 = main decoder (2026-12-16)
-    assert main["model"]["memory"]["state"] == "mamba" and main["model"]["memory"]["bank_cap"] is None
+    m = main["model"]["memory"]                                          # ECHO memory (rebased 2026-12-19)
+    assert m["entry_mode"] == "hybrid" and m["raw_turns"] == 2 and m["state"] == "none" and m["bank_cap"] is None
+    assert m["n_persistent"] == 4 and main["train"]["init_from"] == "runs/stage2b_openasl_hybrid_qwen_s{seed}/best"
     assert main["model"]["decoder"] == "qwen"
+    hy = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_qwen.yaml"))
+    assert m == hy["model"]["memory"]                     # same memory as the 2b ECHO run it starts from
     abl = load_config(os.path.join(ROOT, "configs", "abl_core_titans.yaml"))
     assert abl["model"]["memory"]["state"] == "titans"
     assert {k: v for k, v in abl["model"]["memory"].items() if k != "state"} == \

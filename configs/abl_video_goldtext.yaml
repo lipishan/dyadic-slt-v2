@@ -1,7 +1,0 @@
-# Ablation: ORACLE: memory = video + gold English
-base: dyadic_mem_qwen.yaml
-data:
-  mem_texts: data-bin/dyadasl/lists/dyadasl_v1.1_units.csv
-model:
-  memory:
-    content: video+text

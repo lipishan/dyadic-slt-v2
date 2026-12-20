@@ -1,4 +1,5 @@
-# Ablation: Bank + Titans neural memory
+# ECHO + one summary token over all earlier turns: Titans neural memory (behrouz2024titans; surprise analysis RQ2-B).
+# The main system has no summary token; this tests whether one helps (Titans with/without: Decision log 2026-12-19).
 base: dyadic_mem_qwen.yaml
 model:
   memory:

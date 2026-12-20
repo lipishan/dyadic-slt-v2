@@ -1,4 +1,4 @@
-# Ablation: Bank size cap 32
+# How many earlier turns ECHO keeps: the 32 nearest (2 raw + up to 30 compressed); the main system keeps all.
 base: dyadic_mem_qwen.yaml
 model:
   memory:

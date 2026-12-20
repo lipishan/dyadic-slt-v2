@@ -1,0 +1,6 @@
+# ECHO + one summary token over all earlier turns: Mamba over the turn vectors.
+# The main system has no summary token; this tests whether one helps (Titans with/without: Decision log 2026-12-19).
+base: dyadic_mem_qwen.yaml
+model:
+  memory:
+    state: mamba
