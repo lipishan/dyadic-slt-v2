@@ -37,3 +37,10 @@ def test_pose_command_uses_the_official_options():
                 "--problem_file_path", "--face_model_path", "--hand_model_path"):
         assert opt in cmd
     assert cmd[cmd.index("--index") + 1] == "3" and cmd[cmd.index("--face_model_path") + 1] == "/w/f.task"
+
+
+def test_summary_with_only_keeps_features_csv(tmp_path):
+    import shubert_extract as se
+    (tmp_path / "features.csv").write_text("id,frames,file\nA,10,shubert_feats/A.npy\n")
+    se.summary([("B", "")], str(tmp_path), write=False)
+    assert (tmp_path / "features.csv").read_text() == "id,frames,file\nA,10,shubert_feats/A.npy\n"

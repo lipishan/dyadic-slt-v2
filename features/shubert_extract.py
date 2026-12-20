@@ -169,7 +169,8 @@ def run_step(step, ids, out, repo, w, workers, log):
           + (f"; {len(bad)} process(es) stopped with an error, see {log.name}" if bad else ""), flush=True)
 
 
-def summary(ids, out):
+def summary(ids, out, write=True):
+    """write=False (runs with --only): report only, never overwrite features.csv, which indexes ALL clips."""
     import numpy as np
     rows, missing = [], {s: 0 for s in STEPS}
     for i, _ in ids:
@@ -180,11 +181,14 @@ def summary(ids, out):
         if os.path.exists(f):
             a = np.load(f, mmap_mode="r")
             rows.append((i, a.shape[1], os.path.relpath(f, out)))
-    with open(os.path.join(out, "features.csv"), "w", newline="", encoding="utf-8") as fh:
-        wr = csv.writer(fh)
-        wr.writerow(["id", "frames", "file"])
-        wr.writerows(rows)
-    print(f"SHuBERT features for {len(rows)}/{len(ids)} units -> {os.path.join(out, 'features.csv')}")
+    if write:
+        with open(os.path.join(out, "features.csv"), "w", newline="", encoding="utf-8") as fh:
+            wr = csv.writer(fh)
+            wr.writerow(["id", "frames", "file"])
+            wr.writerows(rows)
+        print(f"SHuBERT features for {len(rows)}/{len(ids)} units -> {os.path.join(out, 'features.csv')}")
+    else:
+        print(f"SHuBERT features for {len(rows)}/{len(ids)} of the --only units (features.csv not changed)")
     print("missing per step: " + ", ".join(f"{s} {m}" for s, m in missing.items()))
 
 
@@ -221,7 +225,7 @@ def main():
         for step in STEPS:
             if step in a.steps:
                 run_step(step, ids, a.out, a.repo, w, a.workers, log)
-    summary(ids, a.out)
+    summary(ids, a.out, write=not a.only)
 
 
 if __name__ == "__main__":
