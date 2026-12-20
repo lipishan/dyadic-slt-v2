@@ -49,6 +49,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Hybrid stops after epoch 1 (user, 10:25; replaces "runs to its end" from 2026-12-19 22:56):** the
+  OpenASL 2b hybrid runs until epoch 1 is validated and `best` is saved (all 4 epochs would take ~37 h more; every 2b
+  run so far was best at epoch 1; memory_gap 0.088 at step 14,000), then stage 3 starts.
 - 2026-12-19 **Starting checkpoints and raw-turn ablation (user, 23:05-23:08):** each memory design starts from its own
   OpenASL run: hybrid (`dyadic_mem_qwen`) from the 2b hybrid; raw-2 (`abl_window2`) and raw-5 (`abl_window5`) from the
   2b rawmem2 run (raw-5 reuses raw-2's, no OpenASL raw-5 run). raw-2 / raw-5 have NO persistent tokens (as rawmem2;
