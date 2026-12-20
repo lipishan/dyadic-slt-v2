@@ -48,7 +48,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     re-frame or change a recorded decision (or call it a "consequence"/side effect) without the user asking; record
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
+20. **Do exactly what the user says, nothing more (user, 2026-12-20, after an unapproved compressor change cost runs):**
+    build and run exactly what the user specified. No own changes, additions or "improvements" to a method, design or
+    plan. Give opinions or suggestions ONLY when the user asks for them.
+
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Stage 3 starts now with the BIMBA compressor (user, 17:52):** `dyadic_mem_qwen` from the 2b hybrid
+  checkpoint; the new compressor starts untrained in stage 3 (option A). The earlier dyadic run (old compressor) is kept
+  as `runs/dyadic_mem_qwen_oldcompressor_s1`.
 - 2026-12-20 **Compressor exactly as BIMBA (user, 17:46):** the 2026-12-19 compressor added steps the user never approved
   (Mamba after the adapter on 2048-wide frames narrowed to 256, plus a new 256 -> 2048 output layer). Fixed:
   `compressor_input: encoder`, `compressor_dim: 768` in `configs/memory_echo.yaml`: the older turns' SHuBERT layer-mix
