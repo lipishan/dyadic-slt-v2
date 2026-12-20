@@ -90,6 +90,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   run) and every abl_*.yaml changes one thing from it. Removed (old pooled design only): bank_only, state_only_*,
   mamba_official; gold-text pair (dropped earlier). New: abl_raw4, abl_core_mamba. Still to build: text memory for ECHO
   (abl_text_pred, abl_video_predtext) and the compressor ablation (Mamba vs merged frames vs none).
+- 2026-12-20 **Text-memory ablation will be run (user, 10:41):** memory = the model's own earlier translations (never gold),
+  text only and video + text, against ECHO's video memory. Answers "why not use the earlier translations as memory?"
+  (errors spread; English loses the spatial/visual link; copying would make RQ2-A trivial; prior SLT/ST work uses text
+  context, Gaido et al. 2020 found text beat audio, so it is tested, not assumed). Needs code before stage-3 ablations.
 - 2026-12-19 **ECHO memory design = `configs/memory_echo.yaml`, identical for monologue (OpenASL) and dialogue (dyadic):**
   2 nearest turns as raw frames; older turns compressed by Mamba over their frames (8 tokens each); **persistent tokens
   ON (4)**; no summary token. Reason: same design in both for evidence across them.
