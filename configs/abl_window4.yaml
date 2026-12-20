@@ -1,7 +1,0 @@
-# RQ1 short-window baseline, 4 turns: only the 4 nearest turns, all as raw frames (no older, compressed turns).
-base: dyadic_mem_qwen.yaml
-data:
-  max_history: 4
-model:
-  memory:
-    raw_turns: 4

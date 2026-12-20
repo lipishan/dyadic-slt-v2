@@ -51,7 +51,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-19 **Memory designs compared on dyadic, not OpenASL (user, 23:00):** raw-5 is NOT run on OpenASL. Stage 3 runs
   raw-2, raw-5 and the hybrid (ECHO) on dyadic as the check of the memory design (OpenASL is monologue). The OpenASL
-  hybrid keeps running to its end; then stage 3 starts.
+  hybrid keeps running to its end; then stage 3 starts. Configs (user, 23:01): raw-2 = `abl_window2`, raw-5 = new
+  `abl_window5` (replaces `abl_window4`, deleted), hybrid = `dyadic_mem_qwen`; all from the same 2b hybrid checkpoint.
 - 2026-12-19 **Stage 3 starts after the hybrid finishes (user, 22:56):** the hybrid runs to its end, then the GPU moves to
   stage 3 (dyadic main, baseline and all ablations). The two never run at the same time.
 - 2026-12-19 **Skip the 2 test clips without stream files (user, 22:35):** ZA3od5mtLvo__6 and ZA3od5mtLvo__36 (SHuBERT
