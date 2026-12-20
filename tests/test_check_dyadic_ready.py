@@ -44,7 +44,9 @@ def test_ready_and_counts(tmp_path, capsys):
     assert "OK: none of the 3 dyadic videos" in out
     # train: V__2 is 67 s (over 60), V__3 remembers V__9 which has no stream file
     assert "train: targets 3, usable 2, over 60 s 1" in out
-    assert "memory units without stream file 1" in out and "memory entries with no unit left 1" in out
+    assert "memory units without stream file (counted per target) 1" in out
+    assert "memory entries with no unit left 1" in out
+    assert "units without a stream file (distinct, targets and memory): 1: V__9" in out
     assert "test: targets 2, usable 2" in out          # long test units are scored (windows), not dropped
     assert "READY" in out
 
@@ -66,3 +68,15 @@ def test_split_report_memory_frames():
     items = [E("A__2", "A", 0, 1, [H("A__1"), H("A__0")])]
     n, mem, ratios = cdr.split_report(items, {"A__2": 30, "A__1": 40, "A__0": 50}, 60)
     assert mem == [(90, "A__2")] and ratios == [30.0] and n["usable"] == 1
+
+
+def test_frame_check_uses_clip_times(tmp_path):
+    clips = tmp_path / "clips.csv"
+    clips.write_text("video,lines,clip_start,clip_end\nA,2,0.0,2.0\nA,3,,\n")
+    secs = cdr.read_clip_seconds(str(clips))
+    assert secs == {"A__2": 2.0}
+    missing = set()
+    _, _, ratios = cdr.split_report([E("A__2", "A", 0, 1), E("A__3", "A", 5, 6, [H("A__1")])],
+                                    {"A__2": 60, "A__3": 30}, 60, secs, missing)
+    assert ratios == [30.0, 30.0]          # clip time (2 s) for A__2; annotation time for A__3 (no clip times)
+    assert missing == {"A__1"}

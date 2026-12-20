@@ -6,7 +6,9 @@ train.py --check_memory.
   2 missing data  per split: targets, without a stream file, over --max_seconds (training only; test is scored with
                   windows), usable. Memory: earlier units without a stream file (the loader skips them silently) and
                   memory entries left with no unit at all.
-  3 frame check   stream frames vs unit duration x --fps: a ratio far from 1 means a clip and its features do not match
+  3 frame check   stream frames vs the CLIP's duration (clip_start/clip_end in clips.csv; clips are snapped to hand
+                  movement and trimmed, so they differ from the annotation times) x --fps: far from --fps means a clip and
+                  its features do not match. Units missing from clips.csv fall back to the annotation times.
   4 memory size   memory frames per target (median / 95% / max) and the heaviest targets (for the GPU check)
   5 paths         the files in configs/data_dyadic.yaml exist
 
@@ -57,27 +59,43 @@ def check_leakage(dyadic_videos, list_dirs, log=print):
     return found
 
 
-def split_report(items, frames, max_seconds):
-    """one split's list -> counts and memory numbers"""
+def read_clip_seconds(clips_csv):
+    """clips.csv -> {unit id: clip_end - clip_start} (cut clips only)"""
+    out = {}
+    if clips_csv and os.path.exists(clips_csv):
+        for r in csv.DictReader(open(clips_csv, encoding="utf-8")):
+            if r.get("clip_start") and r.get("clip_end"):
+                out[f"{r['video']}__{r['lines'].replace(' ', '_')}"] = float(r["clip_end"]) - float(r["clip_start"])
+    return out
+
+
+def split_report(items, frames, max_seconds, clip_seconds=None, missing=None):
+    """one split's list -> counts and memory numbers. missing (a set) collects the ids without a stream file.
+    Memory counts are per target, so one missing unit remembered by 40 later targets counts 40 times."""
+    clip_seconds = clip_seconds or {}
+    missing = set() if missing is None else missing
     n = Counter(targets=len(items))
     mem_frames, ratios = [], []
     for e in items:
         parts = e.get("parts", [e["id"]])
         if not all(p in frames for p in parts):
             n["no stream file"] += 1
+            missing.update(p for p in parts if p not in frames)
             continue
         dur = float(e["end"]) - float(e["start"])
         if max_seconds and dur > max_seconds:
             n[f"over {max_seconds:g} s"] += 1
         else:
             n["usable"] += 1
-        if dur > 0:
-            ratios.append(sum(frames[p] for p in parts) / dur)
+        secs = sum(clip_seconds.get(p, 0) for p in parts) if all(p in clip_seconds for p in parts) else dur
+        if secs > 0:
+            ratios.append(sum(frames[p] for p in parts) / secs)
         m = 0
         for h in e.get("history", []):
             have = [u for u in h["units"] if u in frames]
+            missing.update(u for u in h["units"] if u not in frames)
             n["memory units"] += len(h["units"])
-            n["memory units without stream file"] += len(h["units"]) - len(have)
+            n["memory units without stream file (counted per target)"] += len(h["units"]) - len(have)
             n["memory entries"] += 1
             n["memory entries with no unit left"] += not have
             m += sum(frames[u] for u in have)
@@ -111,6 +129,7 @@ def main(argv=None):
     ap.add_argument("--max_seconds", type=float, default=60)
     ap.add_argument("--fps", type=float, default=30, help="expected frames per second of the clips")
     ap.add_argument("--config", default="configs/data_dyadic.yaml")
+    ap.add_argument("--clips", default="data-bin/dyadasl/clips/clips.csv", help="clip times for the frame check")
     a = ap.parse_args(argv)
     bad = []
 
@@ -134,9 +153,12 @@ def main(argv=None):
         print(f"  OK: none of the {len(dyadic)} dyadic videos is in those lists")
 
     print("\n2-4 Per split")
-    heavy = []
+    clip_seconds = read_clip_seconds(a.clips)
+    print(f"  clip times from {a.clips}: {len(clip_seconds)} clips" if clip_seconds else
+          f"  {a.clips} not found: frame check uses the annotation times")
+    heavy, missing = [], set()
     for s in SPLITS:
-        n, mem, ratios = split_report(lists[s], frames, a.max_seconds if s != "test" else None)
+        n, mem, ratios = split_report(lists[s], frames, a.max_seconds if s != "test" else None, clip_seconds, missing)
         m = [x for x, _ in mem]
         heavy += [(x, s, i) for x, i in mem]
         print(f"  {s}: " + ", ".join(f"{k} {v}" for k, v in n.items()))
@@ -147,6 +169,8 @@ def main(argv=None):
         print(f"    memory frames per target: median {pct(m, .5)}, 95% {pct(m, .95)}, max {max(m) if m else 0}")
         if n["usable"] == 0 and s != "test":
             bad.append(f"no usable {s} target")
+    print(f"  units without a stream file (distinct, targets and memory): {len(missing)}"
+          + (": " + ", ".join(sorted(missing)[:20]) if missing else ""))
     print("  heaviest targets (memory frames): " + "; ".join(f"{i} ({s}) {x}" for x, s, i in sorted(heavy)[-5:][::-1]))
 
     print("\n5 Paths in " + a.config)
