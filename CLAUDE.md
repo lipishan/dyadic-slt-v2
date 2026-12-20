@@ -51,8 +51,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-20 **Next stage-3 runs after ECHO main (user, 16:25):** hybrid with 5 raw turns (`abl_raw5`) and hybrid with
   8 raw turns (new `abl_raw8`, both + compressed older turns, from the 2b hybrid), to see whether more raw turns help;
-  then the user picks what works among raw turns {2, 5, 8}. Open (user): whether raw-8 replaces raw-16, what "fall back"
-  means (raw-only windows or the best hybrid), and when the no-memory baseline (`dyadic_nomem_qwen`, RQ1) runs.
+  then the user picks what works among raw turns {2, 5, 8}. raw-16 deferred (user, 16:27: decide later, avoid very long
+  memory input); `abl_raw16` kept, not run. Open (user): what "fall back" means (raw-only windows or the best hybrid),
+  and when the no-memory baseline (`dyadic_nomem_qwen`, RQ1) runs.
 - 2026-12-20 **OpenASL 2b hybrid stopped, stage 3 starts (user, 16:04):** hybrid best = epoch 1 (valid NLL 1.821;
   rawmem2 1.830, twin 1.841; memory_gap 0.090 at epoch 1, 0.07 -> 0.11 over the run; gap-set NLL rising after epoch 1 =
   overfitting as in every 2b run). No older_gap in this run (started before that code); measure it on `best` in evaluation.
