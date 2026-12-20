@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **First run with the BIMBA compressor = raw turns 5 (user, 17:53):** `abl_raw5` (5 nearest turns raw + older
+  turns through the BIMBA compressor, 4 persistent tokens, from the 2b hybrid checkpoint).
 - 2026-12-20 **Stage 3 starts now with the BIMBA compressor (user, 17:52):** `dyadic_mem_qwen` from the 2b hybrid
   checkpoint; the new compressor starts untrained in stage 3 (option A). The earlier dyadic run (old compressor) is kept
   as `runs/dyadic_mem_qwen_oldcompressor_s1`.
