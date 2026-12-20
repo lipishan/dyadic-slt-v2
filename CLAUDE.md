@@ -49,6 +49,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Compressor exactly as BIMBA (user, 17:46):** the 2026-12-19 compressor added steps the user never approved
+  (Mamba after the adapter on 2048-wide frames narrowed to 256, plus a new 256 -> 2048 output layer). Fixed:
+  `compressor_input: encoder`, `compressor_dim: 768` in `configs/memory_echo.yaml`: the older turns' SHuBERT layer-mix
+  frames (768) + interleaved query tokens -> bidirectional Mamba at 768 (LayerNorm, scan, residual; no projections) ->
+  outputs at the query positions (8 per turn) -> the SAME adapter as the raw frames -> Qwen. The old version stays in the
+  code only so runs trained with it (OpenASL 2b hybrid; dyadic_mem_qwen of 2026-12-20) load and evaluate. Lesson: build
+  exactly what the user specified; any change to a method needs the user's approval first (rule 8).
 - 2026-12-20 **Next stage-3 runs after ECHO main (user, 16:25):** hybrid with 5 raw turns (`abl_raw5`) and hybrid with
   8 raw turns (new `abl_raw8`, both + compressed older turns, from the 2b hybrid), to see whether more raw turns help;
   then the user picks what works among raw turns {2, 5, 8}. raw-16 deferred (user, 16:27: decide later, avoid very long

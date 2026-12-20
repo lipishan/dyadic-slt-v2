@@ -115,10 +115,16 @@ class FrameCompressor(nn.Module):
     impl "ssd" = Mamba-2 in plain PyTorch with the chunked scan (model/ssd.py; fast on GPU, no install; main);
     "official" = mamba_ssm (needs its compiled kernel); "torch" = our step-by-step Mamba-1 block (tests only)."""
 
-    def __init__(self, d_model, d=256, M=8, layers=1, d_state=16, impl="torch"):
+    def __init__(self, d_model, d=256, M=8, layers=1, d_state=16, impl="torch", bimba=False):
+        """bimba=True (user 2026-12-20, as BIMBA): Mamba works directly on the encoder features at their own width
+        (d == d_model; no input / output projection, no final LayerNorm); the caller sends the kept query outputs through
+        the same adapter as the raw frames. bimba=False: the 2026-12-19 version (adapter output -> d -> back), kept only
+        so runs trained with it still load and evaluate."""
         super().__init__()
         self.M = M
-        self.inp, self.out = nn.Linear(d_model, d), nn.Linear(d, d_model)
+        if bimba and d != d_model:
+            raise ValueError(f"bimba compressor works at the encoder width: compressor_dim must be {d_model}, not {d}")
+        self.inp, self.out = (nn.Identity(), nn.Identity()) if bimba else (nn.Linear(d_model, d), nn.Linear(d, d_model))
         self.q = nn.Parameter(torch.randn(M, d) * 0.02)
         if impl == "official":
             try:
@@ -137,7 +143,7 @@ class FrameCompressor(nn.Module):
         self.fwd = nn.ModuleList(mk() for _ in range(layers))
         self.bwd = nn.ModuleList(mk() for _ in range(layers))
         self.norms = nn.ModuleList(nn.LayerNorm(d) for _ in range(layers))
-        self.final = nn.LayerNorm(d)
+        self.final = nn.Identity() if bimba else nn.LayerNorm(d)
 
     def interleave(self, x):
         """x (T, d) one turn -> sequence (T + M, d) with query i after piece i, and the M query positions."""
@@ -185,7 +191,8 @@ class Memory(nn.Module):
     def __init__(self, mix, adapter, d_model=768, state="mamba", use_bank=True, bank_cap=None, n_persistent=4,
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
-                 compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch", **core_kw):
+                 compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
+                 compressor_input="adapter", **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -212,9 +219,17 @@ class Memory(nn.Module):
             raise ValueError(f"entry_mode '{entry_mode}' is for video memory only")
         self.entry_mode, self.merge_tokens = entry_mode, merge_tokens
         self.raw_turns, self.compress_tokens = raw_turns, compress_tokens
+        # compressor_input "encoder" (user 2026-12-20, BIMBA): Mamba reads the SHuBERT layer-mix frames (768) of the
+        # older turns and its kept query outputs go through the SAME adapter as the raw frames (no extra projections).
+        # "adapter": the 2026-12-19 version (adapter output -> compressor_dim -> back), for runs trained with it.
+        if compressor_input not in ("adapter", "encoder"):
+            raise ValueError(f"unknown compressor_input {compressor_input}")
+        self.compressor_input = compressor_input
         if entry_mode == "hybrid":
-            self.compressor = FrameCompressor(d_model, compressor_dim, compress_tokens, compressor_layers,
-                                              core_kw.get("mamba_d_state", 16), compressor_impl)
+            enc = compressor_input == "encoder"
+            d_in = adapter.net[0].normalized_shape[0] if enc else d_model        # 768 = SHuBERT width
+            self.compressor = FrameCompressor(d_in, compressor_dim, compress_tokens, compressor_layers,
+                                              core_kw.get("mamba_d_state", 16), compressor_impl, bimba=enc)
         if entry_mode in ("merge", "hybrid"):
             self.merge_rel = nn.Embedding(2, d_model)
             self.merge_dist = nn.Embedding(max_dist, d_model)
@@ -306,10 +321,13 @@ class Memory(nn.Module):
             X = torch.cat(layers, dim=1).float()
             seg = torch.cat([torch.full((l.shape[1],), int(e), dtype=torch.long, device=dev)
                              for l, e in zip(layers, unit_entry.tolist())])
-            y = self.adapter(self.mix(X.unsqueeze(0)))[0]
-            parts = list(torch.split(y, torch.bincount(seg, minlength=B * E).tolist()))
+            xm = self.mix(X.unsqueeze(0))[0]                       # (frames, 768) SHuBERT layer mix
+            sizes = torch.bincount(seg, minlength=B * E).tolist()
+            parts = list(torch.split(self.adapter(xm), sizes))     # (frames, d) per entry: raw turns
+            enc_parts = list(torch.split(xm, sizes)) if self.compressor_input == "encoder" else parts
         else:
             parts = [torch.zeros(0, d, device=dev)] * (B * E)
+            enc_parts = parts
         real = mem_mask.tolist()
         Lr = max([parts[b * E + e].shape[0] for b in range(B) for e in range(R) if real[b][e]] + [1])
         raw = torch.zeros(B, R, Lr, d, device=dev)
@@ -325,9 +343,11 @@ class Memory(nn.Module):
         omask = torch.zeros(B, E, M, dtype=torch.bool, device=dev)
         order = [[e for e in range(E - 1, R - 1, -1) if real[b][e] and len(parts[b * E + e])] for b in range(B)]
         if any(order):
-            out = self.compressor([[parts[b * E + e] for e in order[b]] for b in range(B)])
+            out = self.compressor([[enc_parts[b * E + e] for e in order[b]] for b in range(B)])
             for b in range(B):
                 for e, t in zip(order[b], out[b]):
+                    if self.compressor_input == "encoder":
+                        t = self.adapter(t)                        # (M, 768) -> (M, d): same adapter as raw frames
                     older[b, e] = t + marker[b, e]
                     omask[b, e] = True
         w_raw = rmask.unsqueeze(-1).float()

@@ -577,3 +577,39 @@ def test_ssd_chunked_scan_equals_the_step_by_step_recurrence():
     assert torch.allclose(blk(u2)[:, :9], y[:, :9].detach(), atol=1e-5)
     y.sum().backward()
     assert torch.isfinite(u.grad).all() and torch.isfinite(blk.A_log.grad).all()
+
+
+@pytest.mark.parametrize("kind,impl", [("t5", "torch"), ("qwen", "ssd")])
+def test_bimba_compressor_reads_shubert_frames_and_shares_the_adapter(tmp_path, kind, impl):
+    """compressor_input 'encoder' (user 2026-12-20, as BIMBA): Mamba runs on the SHuBERT layer-mix frames (768) of the
+    older turn, with no projection layers; its kept query outputs go through the SAME adapter as raw frames."""
+    from model.memory import FrameCompressor
+    ds = dataset(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config(kind, video_mode="streams",
+                          memory=dict(state="none", n_persistent=0, entry_mode="hybrid", raw_turns=1, compress_tokens=2,
+                                      compressor_input="encoder", compressor_dim=768, compressor_impl=impl)),
+                   tokenizer(kind), streams_module=FakeStreams()).eval()
+    c = m.memory.compressor
+    assert isinstance(c.inp, nn.Identity) and isinstance(c.out, nn.Identity) and isinstance(c.final, nn.Identity)
+    assert c.q.shape == (2, 768)
+    with pytest.raises(ValueError):
+        FrameCompressor(768, 256, bimba=True)                                 # BIMBA: no narrowing
+    b = collate([ds[0]])                                                       # A__4: A__3 raw, 1 older turn
+    with torch.no_grad():
+        prefix, pmask, layout, info = m.prefix(b)
+        assert b["mem_unit_entry"].tolist()[1:] == [1, 1]                      # the older turn = units 1 and 2
+        ys = [m.video.streams(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
+                              torch.ones(1, u["face"].shape[0], dtype=torch.bool))[0] for u in b["mem_units"][1:]]
+        frames768 = m.video.mix(torch.cat(ys, 1).unsqueeze(0))[0]              # (5 + 7, 768) SHuBERT layer mix
+        expect = m.video.adapter(c([[frames768]])[0][0])                       # (2, d): adapter(Mamba(SHuBERT frames))
+        bank = prefix[0][pmask[0] & (layout[0] >= 0)]                          # [older: 2 tokens][raw: frames]
+        diff = bank[:2] - expect                       # = the translator's type embedding (markers start at zero)
+        assert torch.allclose(diff[0], diff[1], atol=1e-4)
+        assert min(float((diff[0] - w).abs().max()) for w in m.type_emb.weight) < 1e-4
+    m.train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"]) and c.q.grad.abs().sum() > 0 and c.fwd[0].out_proj.weight.grad.abs().sum() > 0
+    assert m.video.adapter.net[1].weight.grad.abs().sum() > 0
