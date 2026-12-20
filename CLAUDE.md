@@ -49,6 +49,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Main motivation is NOT dialogue vs monologue (user, 11:22):** the paper's motivation = translating
+  conversations needs the conversation's history, from both partners (shortened repeat references, pointing to spots set
+  up earlier, short answers that need the partner's question); SLT translates each clip alone and loses this; DyadASL +
+  ECHO address it (RQ1, RQ2). Dialogue vs monologue (OpenASL) is ONE analysis (RQ2-D), not the goal; it gets one line in
+  the main text (2026-12-19 decision). The 11:04 entry's evidence supports this motivation; read it in this light.
 - 2026-12-20 **Dyadic rationale = context, not the app (user, 11:04):** the paper leads with the research case: dialogue is
   where context matters most (references built by both partners, short answers that only make sense with the partner's
   turn), so it is the clearest test of whether SLT can use earlier turns; monologue (narrative) is more self-contained and
