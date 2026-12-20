@@ -1,6 +1,0 @@
-# Number of raw recent turns (Decision log 2026-12-19: compared on dyadic): 4 nearest turns raw instead of 2,
-# older turns still compressed by Mamba.
-base: dyadic_mem_qwen.yaml
-model:
-  memory:
-    raw_turns: 4

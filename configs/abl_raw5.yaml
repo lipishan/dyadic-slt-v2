@@ -1,0 +1,6 @@
+# Hybrid (ECHO) with the 5 nearest turns as raw frames instead of 2; older turns still compressed by Mamba, 4 persistent
+# tokens (user 2026-12-19 23:08: raw turns {2, 5, 16}; 2 = dyadic_mem_qwen; replaces abl_raw4). From the 2b hybrid run.
+base: dyadic_mem_qwen.yaml
+model:
+  memory:
+    raw_turns: 5

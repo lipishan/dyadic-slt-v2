@@ -1,5 +1,11 @@
-# RQ1 short-window baseline (Decision log 2026-12-19: ECHO minus the older turns): only the 2 nearest turns, as raw
-# frames; persistent tokens stay on.
+# raw-2 on dyadic (user 2026-12-19 23:05/23:08): only the 2 nearest turns, as raw frames, no older turns, NO persistent
+# tokens; starts from its own OpenASL run (rawmem2: the same raw-frame memory, no persistent tokens), not the hybrid.
 base: dyadic_mem_qwen.yaml
 data:
   max_history: 2
+model:
+  memory:
+    raw_turns: 2
+    n_persistent: 0
+train:
+  init_from: runs/stage2b_openasl_rawmem2_qwen_s{seed}/best

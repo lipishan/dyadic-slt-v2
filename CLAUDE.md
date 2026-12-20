@@ -49,6 +49,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-19 **Starting checkpoints and raw-turn ablation (user, 23:05-23:08):** each memory design starts from its own
+  OpenASL run: hybrid (`dyadic_mem_qwen`) from the 2b hybrid; raw-2 (`abl_window2`) and raw-5 (`abl_window5`) from the
+  2b rawmem2 run (raw-5 reuses raw-2's, no OpenASL raw-5 run). raw-2 / raw-5 have NO persistent tokens (as rawmem2;
+  the user wants persistent tokens in ECHO, which keeps them). New: hybrid with raw turns {2, 5, 16} = `dyadic_mem_qwen`,
+  `abl_raw5`, `abl_raw16` (replace `abl_raw4`, deleted). raw-16 makes the decoder input long (up to ~36k memory frames):
+  the GPU memory check decides whether it needs gradient checkpointing.
 - 2026-12-19 **Memory designs compared on dyadic, not OpenASL (user, 23:00):** raw-5 is NOT run on OpenASL. Stage 3 runs
   raw-2, raw-5 and the hybrid (ECHO) on dyadic as the check of the memory design (OpenASL is monologue). The OpenASL
   hybrid keeps running to its end; then stage 3 starts. Configs (user, 23:01): raw-2 = `abl_window2`, raw-5 = new

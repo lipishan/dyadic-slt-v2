@@ -1,8 +1,12 @@
-# raw-5 on dyadic (Decision log 2026-12-19 23:00/23:01: memory designs compared on dyadic; replaces abl_window4):
-# only the 5 nearest turns, all as raw frames (no older, compressed turns); persistent tokens stay on.
+# raw-5 on dyadic (user 2026-12-19 23:00-23:08; replaces abl_window4): only the 5 nearest turns, as raw frames, no older
+# turns, NO persistent tokens. Starts from the OpenASL rawmem2 run (same raw-frame memory; there is no OpenASL raw-5
+# run): the distance markers for turns 3-5 start at zero there and are learned on dyadic.
 base: dyadic_mem_qwen.yaml
 data:
   max_history: 5
 model:
   memory:
     raw_turns: 5
+    n_persistent: 0
+train:
+  init_from: runs/stage2b_openasl_rawmem2_qwen_s{seed}/best
