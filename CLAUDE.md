@@ -56,7 +56,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   (Fernandez & Ginzburg 2002); conversation = involved, situation-dependent reference vs explicit, elaborated reference
   (Biber 1988); conversation translation as a task (Fisher/CALLHOME, Post et al. 2013; WMT chat, Farajian et al. 2020).
   Use case (captions for non-signers) only briefly; limits stated (no Deaf-hearing conversations; access, not replacing
-  interpreters). Evidence is from spoken/written English; ASL-specific support still to find.
+  interpreters). ASL support (found 2026-12-20, tracker): repeated signs reduce across mentions in dialogue, absent in
+  monologue (Imai et al., LREC 2026, mocap STEM dialogue; the only direct dialogue-vs-monologue ASL study found);
+  fingerspelled words and core signs shorten across repeated mentions (Martinez del Rio 2023; Wager 2012); pointing to
+  spatial loci and null arguments are resolved from earlier discourse (Ranum et al. 2026; Lillo-Martin 1986;
+  Koulidobrova 2017). The last three show ASL depends on earlier discourse in general, not dialogue specifically.
 - 2026-12-20 **Measuring whether older (compressed) memory is used (user, 10:30-10:39; literature: related-work point 16):**
   build `older_gap` (NLL with only the raw recent turns minus full memory) and `older_swap_gap` (older turns from another
   conversation), reported for all targets with older turns AND a LoCoMo-style targeted subset (targets repeating a content
