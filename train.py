@@ -14,13 +14,18 @@ At every validation (valid targets up to data.valid_max_seconds):
   valid_nll   reference NLL per token (selection criterion)
   video_gap   NLL with another conversation's video minus own (gate: real video must beat shuffled video)
   memory_gap  NLL with another conversation's memory minus own (memory models only; > 0 = memory content is used)
-  (both gaps: the same fixed set of valid targets, train.gap_batches batches, scored each way)
+  (both gaps: the same fixed set of valid targets, train.gap_batches batches (null = all of valid), scored each way)
+  hybrid (ECHO) memory only, on the gap-set targets that have OLDER (compressed) turns (data/older_memory.py):
+  older_gap       NLL with only the raw recent turns minus full memory (> 0 = the older turns help)
+  older_swap_gap  NLL with another conversation's older turns minus full memory (> 0 = their content helps)
+  far_gap, far_swap_gap  the same on the targeted subset: targets repeating a content word found only in older turns
 Learning rates (train.*): lr (new modules), lr_decoder (pretrained decoder or its LoRA), lr_shubert (SHuBERT).
 Recipe (train.*): label_smoothing (loss only; valid NLL is the plain likelihood), schedule cosine (warmup_steps then
 cosine to 0 at the end) or sqrt, total_steps (a step budget; sets the number of epochs) or epochs.
 """
 import model.quiet  # noqa: F401  (first: silences two harmless warnings)
 import argparse
+import csv
 import json
 import math
 import os
@@ -100,29 +105,57 @@ def mean_recon(model, loader, t, device):
     return s / n if n else None
 
 
-def gap_loaders(cfg, valid_ds, valid_loader, n_batches, max_seconds):
-    """The gap checks score ONE fixed set of valid targets (the first n_batches valid batches) three ways: own video
-    and memory, another conversation's video, another conversation's memory. Same targets -> same reference tokens,
-    so the NLL difference is only the effect of the swap."""
-    idx = [i for b in list(valid_loader.batch_sampler)[:n_batches] for i in b]
+def gap_loaders(cfg, valid_ds, valid_loader, n_batches, max_seconds, seed=0):
+    """The gap checks score ONE fixed set of valid targets (the first n_batches valid batches; None or 0 = all of
+    valid) three ways: own video and memory, another conversation's video, another conversation's memory. Same targets
+    -> same reference tokens, so the NLL difference is only the effect of the swap. Hybrid memory: also the
+    older-memory sets of data/older_memory.py on the same targets."""
+    batches = list(valid_loader.batch_sampler)
+    idx = [i for b in (batches[:n_batches] if n_batches else batches) for i in b]
     sub = [valid_ds.items[i] for i in idx]
-    mk = lambda **kw: make_loader(cfg, make_dataset(cfg, None, max_seconds=max_seconds, items=sub, **kw), shuffle=False)
+    mk = lambda items=sub, **kw: make_loader(cfg, make_dataset(cfg, None, max_seconds=max_seconds, items=items, **kw),
+                                             shuffle=False)
     out = dict(gap_own=mk(), gap_swap_video=mk(swap_video=True))
     if uses_memory(cfg):
         out["gap_swap_memory"] = mk(swap_memory=True)
+    mem = (cfg.get("model") or {}).get("memory") or {}
+    if uses_memory(cfg) and mem.get("entry_mode") == "hybrid":
+        from data.older_memory import older_sets
+        units = data_cfg(cfg, saved_run=True).get("units")
+        texts = ({r["id"]: r["text"] for r in csv.DictReader(open(units, encoding="utf-8"))}
+                 if units and os.path.exists(units) else None)
+        raw = mem.get("raw_turns", 2)
+        cap = data_cfg(cfg, saved_run=True)["max_history"]
+        capped = [dict(it, history=it["history"][:cap]) if cap else it for it in sub]   # what the model really sees
+        sets = older_sets(capped, raw, texts, seed=seed)
+        print(f"older-memory gap sets (raw turns {raw}): {len(sets.get('older_own', []))} of {len(sub)} gap targets "
+              f"have older turns; targeted subset {len(sets.get('far_own', []))}"
+              + ("" if texts is not None else f" (no units file {units}: subset skipped)"), flush=True)
+        for name, items in sets.items():
+            out[f"gap_{name}"] = mk(items)
+    return out
+
+
+def gap_report(model, cfg, loaders, t, device):
+    """All gap checks on the fixed gap set -> dict (gap_set_nll, video_gap, memory_gap, older/far gaps, memory_recon)."""
+    from data.older_memory import gaps
+    own = mean_nll(model, loaders["gap_own"], t, device)
+    out = dict(gap_set_nll=own, video_gap=mean_nll(model, loaders["gap_swap_video"], t, device) - own)
+    if "gap_swap_memory" in loaders:
+        out["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
+    older = {k[4:]: mean_nll(model, v, t, device) for k, v in loaders.items()
+             if k.startswith(("gap_older_", "gap_far_"))}
+    out.update(gaps(older))
+    if cfg["model"].get("recon_weight"):
+        r = mean_recon(model, loaders["gap_own"], t, device)
+        if r is not None:
+            out["memory_recon"] = r
     return out
 
 
 def validate(model, cfg, loaders, t, device):
     out = dict(valid_nll=mean_nll(model, loaders["valid"], t, device))
-    own = mean_nll(model, loaders["gap_own"], t, device)
-    out["video_gap"] = mean_nll(model, loaders["gap_swap_video"], t, device) - own
-    if "gap_swap_memory" in loaders:
-        out["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
-    if cfg["model"].get("recon_weight"):
-        r = mean_recon(model, loaders["gap_own"], t, device)
-        if r is not None:
-            out["memory_recon"] = r
+    out.update({k: v for k, v in gap_report(model, cfg, loaders, t, device).items() if k != "gap_set_nll"})
     return out
 
 
@@ -211,7 +244,7 @@ def main(argv=None):
           flush=True)
     loaders = dict(train=make_loader(cfg, train_ds, shuffle=True, seed=a.seed),
                    valid=make_loader(cfg, valid_ds, shuffle=False))
-    loaders.update(gap_loaders(cfg, valid_ds, loaders["valid"], t["gap_batches"], d["valid_max_seconds"]))
+    loaders.update(gap_loaders(cfg, valid_ds, loaders["valid"], t["gap_batches"], d["valid_max_seconds"], seed=a.seed))
 
     model = make_model(cfg)
     if t["init_from"]:
@@ -294,19 +327,12 @@ def main(argv=None):
                     print("  WARNING: Hugging Face's loss and ours differ by more than rounding", flush=True)
                 win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0
             if a.gap_every and state["step"] % a.gap_every == 0:
-                own = mean_nll(model, loaders["gap_own"], t, device)
-                gap = mean_nll(model, loaders["gap_swap_video"], t, device) - own
-                rec = dict(gap=True, step=state["step"], video_gap=gap, gap_set_nll=own)
-                if "gap_swap_memory" in loaders:
-                    rec["memory_gap"] = mean_nll(model, loaders["gap_swap_memory"], t, device) - own
-                if cfg["model"].get("recon_weight"):
-                    r = mean_recon(model, loaders["gap_own"], t, device)
-                    if r is not None:
-                        rec["memory_recon"] = r
+                rec = dict(gap=True, step=state["step"], **gap_report(model, cfg, loaders, t, device))
                 model.train()
-                mg = f", memory_gap {rec['memory_gap']:.3f}" if "memory_gap" in rec else ""
-                mg += f", memory_recon {rec['memory_recon']:.3f}" if "memory_recon" in rec else ""
-                print(f"  step {state['step']}: video_gap {gap:.3f}{mg} (gap set NLL {own:.3f})", flush=True)
+                extra = ", ".join(f"{k} {rec[k]:.3f}" for k in ("memory_gap", "older_gap", "older_swap_gap", "far_gap",
+                                                                 "far_swap_gap", "memory_recon") if k in rec)
+                print(f"  step {state['step']}: video_gap {rec['video_gap']:.3f}" + (f", {extra}" if extra else "")
+                      + f" (gap set NLL {rec['gap_set_nll']:.3f})", flush=True)
                 with open(os.path.join(out, "log.jsonl"), "a") as f:
                     f.write(json.dumps(dict(rec, minutes=(time.time() - t0) / 60)) + "\n")
             if (a.max_steps and done_steps >= a.max_steps) or state["step"] >= total:

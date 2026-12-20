@@ -11,3 +11,5 @@ train:
   weight_decay: 0.1
   label_smoothing: 0.2
   patience: 5
+  gap_batches: null    # gap checks on ALL valid targets (~300 dyadic; the first batches are the shortest ones,
+                       # which have few older turns; user 2026-12-20)
