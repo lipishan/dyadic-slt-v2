@@ -407,3 +407,25 @@ def test_rawmem5_and_hybrid_configs():
     assert m["compressor_impl"] == "official" and m["state"] == "none" and m["n_persistent"] == 4
     assert hy["data"]["batch_mem_frames"] == 120000 and hy["data"]["train"].endswith("openasl_train_mixed.jsonl")
     assert hy["data"]["max_history"] == 64 and hy["train"] == raw2["train"] and not hy["model"].get("train_only_memory")
+
+
+def test_memory_log_records_gradients_and_weight_change(tmp_path):
+    """memory_log.jsonl (2026-12-20): gradient size per memory part every log_every steps (measured before clipping)
+    and the change from the starting weights at every validation."""
+    train = load_train()
+    assert [train.memory_part(n) for n in ("memory.compressor.q", "memory.merge_dist.weight", "memory.dist.weight",
+                                           "memory.persistent", "memory.core.x", "video.mix.w")] == \
+        ["compressor", "markers", "markers", "persistent", "other", None]
+    root = make_data(str(tmp_path))
+    cfg = write_config(root, "mlog", "t5")
+    train.main([cfg, "--seed", "1"])
+    run = f"{root}/runs/mlog_s1"
+    rows = [json.loads(l) for l in open(f"{run}/memory_log.jsonl")]
+    grads = [r for r in rows if "grad" in r]
+    moved = [r for r in rows if "weight_change" in r]
+    assert grads and len(moved) == 2                                     # 2 epochs -> 2 validations
+    assert {"markers", "persistent", "other"} <= set(grads[0]["grad"]) and grads[0]["grad_total"] > 0
+    assert all(v > 0 for v in moved[-1]["weight_change"].values())       # every memory part trained
+    assert os.path.exists(f"{run}/memory_init.pt")
+    log = [json.loads(l) for l in open(f"{run}/log.jsonl")]
+    assert len(log) == 2                                                 # log.jsonl keeps its format

@@ -7,6 +7,10 @@ Output: runs/<config name>_s<seed>/
   log.jsonl     one line per validation: epoch, step, train loss (with label smoothing) and train NLL (plain),
                 valid NLL/token (plain), video gap, memory gap
 Step lines show the last log_every steps: loss (what is minimised), nll (plain, comparable with valid_nll), lr.
+  memory_log.jsonl  memory models only (2026-12-20): every log_every steps the gradient size per memory part
+                (compressor / markers / persistent / other; mean over the window) and the total; at every validation
+                how far each part has moved from its starting weights (||w - w0|| / ||w0||). A part with ~0 gradient
+                and ~0 change gets no training signal (e.g. a compressor the decoder never reads).
   best/         checkpoint with the lowest valid NLL (model selection on valid only)
   last/         latest checkpoint + optimizer state (for --resume)
 
@@ -171,6 +175,70 @@ def heaviest_batches(ds, loader):
     return out
 
 
+def memory_part(name):
+    """parameter name -> memory part for memory_log.jsonl, or None (not a memory parameter). The layer mix, adapter and
+    SHuBERT are shared with the current clip and named video.*, so they are not counted here."""
+    if not name.startswith("memory."):
+        return None
+    if name.startswith("memory.compressor."):
+        return "compressor"
+    if name.startswith(("memory.merge_rel.", "memory.merge_dist.", "memory.rel.", "memory.dist.")):
+        return "markers"
+    if name.startswith("memory.persistent"):
+        return "persistent"
+    return "other"
+
+
+class MemoryLog:
+    """Gradient size and weight change of the memory parts (memory_log.jsonl)."""
+
+    def __init__(self, model, out):
+        self.params = [(n, memory_part(n), p) for n, p in model.named_parameters() if p.requires_grad and memory_part(n)]
+        self.path = os.path.join(out, "memory_log.jsonl")
+        init = os.path.join(out, "memory_init.pt")          # starting weights, kept for --resume
+        if os.path.exists(init):
+            self.w0 = torch.load(init, map_location="cpu", weights_only=False)
+        else:
+            self.w0 = {n: p.detach().float().cpu().clone() for n, _, p in self.params}
+            if self.params:
+                torch.save(self.w0, init)
+        self.reset()
+
+    def reset(self):
+        self.g, self.total, self.n = {}, 0.0, 0
+
+    def measure(self):
+        """after backward, BEFORE clipping (clipping would scale every part by the same factor)"""
+        sq = {}
+        for _, part, p in self.params:
+            if p.grad is not None:
+                sq[part] = sq.get(part, 0.0) + float(p.grad.detach().float().pow(2).sum())
+        for part, v in sq.items():
+            self.g[part] = self.g.get(part, 0.0) + v ** 0.5
+
+    def add_total(self, total_norm):
+        """the total gradient size that clip_grad_norm_ returns (measured before it clips); one call per step"""
+        self.total += float(total_norm)
+        self.n += 1
+
+    def write(self, rec):
+        with open(self.path, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+
+    def flush_grads(self, step):
+        if self.params and self.n:
+            self.write(dict(step=step, grad={k: v / self.n for k, v in sorted(self.g.items())}, grad_total=self.total / self.n))
+        self.reset()
+
+    def weight_change(self):
+        d, base = {}, {}
+        for n, part, p in self.params:
+            w0 = self.w0[n]
+            d[part] = d.get(part, 0.0) + float((p.detach().float().cpu() - w0).pow(2).sum())
+            base[part] = base.get(part, 0.0) + float(w0.pow(2).sum())
+        return {k: (d[k] ** 0.5) / max(base[k] ** 0.5, 1e-12) for k in sorted(d)}
+
+
 def check_memory(model, opt, t, device, ds, loader):
     """One full training step (forward, backward, optimizer step) on each of the heaviest batches; prints the peak
     GPU memory. The run is not saved; the weights it changes are thrown away."""
@@ -279,6 +347,7 @@ def main(argv=None):
         v = validate(model, cfg, loaders, t, device)
         print("before training: " + ", ".join(f"{k} {x:.3f}" for k, x in v.items()), flush=True)
 
+    mlog = MemoryLog(model, out) if getattr(model, "memory", None) is not None else None
     t0 = time.time()
     done_steps = 0
     for epoch in range(state["epoch"], t["epochs"]):
@@ -307,7 +376,11 @@ def main(argv=None):
                 win_hf += float(o["hf_nll"])
             if (k + 1) % t["grad_accum"] and k + 1 != len(loaders["train"]):
                 continue
-            torch.nn.utils.clip_grad_norm_(model.parameters(), t["max_grad_norm"])
+            if mlog is not None:
+                mlog.measure()
+            gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), t["max_grad_norm"])   # size before clipping
+            if mlog is not None:
+                mlog.add_total(gnorm)
             opt.step()
             sched.step()
             opt.zero_grad(set_to_none=True)
@@ -326,6 +399,8 @@ def main(argv=None):
                 if has_hf and abs(win_hf - win_nll) / win_n > 0.02 * (win_nll / win_n) + 1e-3:
                     print("  WARNING: Hugging Face's loss and ours differ by more than rounding", flush=True)
                 win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0
+                if mlog is not None:
+                    mlog.flush_grads(state["step"])
             if a.gap_every and state["step"] % a.gap_every == 0:
                 rec = dict(gap=True, step=state["step"], **gap_report(model, cfg, loaders, t, device))
                 model.train()
@@ -349,6 +424,11 @@ def main(argv=None):
                 rec["train_recon_nll"] = run_rec / n_rec
             with open(os.path.join(out, "log.jsonl"), "a") as f:
                 f.write(json.dumps(rec) + "\n")
+            if mlog is not None and mlog.params:
+                wc = mlog.weight_change()
+                mlog.write(dict(epoch=epoch + 1, step=state["step"], weight_change=wc))
+                print("  memory parts moved from their start (||w - w0|| / ||w0||): "
+                      + ", ".join(f"{k} {x:.4f}" for k, x in wc.items()), flush=True)
             better = v["valid_nll"] < state["best"]
             hf = f", hf {rec['train_hf_nll']:.3f}" if has_hf else ""
             print(f"epoch {epoch + 1}: train_loss {rec['train_loss']:.3f} (nll {rec['train_nll']:.3f}{hf}), "
