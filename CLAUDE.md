@@ -48,6 +48,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     every new decision there the same turn it is made. No jargon (e.g. "lean"): say it in plain words.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-19 **Dyadic is the main result (user, 21:30):** all ablations run on dyadic (stage 3), not OpenASL; the OpenASL
+  memory experiments (rawmem2, raw-5, hybrid, twin) go to the appendix. Next: hybrid and raw-5 finish -> evaluate -> stage 3.
+  Pending (user): whether the main text keeps one line each for the OpenASL base result (on par with the state of the art)
+  and the monologue-vs-dialogue gain (RQ2-D).
 - 2026-12-19 **Pending, user decides:** (a) a 1-epoch cap for raw-5 and the hybrid (the twin question is settled: it
   stopped on its own after epoch 4, best = epoch 1, valid NLL 1.841; rawmem2 best 1.830, also epoch 1); (b) dyadic data prep starts only when the user says so; (c) whether to rebase the old
   stage-3 ablation configs on the ECHO memory (Titans parts are wanted, see below).
