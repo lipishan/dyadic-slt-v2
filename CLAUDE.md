@@ -51,7 +51,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-19 **Skip the 2 test clips without stream files (user, 22:35):** ZA3od5mtLvo__6 and ZA3od5mtLvo__36 (SHuBERT
   crops came out empty; cause not investigated). Test is scored on 730 of 732 targets; the 2 units are also missing from
-  later test targets' memory (the loader skips them). State both in the paper. Data pre-flight otherwise READY
+  later test targets' memory (the loader skips them). Mentioned in the paper only if it changes the results a lot
+  (user, 22:36). Data prep for stage 3 DONE; data pre-flight READY
   (`data/check_dyadic_ready.py`, 2026-12-19): no leakage; usable train 2,094 / valid 296 (145 / 21 over 60 s, memory
   only); max memory frames per target ~36k; 11 clips have fewer frames than their cut times (features match the clips).
 - 2026-12-19 **Dyadic data prep for stage 3 starts now (user, 22:05);** the stage-3 run decisions wait until the 2b
