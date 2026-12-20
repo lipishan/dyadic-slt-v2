@@ -36,8 +36,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 15. **No `tmux` and no `tee` in commands** (user, 2026-12-15): give the plain command only.
 16. **Review my own code before giving run commands** (user, 2026-12-15): read every changed function again,
     check it against the configs and earlier runs (e.g. saved run configs), and run the tests in both setups.
-17. **Commands in markdown** (user, 2026-12-15): numbered steps, each with one line saying what it does and its own
-    code block.
+17. **Commands in markdown, ALWAYS** (user, 2026-12-15; repeated 2026-12-19, never skip): every command goes in its
+    own fenced ```bash code block, never inline or in plain text; numbered steps, each with one line saying what it does
+    above its block; step 1 is `git pull` (rule 11). Applies to every reply that contains a command.
 18. **Pre-flight checklist before every new stage or dataset** (user, 2026-12-16), results shown to the user before
     any run command: (1) leakage: no dyadic valid/test video and no benchmark test video in any training data of this
     stage or earlier; (2) missing data: targets without features or dropped by length limits, per split; (3) precision:
