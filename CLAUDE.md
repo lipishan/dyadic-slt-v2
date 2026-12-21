@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Compressor trained on its own, first on OpenASL, then on dyadic (user, 14:00):** the compressor is
+  trained separately (memory-only phase) on OpenASL first and then on dyadic, because the OpenASL memory ablations need
+  it too. Next step: compare raw-2 and raw-5 on dyadic (`dyadic_mem_qwen_oldcompressor_s1` vs `abl_raw5_s1` logs). Plain
+  Mamba with all output frames put aside for now. Settings of the memory-only phase: to be decided.
 - 2026-12-21 **BIMBA OpenASL run not continued; plain-Mamba design under discussion (user, 13:43):**
   `stage2b_openasl_hybrid_bimba_qwen` (running) is not kept. New idea (user): raw_turns 0; ALL earlier turns' frames
   -> plain Mamba -> ALL output frames -> adapter -> Qwen (no query slots, no compression), on OpenASL. Open: how to keep
