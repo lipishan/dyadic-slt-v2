@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **BIMBA OpenASL run not continued; plain-Mamba design under discussion (user, 13:43):**
+  `stage2b_openasl_hybrid_bimba_qwen` (running) is not kept. New idea (user): raw_turns 0; ALL earlier turns' frames
+  -> plain Mamba -> ALL output frames -> adapter -> Qwen (no query slots, no compression), on OpenASL. Open: how to keep
+  the Qwen input length manageable (discussed 13:43).
 - 2026-12-21 **Batcher fixed for Qwen (user, 11:45):** a clip's cost = memory tokens + video frames + target tokens +
   start + persistent (+ state) tokens (one sequence), instead of max(memory + video, target); T5 keeps max. Applies to
   every run started from now (`model/build.py` make_loader, `model/data.py` LengthBatches one_sequence); runs already
