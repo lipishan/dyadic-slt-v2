@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Retrieval check 1 result + next two checks (user, 14:37: "do it"):** valid, top-2 older turns: 162 of 237
+  targets with older turns could gain; hit rate retrieve-window-signer 0.82, retrieve-window 0.81, retrieve-turn 0.79 vs
+  random 0.67 and recency 0.64; picks own signer 63% (plain) / 52-56% (signer mean removed) vs 40% of older turns.
+  Built: rare-word hits in `eval/retrieval_check.py` (word in <= 3 units of the conversation) and
+  `eval/retrieval_eval.py` (a trained run, e.g. abl_raw5, scores the same targets with nearest / recency / retrieved /
+  random older turns; same entry count and distance markers; bootstrap over conversations).
 - 2026-12-21 **Retrieval memory explored (user, 14:25-14:29):** idea: active memory = 2 nearest turns raw; long-term bank =
   every older turn kept whole, the top-k most similar to the current clip RETRIEVED and given raw (no compressor to train;
   Memorizing Transformers / MemGPT-style). First an offline check, no training: `eval/retrieval_check.py` (frozen SHuBERT

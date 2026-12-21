@@ -6,6 +6,8 @@ the top k older turns. The English is used ONLY to judge the picks (it never cho
 For every target with older turns (history beyond the `raw` nearest ones, which stay in the active memory anyway):
   hit       a picked older turn holds a content word of the target that the raw nearest turns do not hold
             (the same rule as the far-repeat subset in data/older_memory.py)
+  rare hit  the same, counting only RARE words: words found in at most --rare_max units of that conversation
+            (names, specific signs; common words such as "think" do not count) (user 2026-12-21)
   possible  targets where at least one older turn is a hit (only there can any method hit)
 Methods (k picks each):
   retrieve-turn     cosine between the mean feature of the clip and of each older turn
@@ -32,6 +34,8 @@ import yaml
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from data.older_memory import content_words  # noqa: E402
 from model.data import read_index  # noqa: E402
+
+METHODS = ["retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer"]
 
 
 def unit_frames(path, layer):
@@ -61,71 +65,132 @@ def random_hit(n, h, k):
     return 1.0 - math.comb(n - h, k) / math.comb(n, k)
 
 
-def score_turns(q_mean, q_win, keys, method):
-    """-> one similarity per older turn. keys: list of (mean (d,), windows (n, d)), already normalised."""
-    if method == "turn":
-        return [float(q_mean @ m) for m, _ in keys]
-    return [float((q_win @ w.T).max()) for _, w in keys]
-
-
-def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, progress=True):
-    """items: list items (id, video, signer, text, parts, history nearest first). texts: unit id -> English.
-    feats: unit id -> (T, d) frames. signer_of: unit id -> signer (for the per-signer mean). -> summary dict."""
-    # per-signer mean feature over every unit we can see (targets and memory units)
+def signer_means(feats, signer_of):
+    """unit id -> frames, unit id -> signer  ->  signer -> mean feature (mean over that signer's units)."""
     sums, counts = defaultdict(lambda: 0), defaultdict(int)
     for u, x in feats.items():
         s = (signer_of or {}).get(u)
         if s is not None:
             sums[s] = sums[s] + x.mean(0)
             counts[s] += 1
-    smean = {s: sums[s] / counts[s] for s in counts}
-    methods = ["retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer", "recency", "random"]
-    tot = {m: 0.0 for m in methods}
-    self_pick = {m: [0, 0] for m in methods if m.startswith("retrieve")}
-    self_base, n_older, n_possible = [0, 0], 0, 0
+    return {s: sums[s] / counts[s] for s in counts}
+
+
+def usable_older(item, feats, raw):
+    """Older entries (beyond the raw nearest ones) whose units all have features, nearest first."""
+    return [h for h in item.get("history", [])[raw:] if h["units"] and all(u in feats for u in h["units"])]
+
+
+def pick(item, older, feats, smean, method, k, window):
+    """Indices (into older) of the k older turns most similar to the target clip under `method`."""
+    norm = method.endswith("-signer")
+    by_turn = method.startswith("retrieve-turn")
+
+    def prep(x, s):
+        return x - smean[s] if norm and s in smean else x
+    q = prep(np.concatenate([feats[p] for p in item["parts"]]), item.get("signer"))
+    xs = [prep(np.concatenate([feats[u] for u in h["units"]]), h.get("signer")) for h in older]
+    if by_turn:
+        qm = unit_norm(q.mean(0))
+        s = [float(qm @ unit_norm(x.mean(0))) for x in xs]
+    else:
+        qw = unit_norm(windows(q, window))
+        s = [float((qw @ unit_norm(windows(x, window)).T).max()) for x in xs]
+    return sorted(range(len(older)), key=lambda j: -s[j])[:k]
+
+
+def video_word_counts(rows):
+    """units-csv rows -> {video: {word: number of units of that video whose English holds it}}"""
+    out = defaultdict(lambda: defaultdict(int))
+    for r in rows:
+        for w in content_words(r.get("text", "")):
+            out[r["video"]][w] += 1
+    return out
+
+
+def rare_words_of(word_counts, video, rare_max):
+    return {w for w, c in word_counts.get(video, {}).items() if c <= rare_max}
+
+
+def hit_lists(item, older, texts, raw, rare_words=None):
+    """-> two lists over the older entries: does the entry hold a needed word / a needed RARE word. Needed = a content
+    word of the target that none of the raw nearest turns holds."""
+    near = set().union(set(), *[content_words(texts.get(u, "")) for h in item["history"][:raw] for u in h["units"]])
+    need = content_words(item["text"]) - near
+    need_rare = need & rare_words if rare_words is not None else set()
+    words = [set().union(*[content_words(texts.get(u, "")) for u in h["units"]]) for h in older]
+    return [bool(need & w) for w in words], [bool(need_rare & w) for w in words]
+
+
+def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_counts=None, rare_max=3, progress=True):
+    """items: list items (id, video, signer, text, parts, history nearest first). texts: unit id -> English.
+    feats: unit id -> (T, d) frames. signer_of: unit id -> signer. word_counts: video_word_counts() for rare hits."""
+    smean = signer_means(feats, signer_of)
+    tot = {kind: {m: 0.0 for m in METHODS + ["recency", "random"]} for kind in ("any", "rare")}
+    possible = {"any": 0, "rare": 0}
+    self_pick = {m: [0, 0] for m in METHODS}
+    self_base, n_older = [0, 0], 0
     t0 = time.time()
     for i, it in enumerate(items):
-        hist = it.get("history", [])
-        older = [h for h in hist[raw:] if all(u in feats for u in h["units"]) and h["units"]]
+        older = usable_older(it, feats, raw)
         if not older or not all(p in feats for p in it["parts"]):
             continue
         n_older += 1
-        near = set().union(set(), *[content_words(texts.get(u, "")) for h in hist[:raw] for u in h["units"]])
-        need = content_words(it["text"]) - near
-        hit = [bool(need & set().union(*[content_words(texts.get(u, "")) for u in h["units"]])) for h in older]
-        if not any(hit):
+        rare = rare_words_of(word_counts, it["video"], rare_max) if word_counts is not None else None
+        h_any, h_rare = hit_lists(it, older, texts, raw, rare)
+        if not any(h_any):
             continue
-        n_possible += 1
-        q = np.concatenate([feats[p] for p in it["parts"]])
-        ks = [np.concatenate([feats[u] for u in h["units"]]) for h in older]
-        sig = it.get("signer")
-        for norm in (False, True):
-            def prep(x, s):
-                return x - smean[s] if norm and s in smean else x
-            qx = prep(q, sig)
-            qm, qw = unit_norm(qx.mean(0)), unit_norm(windows(qx, window))
-            keys = [(unit_norm(prep(x, h.get("signer")).mean(0)), unit_norm(windows(prep(x, h.get("signer")), window)))
-                    for x, h in zip(ks, older)]
-            for kind in ("turn", "window"):
-                m = f"retrieve-{kind}" + ("-signer" if norm else "")
-                s = score_turns(qm, qw, keys, kind)
-                top = sorted(range(len(older)), key=lambda j: -s[j])[:k]
-                tot[m] += any(hit[j] for j in top)
-                self_pick[m][0] += sum(older[j].get("rel") == "self" for j in top)
-                self_pick[m][1] += len(top)
-        tot["recency"] += any(hit[:k])
-        tot["random"] += random_hit(len(older), sum(hit), k)
+        picks = {m: pick(it, older, feats, smean, m, k, window) for m in METHODS}
+        for kind, h in (("any", h_any), ("rare", h_rare)):
+            if not any(h):
+                continue
+            possible[kind] += 1
+            for m, top in picks.items():
+                tot[kind][m] += any(h[j] for j in top)
+            tot[kind]["recency"] += any(h[:k])
+            tot[kind]["random"] += random_hit(len(older), sum(h), k)
+        for m, top in picks.items():
+            self_pick[m][0] += sum(older[j].get("rel") == "self" for j in top)
+            self_pick[m][1] += len(top)
         self_base[0] += sum(h.get("rel") == "self" for h in older)
         self_base[1] += len(older)
         if progress and (i + 1) % 25 == 0:
             el = time.time() - t0
             print(f"  {i + 1}/{len(items)} targets, {el / 60:.1f} min, ~{el / (i + 1) * (len(items) - i - 1) / 60:.1f} min left",
                   flush=True)
-    out = dict(targets=len(items), with_older=n_older, possible=n_possible, k=k, raw=raw, window_frames=window,
-               hit_rate={m: tot[m] / max(n_possible, 1) for m in methods},
+    out = dict(targets=len(items), with_older=n_older, possible=possible["any"], k=k, raw=raw, window_frames=window,
+               hit_rate={m: v / max(possible["any"], 1) for m, v in tot["any"].items()},
                self_share_of_picks={m: v[0] / max(v[1], 1) for m, v in self_pick.items()},
                self_share_of_older_turns=self_base[0] / max(self_base[1], 1))
+    if word_counts is not None:
+        out["rare"] = dict(rare_max=rare_max, possible=possible["rare"],
+                           hit_rate={m: v / max(possible["rare"], 1) for m, v in tot["rare"].items()})
     return out
+
+
+def load_inputs(data_config, split, features, layer):
+    """-> data config, items, texts, signer_of, units rows, feats (frozen SHuBERT frames of the split's targets and
+    memory units)."""
+    d = yaml.safe_load(open(data_config))["data"]
+    items = [json.loads(l) for l in open(d[split], encoding="utf-8") if l.strip()]
+    for r in items:
+        r.setdefault("parts", [r["id"]])
+    rows = list(csv.DictReader(open(d["units"], encoding="utf-8")))
+    texts = {r["id"]: r.get("text", "") for r in rows}
+    signer_of = {r["id"]: r.get("signer") for r in rows}
+    index = read_index(features)
+    need = {p for r in items for p in r["parts"]} | {u for r in items for h in r.get("history", []) for u in h["units"]}
+    need = sorted(u for u in need if u in index)
+    print(f"{split}: {len(items)} targets; loading {len(need)} units' SHuBERT features "
+          f"({'mean of all layers' if layer is None else f'layer {layer}'})", flush=True)
+    t0, feats = time.time(), {}
+    for j, u in enumerate(need):
+        feats[u] = unit_frames(index[u]["file"], layer)
+        if (j + 1) % 200 == 0:
+            el = time.time() - t0
+            print(f"  loaded {j + 1}/{len(need)}, {el / 60:.1f} min, ~{el / (j + 1) * (len(need) - j - 1) / 60:.1f} min left",
+                  flush=True)
+    return d, items, texts, signer_of, rows, feats
 
 
 def main(argv=None):
@@ -138,28 +203,12 @@ def main(argv=None):
     ap.add_argument("--raw", type=int, default=2, help="nearest turns kept raw in the active memory (not retrieved)")
     ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--window", type=int, default=60, help="window length in frames (60 = 2 s at 30 fps)")
+    ap.add_argument("--rare_max", type=int, default=3, help="rare word = in at most this many units of the conversation")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
-    d = yaml.safe_load(open(a.data_config))["data"]
-    items = [json.loads(l) for l in open(d[a.split], encoding="utf-8") if l.strip()]
-    for r in items:
-        r.setdefault("parts", [r["id"]])
-    rows = list(csv.DictReader(open(d["units"], encoding="utf-8")))
-    texts = {r["id"]: r.get("text", "") for r in rows}
-    signer_of = {r["id"]: r.get("signer") for r in rows}
-    index = read_index(a.features)
-    need = {p for r in items for p in r["parts"]} | {u for r in items for h in r.get("history", []) for u in h["units"]}
-    need = sorted(u for u in need if u in index)
-    print(f"{a.split}: {len(items)} targets; loading {len(need)} units' SHuBERT features "
-          f"({'mean of all layers' if a.layer is None else f'layer {a.layer}'})", flush=True)
-    t0, feats = time.time(), {}
-    for j, u in enumerate(need):
-        feats[u] = unit_frames(index[u]["file"], a.layer)
-        if (j + 1) % 200 == 0:
-            el = time.time() - t0
-            print(f"  loaded {j + 1}/{len(need)}, {el / 60:.1f} min, ~{el / (j + 1) * (len(need) - j - 1) / 60:.1f} min left",
-                  flush=True)
-    res = check(items, texts, feats, raw=a.raw, k=a.k, window=a.window, signer_of=signer_of)
+    d, items, texts, signer_of, rows, feats = load_inputs(a.data_config, a.split, a.features, a.layer)
+    res = check(items, texts, feats, raw=a.raw, k=a.k, window=a.window, signer_of=signer_of,
+                word_counts=video_word_counts(rows), rare_max=a.rare_max)
     res.update(split=a.split, layer=a.layer)
     print(json.dumps(res, indent=1))
     out = a.out or os.path.join(os.path.dirname(d["units"]), f"retrieval_check_{a.split}.json")

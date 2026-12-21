@@ -56,3 +56,18 @@ def test_retrieval_finds_the_matching_older_turn_and_signer_mean_is_removed():
     r4 = check([_item(hist4)], texts, feats4, raw=2, k=1, signer_of=signer_of, progress=False)
     assert r4["hit_rate"]["retrieve-turn"] == 0.0 and r4["self_share_of_picks"]["retrieve-turn"] == 1.0
     assert r4["hit_rate"]["retrieve-turn-signer"] == 1.0 and r4["self_share_of_picks"]["retrieve-turn-signer"] == 0.0
+
+
+def test_rare_hits_count_only_words_rare_in_the_conversation():
+    from eval.retrieval_check import video_word_counts
+    rng = np.random.default_rng(1)
+    d = 8
+    feats = {u: rng.normal(size=(20, d)) for u in ("T", "n1", "n2", "o1", "o2")}
+    texts = {"n1": "hello", "n2": "yes", "o1": "people think paris", "o2": "people think a lot"}
+    hist = [dict(units=[u], rel="self", signer="A") for u in ("n1", "n2", "o1", "o2")]
+    item = dict(id="T", video="V", signer="A", text="people think paris", parts=["T"], history=hist)
+    rows = [dict(id=u, video="V", text=t) for u, t in texts.items()] + \
+        [dict(id=f"x{i}", video="V", text="people think") for i in range(5)] + [dict(id="T", video="V", text=item["text"])]
+    res = check([item], texts, feats, raw=2, k=1, word_counts=video_word_counts(rows), rare_max=3, progress=False)
+    assert res["possible"] == 1 and res["rare"]["possible"] == 1        # "people"/"think" common; "paris" rare (o1)
+    assert math.isclose(res["rare"]["hit_rate"]["random"], 0.5)        # 1 of the 2 older turns holds "paris"
