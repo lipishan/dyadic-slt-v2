@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Retrieval memory explored (user, 14:25-14:29):** idea: active memory = 2 nearest turns raw; long-term bank =
+  every older turn kept whole, the top-k most similar to the current clip RETRIEVED and given raw (no compressor to train;
+  Memorizing Transformers / MemGPT-style). First an offline check, no training: `eval/retrieval_check.py` (frozen SHuBERT
+  features, cosine on turn means or 2 s windows, with/without per-signer mean removed; judged by the English only:
+  picked turn holds a content word of the target that the raw turns do not; vs recency and random). BIMBA option B not
+  built while this is checked.
 - 2026-12-21 **BIMBA as in the official code = option B (user, 14:21):** adapter first (as BIMBA's mm_projector), Mamba at
   Qwen's width (2048), output layer of the Mamba block zero-initialised (compressor starts as average pooling, as BIMBA's
   train.py), query outputs straight into Qwen (no layer after). Replaces the 2026-12-20 17:46 order (Mamba at 768, adapter
