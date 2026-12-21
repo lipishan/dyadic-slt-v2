@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **stage2b_openasl_hybrid_bimba_qwen: gradient checkpointing ON for Qwen (user plan of 11:20, applied 11:22):**
+  at 60,000 the memory check still peaked at 86% on the batch with the most Qwen tokens (8 clips, 16,000); the
+  most-memory-frames batch fell to 43%. batch_mem_frames stays 60,000. Test: same loss and gradients with and without
+  checkpointing, fp32 and bf16 (`tests/test_translator.py`). Only this run uses it; other Qwen runs unchanged.
 - 2026-12-21 **stage2b_openasl_hybrid_bimba_qwen: batch_mem_frames 60,000 (user, 11:20; replaces 80,000):** 80,000 passed
   the memory check but the run ran out of GPU memory at step 850 (inside Qwen; the check tests only 3 batches). If 60,000
   fails too: gradient checkpointing for Qwen (same results, ~25-30% slower per step). The crashed run's folder is kept as

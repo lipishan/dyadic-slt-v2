@@ -216,3 +216,25 @@ def test_qwen_scores_only_the_text_positions_with_the_same_numbers():
         ref = torch.log_softmax(full[:, P:P + ids.shape[1]].float(), -1)
     assert torch.allclose(lp, ref.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask, atol=1e-5)
     assert torch.allclose(lp_mean, ref.mean(-1) * idmask, atol=1e-5)
+
+
+@pytest.mark.parametrize("bf16", [False, True])
+def test_qwen_gradient_checkpointing_changes_nothing(bf16):
+    """gradient_checkpointing: true (the config path used in training, 2026-12-21): same loss and gradients as without
+    it, in fp32 and under bf16 autocast; only memory and time change."""
+    out = []
+    for ckpt in (False, True):
+        m = make("qwen", gradient_checkpointing=ckpt).train()
+        for mod in m.modules():                                   # LoRA dropout off, so both runs see the same numbers
+            if isinstance(mod, torch.nn.Dropout):
+                mod.p = 0.0
+        with torch.autocast("cpu", dtype=torch.bfloat16, enabled=bf16):
+            o = m(fake_batch())
+        o["loss"].backward()
+        out.append((o["loss"].detach().float(), {n: p.grad.float().clone() for n, p in m.named_parameters()
+                                                 if p.grad is not None}))
+    (l1, g1), (l2, g2) = out
+    assert m.decoder.model.base_model.model.is_gradient_checkpointing
+    assert torch.allclose(l1, l2, atol=1e-5) and set(g1) == set(g2)
+    assert any("lora" in n for n in g2) and any(n.startswith("video.") for n in g2) and any("memory." in n for n in g2)
+    assert all(torch.allclose(g1[n], g2[n], atol=1e-4, rtol=1e-3) for n in g1)
