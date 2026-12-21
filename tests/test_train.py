@@ -435,3 +435,18 @@ def test_memory_log_records_gradients_and_weight_change(tmp_path):
     assert os.path.exists(f"{run}/memory_init.pt")
     log = [json.loads(l) for l in open(f"{run}/log.jsonl")]
     assert len(log) == 2                                                 # log.jsonl keeps its format
+
+
+@pytest.mark.parametrize("kind", ["qwen", "t5"])
+def test_make_loader_counts_the_whole_qwen_sequence(tmp_path, kind):
+    """2026-12-21: Qwen reads memory + video + target as one sequence: a clip costs frames + target tokens + start +
+    persistent (2 here) + state token (mamba); T5 keeps max(frames, target tokens)."""
+    from model.build import make_dataset, make_loader, target_lengths
+    root = make_data(str(tmp_path))
+    cfg = load_config(write_config(root, "b", kind=kind))
+    ds = make_dataset(cfg, cfg["data"]["train"], max_seconds=cfg["data"]["max_seconds"])
+    s = make_loader(cfg, ds, shuffle=False).batch_sampler
+    tgt = target_lengths(cfg, [r["text"] for r in ds.items])
+    fr = [ds.frames(i) for i in range(len(ds))]
+    want = [f + t + 1 + 2 + 1 for f, t in zip(fr, tgt)] if kind == "qwen" else [max(f, t) for f, t in zip(fr, tgt)]
+    assert s.lengths == want

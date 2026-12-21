@@ -164,3 +164,9 @@ def test_batch_cost_counts_the_target_too(tmp_path):
     assert all(len(b) * max(s.lengths[i] for i in b) <= 40 for b in s)
     one = LengthBatches(ds, batch_size=16, max_tokens=5, shuffle=False, tgt_lens=[0, 0, 0, 0])
     assert len(one) == 4                                                  # a clip above the budget: alone, kept
+    # Qwen (2026-12-21): memory, video and target are ONE sequence: cost = memory + frames + target + fixed tokens
+    q = LengthBatches(ds, batch_size=16, max_tokens=100, shuffle=False, tgt_lens=[2, 3, 4, 30],
+                      extra_lens=[5, 0, 0, 7], one_sequence=True, fixed_tokens=5)
+    assert q.lengths == [10 + 5 + 2 + 5, 10 + 3 + 5, 10 + 4 + 5, 10 + 7 + 30 + 5]
+    assert all(len(b) * max(q.lengths[i] for i in b) <= 100 for b in q)
+

@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Batcher fixed for Qwen (user, 11:45):** a clip's cost = memory tokens + video frames + target tokens +
+  start + persistent (+ state) tokens (one sequence), instead of max(memory + video, target); T5 keeps max. Applies to
+  every run started from now (`model/build.py` make_loader, `model/data.py` LengthBatches one_sequence); runs already
+  running keep the batches they built at start. Gradient checkpointing stays on for the BIMBA 2b run.
 - 2026-12-21 **The paper is the user's (user, 11:40):** the user decides what goes in the paper; do not add "the paper
   states ..." notes or paper wording to options or plans unless asked. Batcher check (11:40): 298 of 27,563 OpenASL hybrid
   BIMBA batches are really over 16,000 Qwen positions (largest 17,570, counted 15,743): the batcher counts

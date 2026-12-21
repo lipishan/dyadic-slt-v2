@@ -246,7 +246,7 @@ def check_memory(model, opt, t, device, ds, loader):
     total = torch.cuda.get_device_properties(device).total_memory if device.type == "cuda" else None
     s = loader.batch_sampler
     print(f"budget: max_tokens {s.budget}, batch_size {s.bs}; longest clip cost {max(s.lengths)} "
-          f"(frames or target tokens, whichever is larger)", flush=True)
+          f"(T5: larger of frames + memory and target tokens; Qwen: memory + frames + target tokens + fixed)", flush=True)
     model.train()
     ok = True
     for name, idx in heaviest_batches(ds, loader):

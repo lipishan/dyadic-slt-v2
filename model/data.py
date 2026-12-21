@@ -249,19 +249,25 @@ def collate(batch):
 
 class LengthBatches(torch.utils.data.Sampler):
     """Fairseq-style dynamic batching (user 2026-12-15). Cost of a clip = max(video frames, target tokens), as
-    fairseq's translation batching counts max(source, target) length. Clips are sorted by cost (equal costs in a
+    fairseq's translation batching counts max(source, target) length (T5); for Qwen the sum (one_sequence). Clips are sorted by cost (equal costs in a
     random order that changes each epoch, as fairseq's ordered_indices); neighbouring clips form a batch while
     (clips + 1) x the largest cost in the batch <= max_tokens and clips < batch_size; batch order is shuffled each
     epoch (training) or fixed (evaluation). A clip longer than max_tokens forms a batch of its own (no clip is
     skipped). For memory read through SHuBERT, the memory units' frames per batch are capped too (batch_mem_frames)."""
 
     def __init__(self, ds, batch_size, max_tokens=None, shuffle=True, seed=0, batch_mem_frames=None, tgt_lens=None,
-                 extra_lens=None):
+                 extra_lens=None, one_sequence=False, fixed_tokens=0):
+        """one_sequence (Qwen, 2026-12-21): the decoder reads memory, video AND the target text in ONE sequence, so a
+        clip costs memory + frames + target tokens + fixed_tokens (persistent tokens + start vector). Otherwise (T5):
+        max(frames + memory, target tokens), as encoder input and decoder output are separate."""
         frames = [ds.frames(i) for i in range(len(ds))]
         if extra_lens is not None:          # memory tokens the decoder also reads (entry_mode merge): count them too
             frames = [f + e for f, e in zip(frames, extra_lens)]
         tgt = tgt_lens if tgt_lens is not None else [0] * len(ds)
-        self.lengths = [max(f, t) for f, t in zip(frames, tgt)]
+        if one_sequence:
+            self.lengths = [f + t + fixed_tokens for f, t in zip(frames, tgt)]
+        else:
+            self.lengths = [max(f, t) for f, t in zip(frames, tgt)]
         mf = getattr(ds, "mem_frames", None)
         self.mem = [mf(i) for i in range(len(ds))] if (batch_mem_frames and mf) else [0] * len(ds)
         self.mem_budget = batch_mem_frames
