@@ -266,6 +266,10 @@ class Translator(nn.Module):
         args = {k: batch[k].to(dev) for k in keys if k in batch}
         if "mem_units" in batch:                                 # memory read through SHuBERT (streams mode)
             args["mem_units"] = batch["mem_units"]
+        if self.memory.entry_mode == "retrieve":                 # the clip's own frames: the query of the retrieval
+            tm = batch["target_mask"]
+            args["query_units"] = [{k: batch[k][b][tm[b]] for k in ("face", "left_hand", "right_hand", "body")}
+                                   for b in range(tm.shape[0])]
         if self.memory.content != "video":
             B, E = args["mem_mask"].shape
             texts = batch.get("mem_texts") or [[] for _ in range(B)]   # list (B) of lists (E) of strings

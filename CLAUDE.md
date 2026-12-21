@@ -53,6 +53,15 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Retrieval picked DURING training (user, 15:37-15:39; replaces the pre-made lists):** `entry_mode: retrieve`
+  (`model/memory.py`), config `configs/dyadic_retrieval_qwen.yaml`. At every step all earlier turns and the clip go
+  through the current SHuBERT (no gradient, eval mode; mean of its 12 layers, as the offline check); per target the 2
+  nearest turns are kept and the 2 older turns with the best 2 s window cosine to the clip are added (each signer's mean
+  removed, worked out from the target's own earlier turns only); all 4 as raw frames, time order, true distance and
+  self/partner markers; 4 persistent tokens; no compressor; from the 2b twin. SHuBERT still fine-tunes from the current
+  clip, so the picks can change over training ("frozen" only within a step). Batch budget counts the 2 nearest + the 2
+  largest older turns (the most a batch can need). Older-turn gaps logged as for the hybrid. The list builder
+  (`data/build_retrieval_lists.py`) was never pushed and is dropped.
 - 2026-12-21 **2b twin OpenASL test result (15:28)** (`stage2b_openasl_twin_qwen_s1/best`, 962 scored, 95% CI):
   BLEU-1 50.23 [48.26, 52.23], BLEU-2 37.35, BLEU-3 29.62, BLEU-4 24.18 [22.18, 26.11], chrF 49.63 [48.05, 51.38],
   ROUGE-L 47.41 [45.22, 49.57], BLEURT 0.64 [0.63, 0.66], NLL 1.84 [1.77, 1.91], NLL/word 2.41 [2.31, 2.50].

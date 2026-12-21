@@ -123,7 +123,7 @@ def gap_loaders(cfg, valid_ds, valid_loader, n_batches, max_seconds, seed=0):
     if uses_memory(cfg):
         out["gap_swap_memory"] = mk(swap_memory=True)
     mem = (cfg.get("model") or {}).get("memory") or {}
-    if uses_memory(cfg) and mem.get("entry_mode") == "hybrid":
+    if uses_memory(cfg) and mem.get("entry_mode") in ("hybrid", "retrieve"):
         from data.older_memory import older_sets
         units = data_cfg(cfg, saved_run=True).get("units")
         texts = ({r["id"]: r["text"] for r in csv.DictReader(open(units, encoding="utf-8"))}

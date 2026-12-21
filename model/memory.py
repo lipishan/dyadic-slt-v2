@@ -197,7 +197,7 @@ class Memory(nn.Module):
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
-                 compressor_input="adapter", **core_kw):
+                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -218,7 +218,14 @@ class Memory(nn.Module):
         # plus learned self/partner and distance markers that start at zero (so at first: a longer video).
         # entry_mode "hybrid" (user, 2026-12-19): the raw_turns nearest turns as raw frames (as "merge" with all
         # frames); every OLDER turn compressed to compress_tokens tokens by FrameCompressor (Mamba over frames).
-        if entry_mode not in ("pool", "merge", "hybrid"):
+        # entry_mode "retrieve" (user, 2026-12-21): the raw_turns nearest turns + the retrieve_k OLDER turns most
+        # similar to the current clip, all as raw frames, in time order with their true distance and self/partner
+        # markers. The picks are made at every step with the CURRENT SHuBERT (no gradient; mean of its layers, as in
+        # eval/retrieval_check.py): best cosine between retrieve_window-frame windows of the clip and of each older
+        # turn, after subtracting each signer's mean (retrieve_signer_mean; worked out from the target's own earlier
+        # turns, so no later unit is used). Picking gets no gradient; the picked turns go through the layer mix and
+        # adapter as every raw turn.
+        if entry_mode not in ("pool", "merge", "hybrid", "retrieve"):
             raise ValueError(f"unknown entry_mode {entry_mode}")
         if entry_mode != "pool" and content != "video":
             raise ValueError(f"entry_mode '{entry_mode}' is for video memory only")
@@ -230,12 +237,15 @@ class Memory(nn.Module):
         if compressor_input not in ("adapter", "encoder"):
             raise ValueError(f"unknown compressor_input {compressor_input}")
         self.compressor_input = compressor_input
+        self.retrieve_k, self.retrieve_window, self.retrieve_signer_mean = retrieve_k, retrieve_window, retrieve_signer_mean
+        if entry_mode == "retrieve" and bank_cap:
+            raise ValueError("entry_mode 'retrieve' keeps raw_turns + retrieve_k entries; bank_cap is not used")
         if entry_mode == "hybrid":
             enc = compressor_input == "encoder"
             d_in = adapter.net[0].normalized_shape[0] if enc else d_model        # 768 = SHuBERT width
             self.compressor = FrameCompressor(d_in, compressor_dim, compress_tokens, compressor_layers,
                                               core_kw.get("mamba_d_state", 16), compressor_impl, bimba=enc)
-        if entry_mode in ("merge", "hybrid"):
+        if entry_mode in ("merge", "hybrid", "retrieve"):
             self.merge_rel = nn.Embedding(2, d_model)
             self.merge_dist = nn.Embedding(max_dist, d_model)
             nn.init.zeros_(self.merge_rel.weight)
@@ -364,6 +374,90 @@ class Memory(nn.Module):
         return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[False] * ((E - R) * M) + [True] * (R * Lr),
                     entry_vectors=vec, older_tokens=older, older_mask=omask)
 
+    @staticmethod
+    def _windows(x, w):
+        """(T, D) -> (n, D) unit-length means of consecutive w-frame windows (the last one takes the rest), as
+        eval/retrieval_check.windows."""
+        n = max(1, x.shape[0] // w)
+        sizes = [w] * (n - 1) + [x.shape[0] - w * (n - 1)]
+        m = torch.stack([c.mean(0) for c in torch.split(x, sizes)])
+        return m / (m.norm(dim=-1, keepdim=True) + 1e-8)
+
+    @torch.no_grad()
+    def retrieve_picks(self, mem_mask, rel, unit_frames, unit_entry, query):
+        """-> per target the kept entry indices, nearest first: the raw_turns nearest real entries + the retrieve_k
+        older ones whose best window cosine with the clip is highest. unit_frames: (T_u, D) per memory unit (mean of the
+        SHuBERT layers); unit_entry: entry slot (b * E + e) per unit; query: (T, D) per target, same features."""
+        B, E = mem_mask.shape
+        R, k, w = self.raw_turns, self.retrieve_k, self.retrieve_window
+        ent = unit_entry.tolist()
+        by_entry = {}
+        for x, slot in zip(unit_frames, ent):
+            by_entry.setdefault(slot, []).append(x)
+        real = mem_mask.tolist()
+        out = []
+        for b in range(B):
+            have = [e for e in range(E) if real[b][e] and (b * E + e) in by_entry]
+            near, older = [e for e in have if e < R], [e for e in have if e >= R]
+            if len(older) > k:
+                mean = {}
+                if self.retrieve_signer_mean:                     # each signer's mean over its earlier units
+                    for r in (0, 1):
+                        us = [x.mean(0) for e in have if int(rel[b, e]) == r for x in by_entry[b * E + e]]
+                        if us:
+                            mean[r] = torch.stack(us).mean(0)
+                q = query[b] - mean[0] if 0 in mean else query[b]       # the clip is the target's own signer (self)
+                qw = self._windows(q, w)
+                score = []
+                for e in older:
+                    x = torch.cat(by_entry[b * E + e])
+                    r = int(rel[b, e])
+                    xw = self._windows(x - mean[r] if r in mean else x, w)
+                    score.append(float((qw @ xw.T).max()))
+                older = sorted(sorted(range(len(older)), key=lambda j: -score[j])[:k])
+                older = [[e for e in have if e >= R][j] for j in older]
+            out.append(sorted(near + older))
+        return out
+
+    def retrieve_entries(self, mem_mask, rel, dist, units, unit_entry, query_units):
+        """entry_mode retrieve -> dict as hybrid_entries: bank (B, N, d) farthest -> nearest, the kept entries' frames
+        each (raw, + their own self/partner and distance markers); codes = rank of the kept entry (0 = nearest kept);
+        entry_vectors / entry_mask over the E entries (only kept entries are real); picks (kept entry indices)."""
+        B, E = mem_mask.shape
+        dev, d = mem_mask.device, self.d_model
+        ent = unit_entry.tolist()
+        layers = self.unit_layers(units) if units else []
+        q_layers = self.unit_layers(query_units)
+        picks = self.retrieve_picks(mem_mask, rel, [l.float().mean(0) for l in layers], unit_entry,
+                                    [l.float().mean(0) for l in q_layers])
+        marker = self.merge_rel(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
+        S = max([len(p) for p in picks] + [1])
+        chosen = [(b, e) for b in range(B) for e in picks[b]]
+        frames = [torch.cat([l for l, s in zip(layers, ent) if s == b * E + e], dim=1) for b, e in chosen]
+        parts = []
+        if frames:
+            X = torch.cat(frames, dim=1).float()                                   # (L, F, D)
+            parts = list(torch.split(self.adapter(self.mix(X.unsqueeze(0)))[0], [f.shape[1] for f in frames]))
+        Lr = max([len(x) for x in parts] + [1])
+        raw = torch.zeros(B, S, Lr, d, device=dev)
+        rmask = torch.zeros(B, S, Lr, dtype=torch.bool, device=dev)
+        keep = torch.zeros(B, E, dtype=torch.bool, device=dev)
+        vec = torch.zeros(B, E, d, device=dev)
+        i = 0
+        for b in range(B):
+            for j, e in enumerate(picks[b]):
+                x = parts[i] + marker[b, e]
+                i += 1
+                raw[b, j, :len(x)] = x
+                rmask[b, j, :len(x)] = True
+                keep[b, e] = True
+                vec[b, e] = x.mean(0)
+        bank = raw.flip(1).reshape(B, -1, d)                 # farthest kept entry first, nearest next to the video
+        bmask = rmask.flip(1).reshape(B, -1)
+        codes = [j for j in range(S - 1, -1, -1) for _ in range(Lr)]
+        return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[True] * (S * Lr), entry_vectors=vec,
+                    entry_mask=keep, picks=picks)
+
     def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
                 unit_entry=None):
         """-> tokens (B, E, L, d), token mask (B, E, L), piece attention. L = K queries (pool) or merged frames."""
@@ -399,17 +493,17 @@ class Memory(nn.Module):
         return self.norm(v) * mem_mask[:, :, None, None], mem_mask.unsqueeze(-1).expand(-1, -1, K), attn
 
     def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
-                mem_units=None, mem_unit_entry=None, **_):
+                mem_units=None, mem_unit_entry=None, query_units=None, **_):
         """The memory runs in fp32 with autocast switched off (bf16 autocast mixed fp32 and bf16 tensors inside the
         memory, 2026-12-16); only SHuBERT over the memory units keeps the caller's autocast (unit_layers)."""
         t = mem_mask.device.type
         self._amp = (torch.is_autocast_enabled(t), torch.get_autocast_dtype(t))
         with torch.autocast(t, enabled=False):
             return self._forward(mem_mask, rel, dist, None if mem is None else mem.float(), mem_piece_mask,
-                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry)
+                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry, query_units)
 
     def _forward(self, mem_mask, rel, dist, mem, mem_piece_mask, mem_text_ids, mem_text_mask, mem_units,
-                 mem_unit_entry):
+                 mem_unit_entry, query_units=None):
         B = mem_mask.shape[0]
         dev = mem_mask.device
         info = {}
@@ -420,7 +514,14 @@ class Memory(nn.Module):
         if mem_mask.shape[1] > 0:
             if self.training and self.entry_dropout > 0:
                 mem_mask = mem_mask & (torch.rand(mem_mask.shape, device=dev) >= self.entry_dropout)
-            if self.entry_mode == "hybrid":
+            if self.entry_mode == "retrieve":
+                if mem_units is None or query_units is None:
+                    raise ValueError("entry_mode 'retrieve' needs the stream files (memory and clip read through SHuBERT)")
+                hy = self.retrieve_entries(mem_mask, rel, dist, mem_units, mem_unit_entry.to(dev), query_units)
+                v = hy["entry_vectors"]
+                info.update(piece_attn=None, entry_vectors=v, entry_mask=hy["entry_mask"], bank_codes=hy["codes"],
+                            bank_is_frame=hy["is_frame"], retrieved=hy["picks"])
+            elif self.entry_mode == "hybrid":
                 if mem_units is None:
                     raise ValueError("entry_mode 'hybrid' needs the stream files (memory read through SHuBERT)")
                 hy = self.hybrid_entries(mem_mask, rel, dist, mem_units, mem_unit_entry)
@@ -453,7 +554,10 @@ class Memory(nn.Module):
                 keep = mem_mask.clone()
                 if self.bank_cap:
                     keep &= (mem_mask.long().cumsum(1) <= self.bank_cap)    # nearest real entries first
-                if self.entry_mode == "hybrid":
+                if self.entry_mode == "retrieve":
+                    tokens.append(hy["bank"])
+                    masks.append(hy["bank_mask"])
+                elif self.entry_mode == "hybrid":
                     codes = torch.tensor(hy["codes"], dtype=torch.long, device=dev)
                     tokens.append(hy["bank"])
                     masks.append(hy["bank_mask"] & keep[:, codes] if len(codes) else hy["bank_mask"])

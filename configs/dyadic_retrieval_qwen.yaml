@@ -1,0 +1,18 @@
+# ECHO-retrieval on dyadic (user 2026-12-21): memory = the 2 nearest earlier turns (raw frames, in order: turn-taking
+# flow) + the 2 OLDER turns most similar to the clip, retrieved at EVERY training step with the current SHuBERT (no
+# gradient; mean of its layers; best cosine between 2 s windows, each signer's mean removed, as the offline check
+# eval/retrieval_check.py), given as raw frames with their true distance and self/partner markers, in time order.
+# No compressor. 4 persistent tokens (user). Starts from the 2b twin (as the no-memory baseline dyadic_nomem_qwen).
+# All earlier turns are loaded (they are the candidates): max_history null, as data_dyadic.yaml.
+base: [base_qwen.yaml, data_dyadic.yaml, recipe_stage3.yaml, memory_main.yaml]
+model:
+  memory:
+    entry_mode: retrieve
+    raw_turns: 2
+    retrieve_k: 2
+    retrieve_window: 60       # frames (2 s), as the offline check
+    retrieve_signer_mean: true
+    state: none
+    n_persistent: 4
+train:
+  init_from: runs/stage2b_openasl_twin_qwen_s{seed}/best

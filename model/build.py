@@ -76,12 +76,17 @@ def memory_tokens(cfg, ds):
     as before)."""
     mem = (cfg.get("model") or {}).get("memory") or {}
     mode = mem.get("entry_mode")
-    if mode not in ("merge", "hybrid") or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
+    if mode not in ("merge", "hybrid", "retrieve") or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
         return None
     M = mem.get("merge_tokens")
     out = []
     for i in range(len(ds)):
         n = 0
+        if mode == "retrieve":       # the picks are made during training: count the raw nearest turns + the LARGEST
+            fs = [sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index) for h in ds.history(i)]
+            R = mem.get("raw_turns", 2)                              # k older turns (the most a batch can need)
+            out.append(sum(fs[:R]) + sum(sorted(fs[R:], reverse=True)[:mem.get("retrieve_k", 2)]))
+            continue
         for j, h in enumerate(ds.history(i)):                          # nearest first
             f = sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index)
             if mode == "hybrid":                                       # recent turns raw, older ones compressed
