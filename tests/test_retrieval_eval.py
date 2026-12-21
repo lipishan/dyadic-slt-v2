@@ -48,3 +48,21 @@ def test_retrieval_eval_runs_end_to_end(tmp_path):
     r = json.load(open(out))
     assert r["all"]["targets"] > 0 and set(r["all"]["nll"]) == {"nearest", "recency", "retrieved", "random"}
     assert r["all"]["retrieved_minus_recency"]["lo"] <= r["all"]["retrieved_minus_recency"]["hi"]
+    assert r["needed_words"]["tokenisation_mismatch_skipped"] == 0 and {"any", "rare"} <= set(r["needed_words"])
+
+
+def test_needed_word_tokens_are_found_and_scored():
+    """option A: the needed words (not in the raw nearest turns, but in some older turn) -> their token positions ->
+    NLL over those tokens only."""
+    from eval.retrieval_eval import needed_spans, token_positions, token_scores
+    texts = {"n1": "hello there", "n2": "we met", "o1": "sarah from boston", "o2": "the weather"}
+    hist = [dict(units=[u]) for u in ("n1", "n2", "o1", "o2")]
+    item = dict(text="We met Sarah in Boston today", history=hist)
+    spans, rare = needed_spans(item, hist[2:], texts, raw=2, rare_words={"boston"})
+    text = item["text"]
+    assert [text[a:b] for a, b in spans] == ["Sarah", "Boston"]            # "met" is in a raw turn; "today" nowhere
+    assert [text[a:b] for a, b in rare] == ["Boston"]
+    offs = [(0, 2), (2, 6), (6, 9), (9, 12), (12, 15), (15, 22), (22, 28), (28, 28)]   # "We| met| Sa|rah| in| Boston| today|eos"
+    assert token_positions(offs, spans) == [2, 3, 5]                       # a word over 2 tokens counts both
+    sc = token_scores({"T": dict(tok_lp=[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -0.1])}, {"T": [2, 3, 5]})
+    assert sc == {"T": dict(logp=-13.0, ntok=3)}

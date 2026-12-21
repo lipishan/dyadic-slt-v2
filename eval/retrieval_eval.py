@@ -13,6 +13,10 @@ older turns are read as raw frames.
 Reported: NLL per token of each variant on (a) all scored targets with more than k older turns, (b) the targets where
 some older turn holds a needed word, (c) the same for rare words (eval/retrieval_check.py); differences retrieved -
 recency and retrieved - random (negative = retrieval is better) with 95% intervals from a bootstrap over conversations.
+needed_words (option A, user 2026-12-21; also RQ2-A): the same comparison on ONLY the tokens of the needed words of
+each target (content words the 2 nearest turns lack but some older turn holds; "rare": only words in <= rare_max units
+of the conversation). The words are chosen once per target from the English, the same for every variant, so the ~40
+other tokens of a turn (which memory cannot help) no longer dilute the difference.
 
     python eval/retrieval_eval.py --run runs/abl_raw5_s1 --split valid
 """
@@ -25,10 +29,12 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from eval.evaluate import load_run, score_pass  # noqa: E402
+from eval.analyses import lemma, words  # noqa: E402
+from eval.evaluate import load_run, score_pass, token_offsets  # noqa: E402
 from eval.metrics import draws  # noqa: E402
 from eval.retrieval_check import (hit_lists, load_inputs, pick, rare_words_of, signer_means, usable_older,  # noqa: E402
                                   video_word_counts)
+from data.older_memory import content_words  # noqa: E402
 from model.build import data_cfg, make_dataset  # noqa: E402
 
 
@@ -54,6 +60,38 @@ def variants(items, feats, smean, raw, k, method, window, seed=0):
         out["recency"].append(with_older(it, older, list(range(k)), raw, k))
         out["retrieved"].append(with_older(it, older, pick(it, older, feats, smean, method, k, window), raw, k))
         out["random"].append(with_older(it, older, rng.sample(range(len(older)), k), raw, k))
+    return out
+
+
+def needed_spans(item, older, texts, raw, rare_words=None):
+    """-> (spans, rare spans): character spans in the target English of its needed words = content words that none of
+    the raw nearest turns holds but some older turn does (rare: only words in rare_words)."""
+    near = set().union(set(), *[content_words(texts.get(u, "")) for h in item["history"][:raw] for u in h["units"]])
+    far = set().union(set(), *[content_words(texts.get(u, "")) for h in older for u in h["units"]])
+    need = (content_words(item["text"]) - near) & far
+    need_rare = need & rare_words if rare_words is not None else set()
+    spans, rare = [], []
+    for w, a, b, _ in words(item["text"]):
+        key = lemma(w)
+        if key in need:
+            spans.append((a, b))
+        if key in need_rare:
+            rare.append((a, b))
+    return spans, rare
+
+
+def token_positions(offsets, spans):
+    """Token k counts if its character span overlaps a word span (a word may take several tokens)."""
+    return [k for k, (a, b) in enumerate(offsets) if b > a and any(a < e and b > s for s, e in spans)]
+
+
+def token_scores(scores, positions):
+    """per-target per-token log-probs + chosen positions -> {id: dict(logp, ntok)} over those positions only."""
+    out = {}
+    for u, pos in positions.items():
+        lp = scores[u]["tok_lp"]
+        if pos and max(pos) < len(lp):
+            out[u] = dict(logp=float(sum(lp[k] for k in pos)), ntok=len(pos))
     return out
 
 
@@ -109,7 +147,8 @@ def main(argv=None):
     print(f"{len(ids)} targets with more than {a.k} older turns are scored 4 ways ({a.method})", flush=True)
     batch = dict(max_tokens=a.max_tokens or data_cfg(cfg, saved_run=True)["max_tokens"])
     device = model.device
-    scores = {name: score_pass(model, cfg, its, device, name, batch=batch) for name, its in var.items()}
+    scores = {name: score_pass(model, cfg, its, device, name, want_tokens=True, batch=batch)
+              for name, its in var.items()}
     wc = video_word_counts(rows)
     videos = {r["id"]: r["video"] for r in items}
     subsets = {"all": ids, "possible": [], "rare": []}
@@ -121,7 +160,32 @@ def main(argv=None):
             subsets["possible"].append(it["id"])
         if any(h_rare):
             subsets["rare"].append(it["id"])
+    # option A: the needed words' tokens (same words for every variant)
+    pos = {"any": {}, "rare": {}}
+    mismatch = 0
+    for it in var["nearest"]:
+        full = next(r for r in items if r["id"] == it["id"])
+        older = usable_older(full, feats, a.raw)
+        spans, rare_spans = needed_spans(full, older, texts, a.raw, rare_words_of(wc, full["video"], a.rare_max))
+        ids_tok, offs = token_offsets(model.decoder, full["text"], model.cfg["max_target_tokens"])
+        if list(ids_tok) != list(scores["nearest"][it["id"]]["ids"]):
+            mismatch += 1                                            # tokenisation differs from the scored one: skip
+            continue
+        if spans:
+            pos["any"][it["id"]] = token_positions(offs, spans)
+        if rare_spans:
+            pos["rare"][it["id"]] = token_positions(offs, rare_spans)
     res = dict(run=a.run, split=a.split, method=a.method, raw=a.raw, k=a.k, rare_max=a.rare_max)
+    res["needed_words"] = dict(tokenisation_mismatch_skipped=mismatch)
+    for kind, p in pos.items():
+        ts = {v: token_scores(scores[v], p) for v in var}
+        sub = [u for u in p if all(u in ts[v] for v in var)]
+        res["needed_words"][kind] = dict(
+            targets=len(sub), tokens=sum(ts["nearest"][u]["ntok"] for u in sub),
+            nll={v: nll(ts[v], sub) for v in var} if sub else {},
+            retrieved_minus_recency=diff_ci(ts["retrieved"], ts["recency"], sub, videos, seed=a.seed),
+            retrieved_minus_random=diff_ci(ts["retrieved"], ts["random"], sub, videos, seed=a.seed),
+            recency_minus_nearest=diff_ci(ts["recency"], ts["nearest"], sub, videos, seed=a.seed))
     for name, sub in subsets.items():
         res[name] = dict(targets=len(sub),
                          nll={v: nll(scores[v], sub) for v in var} if sub else {},

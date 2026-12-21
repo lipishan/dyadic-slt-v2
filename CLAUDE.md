@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Retrieval: dyadic first; option A built (user, 15:00):** retrieval has no new module to pretrain, so the
+  retrieval work starts on dyadic (the OpenASL run with the same design comes later, for RQ2-D). Option A in
+  `eval/retrieval_eval.py`: NLL on only the tokens of each target's needed words (content words the 2 nearest turns lack
+  but an older turn holds; rare version too), same words for every variant; also usable for RQ2-A. Next: B = dyadic
+  training run with retrieval (not built yet).
 - 2026-12-21 **Retrieval design concept agreed (user, 14:50-14:54):** ordered active memory (nearest turns, raw, in order:
   local turn-taking flow) + a few far turns RETRIEVED by relevance, placed in time order with their true distance and
   self/partner markers (long-distance links: re-mentions, common ground), as MemGPT (recent messages in context, older
