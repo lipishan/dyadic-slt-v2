@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **2b twin OpenASL test result (15:28)** (`stage2b_openasl_twin_qwen_s1/best`, 962 scored, 95% CI):
+  BLEU-1 50.23 [48.26, 52.23], BLEU-2 37.35, BLEU-3 29.62, BLEU-4 24.18 [22.18, 26.11], chrF 49.63 [48.05, 51.38],
+  ROUGE-L 47.41 [45.22, 49.57], BLEURT 0.64 [0.63, 0.66], NLL 1.84 [1.77, 1.91], NLL/word 2.41 [2.31, 2.50].
 - 2026-12-21 **2b twin named explicitly; retrieval run starts from the twin (user, 15:18-15:22):** config
   `stage2b_openasl_nomem_qwen.yaml` -> `stage2b_openasl_twin_qwen.yaml` (run folder renamed to match on the server);
   `dyadic_nomem_qwen` starts from it. ECHO-retrieval (B) starts from the twin too, with 4 persistent tokens (user). 2a vs
