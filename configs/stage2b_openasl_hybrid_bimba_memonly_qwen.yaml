@@ -1,0 +1,12 @@
+# Step A of the BIMBA memory pretraining on OpenASL (user 2026-12-21 14:10): as stage2b_openasl_hybrid_bimba_qwen (ECHO
+# memory: 2 nearest earlier sentences raw, older ones -> BIMBA compressor -> 8 tokens each, 4 persistent tokens; from 2a),
+# but ONLY the memory parts train (memory.*: BIMBA compressor, persistent tokens, self/partner and distance markers);
+# SHuBERT, layer mix, adapter and Qwen LoRA stay frozen at 2a, so lowering the loss has to come from the memory
+# (LLaVA stage 1: only the new connector trains). Learning rate 1e-3 for the memory, 500 warmup steps (as
+# stage2b_openasl_memonly_qwen). Step B (everything trains, from this run's best) comes next.
+base: [stage2b_openasl_hybrid_bimba_qwen.yaml]
+model:
+  train_only_memory: true
+train:
+  lr: 1.0e-3                # memory parts only (group "new"); the other groups have no trained weights
+  warmup_steps: 500

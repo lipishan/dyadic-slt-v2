@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **OpenASL BIMBA memory in two steps (user, 14:10):** the running joint BIMBA run is stopped. Step A =
+  `stage2b_openasl_hybrid_bimba_memonly_qwen` (from 2a; only memory.* trains: BIMBA compressor, persistent tokens,
+  markers; lr 1e-3, 500 warmup; rest frozen; LLaVA stage-1 style). Step B = everything trains, from step A's best (the
+  OpenASL ECHO model and the start for dyadic). Open: when to stop step A; dyadic in one or two steps.
 - 2026-12-21 **Compressor trained on its own, first on OpenASL, then on dyadic (user, 14:00):** the compressor is
   trained separately (memory-only phase) on OpenASL first and then on dyadic, because the OpenASL memory ablations need
   it too. Next step: compare raw-2 and raw-5 on dyadic (`dyadic_mem_qwen_oldcompressor_s1` vs `abl_raw5_s1` logs). Plain

@@ -413,6 +413,10 @@ def test_rawmem5_and_hybrid_configs():
     assert hy["data"]["batch_mem_frames"] == 60000 and hy["data"]["train"].endswith("openasl_train_mixed.jsonl")
     assert hy["model"]["gradient_checkpointing"] is True                     # 86% at 60,000 without it (2026-12-21)
     assert hy["data"]["max_history"] == 64 and hy["train"] == raw2["train"] and not hy["model"].get("train_only_memory")
+    a = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_bimba_memonly_qwen.yaml"))   # step A
+    assert a["model"]["train_only_memory"] is True and a["model"]["memory"] == m and a["data"] == hy["data"]
+    assert a["train"]["lr"] == 1e-3 and a["train"]["warmup_steps"] == 500
+    assert a["train"]["init_from"] == "runs/stage2a_openasl_qwen_s1/best" and a["name"].endswith("bimba_memonly_qwen")
 
 
 def test_memory_log_records_gradients_and_weight_change(tmp_path):

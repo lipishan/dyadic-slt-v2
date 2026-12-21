@@ -624,3 +624,26 @@ def test_bimba_queries_start_as_average_pooling_of_each_piece():
     x = torch.arange(10, dtype=torch.float).unsqueeze(1).repeat(1, 8)          # frames 0..9, 2 pieces of 5
     seq, qpos = c.interleave(x)
     assert qpos == [5, 11] and torch.allclose(seq[5], x[:5].mean(0)) and torch.allclose(seq[11], x[5:].mean(0))
+
+
+def test_memory_only_trains_just_the_bimba_memory_in_bf16(tmp_path):
+    """Step A (user 2026-12-21): train_only_memory with the BIMBA hybrid memory: under bf16 only memory.* gets gradients
+    (compressor both directions, persistent tokens, markers); SHuBERT, adapter, layer mix and the decoder stay frozen,
+    but the gradient still flows THROUGH the frozen adapter into the compressor."""
+    ds = dataset(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config("qwen", video_mode="streams", train_only_memory=True,
+                          memory=dict(state="none", n_persistent=2, entry_mode="hybrid", raw_turns=1, compress_tokens=2,
+                                      compressor_input="encoder", compressor_dim=768, compressor_impl="ssd")),
+                   tokenizer("qwen"), streams_module=FakeStreams()).train()
+    trainable = {n for n, p in m.named_parameters() if p.requires_grad}
+    assert trainable and all(n.startswith("memory.") for n in trainable)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"])
+    c = m.memory.compressor
+    assert c.fwd[0].out_proj.weight.grad.abs().sum() > 0 and c.bwd[0].out_proj.weight.grad.abs().sum() > 0
+    assert m.memory.persistent.grad.abs().sum() > 0
+    assert all(p.grad is None for n, p in m.named_parameters() if not n.startswith("memory."))
+    assert m.video.adapter.net[1].weight.grad is None                       # frozen, yet passes the gradient on
