@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Option A result (15:13), abl_raw5 best, dyadic valid, needed-word tokens only:** any (131 targets, 496
+  tokens) NLL nearest 2.713, random 2.660, recency 2.643, retrieved 2.619; recency - nearest -0.070 [-0.105, -0.037];
+  retrieved - recency -0.025 [-0.080, +0.019]; retrieved - random -0.042 [-0.112, +0.003]. Rare (118 targets, 317
+  tokens): nearest 2.935, random 2.892, recency 2.863, retrieved 2.817; retrieved - recency -0.046 [-0.133, +0.035];
+  retrieved - random -0.075 [-0.168, +0.004]. Older turns help the needed words ~6x more than the whole-target average;
+  retrieved best everywhere, not significant (12 conversations; model never trained with retrieved turns).
 - 2026-12-21 **Retrieval: dyadic first; option A built (user, 15:00):** retrieval has no new module to pretrain, so the
   retrieval work starts on dyadic (the OpenASL run with the same design comes later, for RQ2-D). Option A in
   `eval/retrieval_eval.py`: NLL on only the tokens of each target's needed words (content words the 2 nearest turns lack
