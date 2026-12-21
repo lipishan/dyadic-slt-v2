@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **"Why turns / why dialogue" ablations, all four kept (user, 17:03):** each changes one thing from
+  `dyadic_retrieval_qwen` (same twin start): (1) no self/partner markers (not built); (2) time window instead of turns:
+  last N seconds of earlier video cut at fixed lengths, same amount of video (not built); (3) self-only vs
+  partner-only memory at test (`evaluate.py --memory_from`, built); (4) memory gain on `answers_partner` /
+  `backchannel` units (RQ2-C tags, built). Runs after the current retrieval run. Tracker items 19f-19i.
 - 2026-12-21 **Run `dyadic_retrieval_qwen` (user, 15:51):** approved; pre-flight (rule 18) first: data check + GPU
   memory check on the server, training command after their results. Dialogue data facts (v1.1, all splits): 2,207
   signer switches between neighbouring units, 565 units right after a partner question, 614 questions, 127 likely
