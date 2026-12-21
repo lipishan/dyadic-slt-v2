@@ -4,4 +4,4 @@
 # 4 persistent tokens, no summary token. Every abl_*.yaml changes one thing from this file (rebased 2026-12-19).
 base: [base_qwen.yaml, data_dyadic.yaml, recipe_stage3.yaml, memory_main.yaml, memory_echo.yaml]  # as 2b hybrid
 train:
-  init_from: runs/stage2b_openasl_hybrid_qwen_s{seed}/best
+  init_from: runs/stage2b_openasl_hybrid_bimba_qwen_s{seed}/best   # BIMBA 2b (user 2026-12-20 19:42)

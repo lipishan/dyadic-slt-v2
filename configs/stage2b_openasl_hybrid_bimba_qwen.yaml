@@ -1,0 +1,9 @@
+# Stage 2b with the ECHO memory and the BIMBA compressor (user 2026-12-20 19:42): as stage2b_openasl_hybrid_qwen (2 nearest
+# earlier sentences raw, older ones -> 8 tokens each, 4 persistent tokens, everything trains, from 2a), but the compressor
+# is BIMBA's (configs/memory_echo.yaml: Mamba on the SHuBERT layer-mix frames at 768, queries = average pooling of each
+# piece, outputs at the query positions -> the same adapter as the raw frames). Pretrains the memory, compressor included,
+# on OpenASL before dyadic stage 3; the monologue and dialogue ECHO memory are identical again. Stop after epoch 1
+# (as the first 2b hybrid, user 2026-12-20).
+base: [stage2b_openasl_mem_qwen.yaml, memory_echo.yaml]
+data:
+  batch_mem_frames: 120000     # as the first 2b hybrid; the GPU memory check decides whether it must be lower

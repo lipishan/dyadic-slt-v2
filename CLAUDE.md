@@ -53,6 +53,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Pretrain the BIMBA compressor on OpenASL first (user, 19:39-19:42):** new run
+  `stage2b_openasl_hybrid_bimba_qwen` ("bimba" in the name, user): as the first 2b hybrid (from 2a, raw 2, up to 64
+  earlier sentences, 4 persistent tokens) with the BIMBA compressor; stop after epoch 1; GPU memory check first. Then all
+  dyadic ECHO runs (`dyadic_mem_qwen` and the `abl_raw*` built on it) start from it. Reasons: reviewers will ask why the
+  memory was not pretrained; monologue and dialogue use the identical memory again. If the older-turn gaps still stay at 0
+  in stage 3: options 1 (memory-only phase, rest frozen) + 3 (higher compressor learning rate), user 19:39. The current
+  `abl_raw5` run (compressor trained on dyadic only) finishes first and is kept as that comparison.
+  `stage2b_openasl_hybrid_qwen.yaml` now states the old compressor it ran with (adapter input, 256).
 - 2026-12-20 **BIMBA queries = average pooling only (user, 18:29):** each query starts as the average of its piece of the
   turn, with no learned vector added (the 2026-12-19 version added one; kept only for runs trained with it). BIMBA: average
   pooling start beats learned start (Table 1); queries interleaved at regular intervals.

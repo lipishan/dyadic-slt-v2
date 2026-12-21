@@ -63,7 +63,7 @@ def test_pipeline_chain_and_recipes():
             assert two_b["train"]["init_from"] == f"runs/stage2a_openasl_{dec}_s1/best"   # one 2a run for all seeds
             assert two_b["data"]["train"].endswith("_train_mixed.jsonl") and two_b["data"]["valid"].endswith(
                 "_valid_mixed.jsonl")
-            two_b_run = "hybrid" if (kind, dec) == ("mem", "qwen") else kind   # Qwen main = ECHO (2b hybrid), 2026-12-19
+            two_b_run = "hybrid_bimba" if (kind, dec) == ("mem", "qwen") else kind   # Qwen main = ECHO (BIMBA 2b, 2026-12-20)
             assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/stage2b_openasl_{two_b_run}_{dec}_s{{seed}}/best"
             assert (c[f"dyadic_{kind}_{dec}"]["model"].get("memory") is not None) == (kind == "mem")
             assert (two_b["model"].get("memory") is not None) == (kind == "mem")
@@ -77,9 +77,9 @@ def test_main_and_ablation_configs_differ_only_where_intended():
     main = load_config(os.path.join(ROOT, "configs", "dyadic_mem_qwen.yaml"))    # Qwen3 = main decoder (2026-12-16)
     m = main["model"]["memory"]                                          # ECHO memory (rebased 2026-12-19)
     assert m["entry_mode"] == "hybrid" and m["raw_turns"] == 2 and m["state"] == "none" and m["bank_cap"] is None
-    assert m["n_persistent"] == 4 and main["train"]["init_from"] == "runs/stage2b_openasl_hybrid_qwen_s{seed}/best"
+    assert m["n_persistent"] == 4 and main["train"]["init_from"] == "runs/stage2b_openasl_hybrid_bimba_qwen_s{seed}/best"
     assert main["model"]["decoder"] == "qwen"
-    hy = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_qwen.yaml"))
+    hy = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_bimba_qwen.yaml"))
     assert m == hy["model"]["memory"]                     # same memory as the 2b ECHO run it starts from
     abl = load_config(os.path.join(ROOT, "configs", "abl_core_titans.yaml"))
     assert abl["model"]["memory"]["state"] == "titans"
@@ -398,13 +398,18 @@ def test_no_pooling_configs():
 def test_rawmem5_and_hybrid_configs():
     raw2 = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_rawmem2_qwen.yaml"))
     raw5 = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_rawmem5_qwen.yaml"))
-    hy = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_qwen.yaml"))
+    hy = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_bimba_qwen.yaml"))
+    old = load_config(os.path.join(ROOT, "configs", "stage2b_openasl_hybrid_qwen.yaml"))["model"]["memory"]
+    assert old["compressor_input"] == "adapter" and old["compressor_dim"] == 256        # as it was run (2026-12-19)
+    assert {k: v for k, v in old.items() if not k.startswith("compressor_")} == \
+        {k: v for k, v in hy["model"]["memory"].items() if not k.startswith("compressor_")}
     assert raw5["data"]["max_history"] == 5 and raw5["model"] == raw2["model"] and raw5["train"] == raw2["train"]
     m = hy["model"]["memory"]
     echo = load_config(os.path.join(ROOT, "configs", "memory_echo.yaml"))["model"]["memory"]
     assert all(m[k] == v for k, v in echo.items())                          # the shared ECHO memory file
     assert m["entry_mode"] == "hybrid" and m["raw_turns"] == 2 and m["compress_tokens"] == 8
     assert m["compressor_impl"] == "official" and m["state"] == "none" and m["n_persistent"] == 4
+    assert m["compressor_input"] == "encoder" and m["compressor_dim"] == 768
     assert hy["data"]["batch_mem_frames"] == 120000 and hy["data"]["train"].endswith("openasl_train_mixed.jsonl")
     assert hy["data"]["max_history"] == 64 and hy["train"] == raw2["train"] and not hy["model"].get("train_only_memory")
 
