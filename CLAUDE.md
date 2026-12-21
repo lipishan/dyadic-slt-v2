@@ -57,7 +57,7 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   (`model/memory.py`), config `configs/dyadic_retrieval_qwen.yaml`. At every step all earlier turns and the clip go
   through the current SHuBERT (no gradient, eval mode; mean of its 12 layers, as the offline check); per target the 2
   nearest turns are kept and the 2 older turns with the best 2 s window cosine to the clip are added (each signer's mean
-  removed, worked out from the target's own earlier turns only); all 4 as raw frames, time order, true distance and
+  removed, worked out from the target's own earlier turns only: confirmed by the user 15:45); all 4 as raw frames, time order, true distance and
   self/partner markers; 4 persistent tokens; no compressor; from the 2b twin. SHuBERT still fine-tunes from the current
   clip, so the picks can change over training ("frozen" only within a step). Batch budget counts the 2 nearest + the 2
   largest older turns (the most a batch can need). Older-turn gaps logged as for the hybrid. The list builder
