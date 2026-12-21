@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **Checkpoints stay `best` (lowest valid NLL) and `last` (user, 19:57):** no per-epoch saving, no memory-aware
+  selection rule; the memory ablations use each run's `best`, picked by the same rule for every run.
 - 2026-12-20 **Pretrain the BIMBA compressor on OpenASL first (user, 19:39-19:42):** new run
   `stage2b_openasl_hybrid_bimba_qwen` ("bimba" in the name, user): as the first 2b hybrid (from 2a, raw 2, up to 64
   earlier sentences, 4 persistent tokens) with the BIMBA compressor; stop after epoch 1; GPU memory check first. Then all
