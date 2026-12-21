@@ -53,7 +53,7 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
-- 2026-12-21 **Frozen run starts from 2a (user, 17:46):** `configs/dyadic_retrieval_2a_frozen_qwen.yaml` = the
+- 2026-12-21 **Frozen run starts from 2a (user, 17:46):** `configs/dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml` (run folder `runs/dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen_s1`; name: 2 raw nearest + 2 retrieved, from 2a, SHuBERT frozen; user 17:56) = the
   retrieval run with `freeze_shubert: true` and `init_from: runs/stage2a_openasl_qwen_s{seed}/best`; everything else
   as `dyadic_retrieval_qwen`. Starts after epoch 4 of the current run; GPU memory check first (rule 18).
 - 2026-12-21 **Next: frozen-SHuBERT retrieval run after epoch 4 of `dyadic_retrieval_qwen` (user, 17:36):** gaps at the
