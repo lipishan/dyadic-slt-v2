@@ -55,7 +55,7 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-21 **Retrieval picked DURING training (user, 15:37-15:39; replaces the pre-made lists):** `entry_mode: retrieve`
   (`model/memory.py`), config `configs/dyadic_retrieval_qwen.yaml`. At every step all earlier turns and the clip go
-  through the current SHuBERT (no gradient, eval mode; mean of its 12 layers, as the offline check); per target the 2
+  through the current SHuBERT (no gradient, eval mode; mean of its 12 layers, as the offline check: kept by the user 15:48 because it is the tested method); per target the 2
   nearest turns are kept and the 2 older turns with the best 2 s window cosine to the clip are added (each signer's mean
   removed, worked out from the target's own earlier turns only: confirmed by the user 15:45); all 4 as raw frames, time order, true distance and
   self/partner markers; 4 persistent tokens; no compressor; from the 2b twin. SHuBERT still fine-tunes from the current
