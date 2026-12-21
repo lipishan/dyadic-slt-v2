@@ -6,4 +6,4 @@
 # (as the first 2b hybrid, user 2026-12-20).
 base: [stage2b_openasl_mem_qwen.yaml, memory_echo.yaml]
 data:
-  batch_mem_frames: 80000      # user 2026-12-20 21:33: at 120,000 the memory check peaked at 90% (heaviest batch 120,000 memory frames; BIMBA reads them at 768)
+  batch_mem_frames: 60000      # user 2026-12-21 11:20: 80,000 passed the check but the run ran out of GPU memory at step 850 (as abl_raw5); if it fails again: gradient checkpointing

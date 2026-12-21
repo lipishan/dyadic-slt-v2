@@ -410,7 +410,7 @@ def test_rawmem5_and_hybrid_configs():
     assert m["entry_mode"] == "hybrid" and m["raw_turns"] == 2 and m["compress_tokens"] == 8
     assert m["compressor_impl"] == "official" and m["state"] == "none" and m["n_persistent"] == 4
     assert m["compressor_input"] == "encoder" and m["compressor_dim"] == 768
-    assert hy["data"]["batch_mem_frames"] == 80000 and hy["data"]["train"].endswith("openasl_train_mixed.jsonl")
+    assert hy["data"]["batch_mem_frames"] == 60000 and hy["data"]["train"].endswith("openasl_train_mixed.jsonl")
     assert hy["data"]["max_history"] == 64 and hy["train"] == raw2["train"] and not hy["model"].get("train_only_memory")
 
 
