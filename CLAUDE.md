@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Overfitting plan for stage 3 (user, 17:18; tentative):** wait for the current `dyadic_retrieval_qwen`
+  result first. Then possibly, in order: (1) start from 2a instead of the twin; (2) SHuBERT frozen in stage 3, on the
+  better start (2a or twin); (3) hyperparameter tuning (on valid). Nothing built or run for these yet.
 - 2026-12-21 **"Why turns / why dialogue" ablations, all four kept (user, 17:03):** each changes one thing from
   `dyadic_retrieval_qwen` (same twin start): (1) no self/partner markers (not built); (2) time window instead of turns:
   last N seconds of earlier video cut at fixed lengths, same amount of video (not built); (3) self-only vs
