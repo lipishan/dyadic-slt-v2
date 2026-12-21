@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Run `dyadic_retrieval_qwen` (user, 15:51):** approved; pre-flight (rule 18) first: data check + GPU
+  memory check on the server, training command after their results. Dialogue data facts (v1.1, all splits): 2,207
+  signer switches between neighbouring units, 565 units right after a partner question, 614 questions, 127 likely
+  back-channels (median 2 words; 118 are targets), 475 units overlap the partner. Nods and other feedback that got no
+  caption are not units, so not in the memory.
 - 2026-12-21 **Retrieval picked DURING training (user, 15:37-15:39; replaces the pre-made lists):** `entry_mode: retrieve`
   (`model/memory.py`), config `configs/dyadic_retrieval_qwen.yaml`. At every step all earlier turns and the clip go
   through the current SHuBERT (no gradient, eval mode; mean of its 12 layers, as the offline check: kept by the user 15:48 because it is the tested method); per target the 2
