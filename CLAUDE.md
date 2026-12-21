@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Retrieval checks 2 + 3 results (14:45):** rare words (in <= 3 units of the conversation), 145 targets:
+  retrieve-window-signer 0.76 vs random 0.56, recency 0.58 (retrieval finds specific content). Translation, abl_raw5 best,
+  dyadic valid, 189 targets / 12 conversations, NLL: nearest-2 only 2.191, +recency-2 2.179, +random-2 2.184,
+  +retrieved-2 2.177; recency - nearest -0.011 [-0.020, -0.003]; retrieved - recency -0.003 [-0.013, +0.006];
+  retrieved - random -0.007 [-0.018, +0.001] (same direction on the possible and rare subsets; not significant).
+  The model was never trained with retrieved turns.
 - 2026-12-21 **Retrieval check 1 result + next two checks (user, 14:37: "do it"):** valid, top-2 older turns: 162 of 237
   targets with older turns could gain; hit rate retrieve-window-signer 0.82, retrieve-window 0.81, retrieve-turn 0.79 vs
   random 0.67 and recency 0.64; picks own signer 63% (plain) / 52-56% (signer mean removed) vs 40% of older turns.
