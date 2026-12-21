@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **BIMBA as in the official code = option B (user, 14:21):** adapter first (as BIMBA's mm_projector), Mamba at
+  Qwen's width (2048), output layer of the Mamba block zero-initialised (compressor starts as average pooling, as BIMBA's
+  train.py), query outputs straight into Qwen (no layer after). Replaces the 2026-12-20 17:46 order (Mamba at 768, adapter
+  after). Also (user): the loss must depend on the compressed tokens (as in BIMBA, where they are the video the model
+  answers from); method to be chosen. Not built yet; Step A waits for both.
 - 2026-12-21 **OpenASL BIMBA memory in two steps (user, 14:10):** the running joint BIMBA run is stopped. Step A =
   `stage2b_openasl_hybrid_bimba_memonly_qwen` (from 2a; only memory.* trains: BIMBA compressor, persistent tokens,
   markers; lr 1e-3, 500 warmup; rest frozen; LLaVA stage-1 style). Step B = everything trains, from step A's best (the
