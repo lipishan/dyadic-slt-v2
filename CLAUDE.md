@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Frozen run starts from 2a (user, 17:46):** `configs/dyadic_retrieval_2a_frozen_qwen.yaml` = the
+  retrieval run with `freeze_shubert: true` and `init_from: runs/stage2a_openasl_qwen_s{seed}/best`; everything else
+  as `dyadic_retrieval_qwen`. Starts after epoch 4 of the current run; GPU memory check first (rule 18).
 - 2026-12-21 **Next: frozen-SHuBERT retrieval run after epoch 4 of `dyadic_retrieval_qwen` (user, 17:36):** gaps at the
   latest validation: memory_gap 0.209, older_gap -0.001, older_swap_gap 0.042, far_gap 0.000, far_swap_gap 0.057 (the
   model reads the retrieved turns, they do not help yet). Fix made first: with `freeze_shubert` the (fine-tuned) SHuBERT

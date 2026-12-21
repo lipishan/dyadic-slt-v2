@@ -180,3 +180,15 @@ def test_frozen_shubert_gets_no_gradient_but_is_saved_and_loaded(tmp_path):
     assert not skipped and any(n.startswith("video.streams.") for n in loaded)
     for a, b in zip(m.video.streams.parameters(), m2.video.streams.parameters()):
         assert torch.equal(a, b)
+
+
+def test_retrieval_2a_frozen_config():
+    from model.config import load_config
+    c = load_config(os.path.join(HERE, "..", "configs", "dyadic_retrieval_2a_frozen_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", "dyadic_retrieval_qwen.yaml"))
+    assert c["model"]["freeze_shubert"] is True and not r["model"].get("freeze_shubert")
+    assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s{seed}/best"
+    assert c["model"]["memory"] == r["model"]["memory"] and c["data"] == r["data"]
+    assert {k: v for k, v in c["train"].items() if k != "init_from"} == \
+           {k: v for k, v in r["train"].items() if k != "init_from"}
+    assert c["name"] == "dyadic_retrieval_2a_frozen_qwen"

@@ -1,0 +1,10 @@
+# ECHO-retrieval on dyadic, SHuBERT frozen, from 2a (user 2026-12-21 17:36-17:46): as dyadic_retrieval_qwen (2 nearest
+# turns raw + 2 older turns retrieved at every step, 4 persistent tokens, no compressor), with two changes:
+#  - starts from stage 2a (no memory, single OpenASL sentences) instead of the 2b twin
+#  - SHuBERT frozen in stage 3 (the 2a SHuBERT; it is still saved in the checkpoints), so the picks stay fixed
+# Layer mix, adapter, LoRA, markers and persistent tokens train.
+base: dyadic_retrieval_qwen.yaml
+model:
+  freeze_shubert: true
+train:
+  init_from: runs/stage2a_openasl_qwen_s{seed}/best
