@@ -153,3 +153,30 @@ def test_retrieval_config():
     base = load_config(os.path.join(HERE, "..", "configs", "dyadic_nomem_qwen.yaml"))
     assert c["train"] == base["train"] and c["train"]["init_from"] == "runs/stage2b_openasl_twin_qwen_s{seed}/best"
     assert c["data"]["train"] == base["data"]["train"] and c["data"]["valid"] == base["data"]["valid"]
+
+
+def test_frozen_shubert_gets_no_gradient_but_is_saved_and_loaded(tmp_path):
+    """freeze_shubert in stage 3 freezes a FINE-TUNED SHuBERT (from init_from): it must not train, but its weights must
+    be in the checkpoint, or evaluation would rebuild the model with the official SHuBERT."""
+    ds = dataset(tmp_path)
+    torch.manual_seed(0)
+    cfg = config("qwen", video_mode="streams", freeze_shubert=True,
+                 memory=dict(state="none", n_persistent=4, entry_mode="retrieve", raw_turns=2, retrieve_k=2,
+                             retrieve_window=2))
+    m = Translator(cfg, tokenizer("qwen"), streams_module=FakeStreams()).train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert all(p.grad is None for p in m.video.streams.parameters())
+    assert not any(p.requires_grad for p in m.video.streams.parameters())
+    assert m.video.adapter.net[0].weight.grad.abs().sum() > 0 and m.memory.persistent.grad.abs().sum() > 0
+    with torch.no_grad():                                    # stands for the fine-tuned SHuBERT of the start checkpoint
+        for p in m.video.streams.parameters():
+            p.add_(0.5)
+    m.save(str(tmp_path / "ck"))
+    torch.manual_seed(1)
+    m2 = Translator(cfg, tokenizer("qwen"), streams_module=FakeStreams())
+    loaded, skipped = m2.load(str(tmp_path / "ck"))
+    assert not skipped and any(n.startswith("video.streams.") for n in loaded)
+    for a, b in zip(m.video.streams.parameters(), m2.video.streams.parameters()):
+        assert torch.equal(a, b)

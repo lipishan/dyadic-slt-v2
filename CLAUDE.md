@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Next: frozen-SHuBERT retrieval run after epoch 4 of `dyadic_retrieval_qwen` (user, 17:36):** gaps at the
+  latest validation: memory_gap 0.209, older_gap -0.001, older_swap_gap 0.042, far_gap 0.000, far_swap_gap 0.057 (the
+  model reads the retrieved turns, they do not help yet). Fix made first: with `freeze_shubert` the (fine-tuned) SHuBERT
+  is now still saved in the checkpoints (before, a frozen SHuBERT was left out, so evaluation would have rebuilt it from
+  the official file). Start point of the frozen run (twin or 2a): to be chosen by the user. No no-memory run exists yet.
 - 2026-12-21 **Overfitting plan for stage 3 (user, 17:18; tentative):** wait for the current `dyadic_retrieval_qwen`
   result first. Then possibly, in order: (1) start from 2a instead of the twin; (2) SHuBERT frozen in stage 3, on the
   better start (2a or twin); (3) hyperparameter tuning (on valid). Nothing built or run for these yet.

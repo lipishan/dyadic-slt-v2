@@ -216,9 +216,6 @@ class Translator(nn.Module):
             shubert = load_shubert(cfg["shubert_repo"], ck)
         self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert,
                                   streams_module=streams_module)
-        if self.video.streams is not None and cfg.get("freeze_shubert"):   # stage-1 comparison: SHuBERT not fine-tuned
-            for p in self.video.streams.parameters():
-                p.requires_grad_(False)
         self.type_emb = nn.Embedding(2, d)                     # 0 memory, 1 video
         self.memory = None
         if cfg["memory"] is not None:
@@ -228,9 +225,14 @@ class Translator(nn.Module):
                                  text_embed=self.decoder.embed() if text else None,
                                  text_dim=self.decoder.embed().weight.shape[1] if text else None,
                                  encoder=self.video.streams, **mc)
-        # weights saved in checkpoints: those trainable by the model's design (Qwen base and a frozen official SHuBERT
-        # are not saved). Fixed BEFORE train_only_memory, so a memory-only run still saves SHuBERT, adapter and LoRA.
+        # weights saved in checkpoints: those trainable by the model's design (Qwen base is not saved). Fixed BEFORE
+        # train_only_memory and freeze_shubert, so a memory-only or frozen-SHuBERT run still saves SHuBERT.
         self._saved_names = {n for n, p in self.named_parameters() if p.requires_grad}
+        # freeze_shubert: SHuBERT is still SAVED (fixed above), because a later stage freezes a FINE-TUNED SHuBERT
+        # (e.g. the twin's); evaluation builds the model from the official checkpoint and must load these weights.
+        if self.video.streams is not None and cfg.get("freeze_shubert"):   # SHuBERT not fine-tuned in this run
+            for p in self.video.streams.parameters():
+                p.requires_grad_(False)
         if cfg.get("train_only_memory"):
             if self.memory is None:
                 raise ValueError("train_only_memory needs a memory")
