@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-20 **stage2b_openasl_hybrid_bimba_qwen: batch_mem_frames 80,000 (user, 21:33; replaces 120,000):** memory check
+  at 120,000 peaked at 90% (batch with 120,000 memory frames, 13 targets, Qwen cost 13,520) and 87% (91,298 memory frames,
+  Qwen cost 16,000); memory frames are the cause (BIMBA reads them at 768), so max_tokens stays 16,000. Re-check before the run.
 - 2026-12-20 **Checkpoints stay `best` (lowest valid NLL) and `last` (user, 19:57):** no per-epoch saving, no memory-aware
   selection rule; the memory ablations use each run's `best`, picked by the same rule for every run.
 - 2026-12-20 **Pretrain the BIMBA compressor on OpenASL first (user, 19:39-19:42):** new run

@@ -6,4 +6,4 @@
 # (as the first 2b hybrid, user 2026-12-20).
 base: [stage2b_openasl_mem_qwen.yaml, memory_echo.yaml]
 data:
-  batch_mem_frames: 120000     # as the first 2b hybrid; the GPU memory check decides whether it must be lower
+  batch_mem_frames: 80000      # user 2026-12-20 21:33: at 120,000 the memory check peaked at 90% (heaviest batch 120,000 memory frames; BIMBA reads them at 768)
