@@ -1,4 +1,4 @@
-# Stage 2b twin: same as stage2b_openasl_mem but memory OFF; start of the dyadic no-memory baseline (RQ1),
+# Stage 2b twin (named explicitly, user 2026-12-21; was stage2b_openasl_nomem_qwen): same as stage2b_openasl_mem but memory OFF; start of the dyadic no-memory baseline (RQ1),
 # so the two dyadic models differ only in memory
 base: [base_qwen.yaml, data_openasl_spans.yaml, recipe_stage2.yaml]
 train:

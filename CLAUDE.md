@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **2b twin named explicitly; retrieval run starts from the twin (user, 15:18-15:22):** config
+  `stage2b_openasl_nomem_qwen.yaml` -> `stage2b_openasl_twin_qwen.yaml` (run folder renamed to match on the server);
+  `dyadic_nomem_qwen` starts from it. ECHO-retrieval (B) starts from the twin too, with 4 persistent tokens (user). 2a vs
+  twin: no comparison run; the twin gets its own evaluation (BLEU etc., OpenASL test, as 2a). On the 2b valid set 2a
+  scored NLL 1.793 before 2b training, the twin 1.841 at its best. runs/ clean-up: archive finished runs to runs_archive/.
 - 2026-12-21 **Option A result (15:13), abl_raw5 best, dyadic valid, needed-word tokens only:** any (131 targets, 496
   tokens) NLL nearest 2.713, random 2.660, recency 2.643, retrieved 2.619; recency - nearest -0.070 [-0.105, -0.037];
   retrieved - recency -0.025 [-0.080, +0.019]; retrieved - random -0.042 [-0.112, +0.003]. Rare (118 targets, 317

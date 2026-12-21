@@ -36,7 +36,7 @@ one full training step on the heaviest batches, peak GPU memory must stay below 
 |---|---|
 | shared | `base_{t5,byt5,qwen}.yaml`, `recipe_stage{1,2,3}.yaml`, `data_ytasl.yaml`, `data_openasl.yaml`, `data_openasl_spans.yaml`, `data_dyadic.yaml`, `memory_main.yaml` |
 | stage 1 | `stage1_ytasl_{t5,byt5,qwen}`; if time: `stage1_ytasl_t5_frozen_shubert` |
-| stage 2 | `stage2a_openasl_{dec}`, `stage2b_openasl_mem_{dec}`, `stage2b_openasl_nomem_{dec}` |
+| stage 2 | `stage2a_openasl_{dec}`, `stage2b_openasl_mem_{dec}`, `stage2b_openasl_nomem_{dec}` (Qwen: `stage2b_openasl_twin_qwen`) |
 | stage 3 | `dyadic_mem_{dec}` (main), `dyadic_nomem_{dec}` (RQ1 baseline) |
 | memory ablations (dyadic, Qwen3; rebased on ECHO 2026-12-19, each changes one thing from `dyadic_mem_qwen` = `memory_echo.yaml`) | `abl_window{2,5}` (raw-2 / raw-5: nearest turns raw, no older turns, no persistent tokens, from the OpenASL rawmem2 run; with `dyadic_mem_qwen` = hybrid they are the dyadic memory-design comparison, user 2026-12-19), `abl_raw{5,16}` (hybrid with 5 / 16 raw recent turns; 2 = main), `abl_bankcap_{8,16,32}` (earlier turns kept), `abl_core_{mamba,mts,gru,titans}` (+ one summary token), `abl_no_persistent`, `abl_entry_dropout` |
 | text-memory ablations | `abl_text_pred`, `abl_video_predtext` (predicted English of the no-memory model): **not runnable yet**, text memory for ECHO needs code. Gold-text memory dropped (Decision log 2026-12-19) |

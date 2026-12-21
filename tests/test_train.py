@@ -52,6 +52,11 @@ def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(pa
                text_dim=8 if text else None, **mc)
 
 
+def twin(dec):
+    """the 2b twin (memory off): Qwen's is named explicitly (user 2026-12-21), T5 / ByT5 keep the old name"""
+    return "stage2b_openasl_twin_qwen" if dec == "qwen" else f"stage2b_openasl_nomem_{dec}"
+
+
 def test_pipeline_chain_and_recipes():
     c = {os.path.splitext(os.path.basename(p))[0]: load_config(p) for p in EXPERIMENTS}
     for dec in ("t5", "byt5", "qwen"):
@@ -59,15 +64,16 @@ def test_pipeline_chain_and_recipes():
         assert c[f"stage1_ytasl_{dec}"]["train"]["label_smoothing"] == 0.2
         assert c[f"stage2a_openasl_{dec}"]["train"]["init_from"] == f"runs/stage1_ytasl_{dec}_s{{seed}}/best"
         for kind in ("mem", "nomem"):
-            two_b = c[f"stage2b_openasl_{kind}_{dec}"]
+            two_b = c[f"stage2b_openasl_mem_{dec}"] if kind == "mem" else c[twin(dec)]
             assert two_b["train"]["init_from"] == f"runs/stage2a_openasl_{dec}_s1/best"   # one 2a run for all seeds
             assert two_b["data"]["train"].endswith("_train_mixed.jsonl") and two_b["data"]["valid"].endswith(
                 "_valid_mixed.jsonl")
             two_b_run = "hybrid_bimba" if (kind, dec) == ("mem", "qwen") else kind   # Qwen main = ECHO (BIMBA 2b, 2026-12-20)
-            assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/stage2b_openasl_{two_b_run}_{dec}_s{{seed}}/best"
+            start = twin(dec) if kind == "nomem" else f"stage2b_openasl_{two_b_run}_{dec}"
+            assert c[f"dyadic_{kind}_{dec}"]["train"]["init_from"] == f"runs/{start}_s{{seed}}/best"
             assert (c[f"dyadic_{kind}_{dec}"]["model"].get("memory") is not None) == (kind == "mem")
             assert (two_b["model"].get("memory") is not None) == (kind == "mem")
-        a, b = c[f"stage2b_openasl_mem_{dec}"], c[f"stage2b_openasl_nomem_{dec}"]
+        a, b = c[f"stage2b_openasl_mem_{dec}"], c[twin(dec)]
         assert a["data"] == b["data"] and a["train"] == b["train"]          # the twin differs only in memory
         assert c[f"stage2a_openasl_{dec}"]["train"]["total_steps"] == 50000
     assert c["stage1_ytasl_byt5"]["model"]["decoder_name"] == "google/byt5-base"
@@ -296,7 +302,7 @@ def test_patience_per_stage():
     for dec in ("t5", "byt5", "qwen"):
         assert p(f"stage1_ytasl_{dec}.yaml") == 3
         assert p(f"stage2a_openasl_{dec}.yaml") == 5
-        assert p(f"stage2b_openasl_mem_{dec}.yaml") == 3 and p(f"stage2b_openasl_nomem_{dec}.yaml") == 3
+        assert p(f"stage2b_openasl_mem_{dec}.yaml") == 3 and p(f"{twin(dec)}.yaml") == 3
         assert p(f"dyadic_mem_{dec}.yaml") == 5 and p(f"dyadic_nomem_{dec}.yaml") == 5
 
 
