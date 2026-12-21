@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Retrieval design concept agreed (user, 14:50-14:54):** ordered active memory (nearest turns, raw, in order:
+  local turn-taking flow) + a few far turns RETRIEVED by relevance, placed in time order with their true distance and
+  self/partner markers (long-distance links: re-mentions, common ground), as MemGPT (recent messages in context, older
+  conversation searched) and Generative Agents (recency + relevance). Next step (A score needed-word tokens, B train with
+  retrieval) not yet chosen.
 - 2026-12-21 **Retrieval checks 2 + 3 results (14:45):** rare words (in <= 3 units of the conversation), 145 targets:
   retrieve-window-signer 0.76 vs random 0.56, recency 0.58 (retrieval finds specific content). Translation, abl_raw5 best,
   dyadic valid, 189 targets / 12 conversations, NLL: nearest-2 only 2.191, +recency-2 2.179, +random-2 2.184,
