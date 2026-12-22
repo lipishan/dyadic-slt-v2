@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Memory as video-text pairs (user, 12:09):** after the literature review (related-work point 18: video LLMs
+  with memory feed history as interleaved video + text; the training target needs the memory), the user wants each
+  earlier turn given as its video AND its English text. Details not decided yet (which text in training / at test,
+  which turns, format). SCOPE (AAAI 2025, dialogue SLT, text context, CSL) is the closest prior work: tracker updated.
 - 2026-12-21 **lr 3e-5 run stopped, nearest-turn dropout run next (user, 22:39):** in `..._lr3e-5_qwen` valid NLL kept
   rising slowly (numbers to be pasted); the user stops it and starts `..._rawdrop0.5_qwen` (lr 1e-4). The 1e-5 run is
   not started for now.
