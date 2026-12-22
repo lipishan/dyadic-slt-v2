@@ -192,6 +192,7 @@ DEFAULTS = dict(
     shubert_repo="third_party/SHuBERT", shubert_ckpt=None, video_stride=1, adapter_dropout=0.1,
     max_target_tokens=256,
     memory=None,                      # None = no memory; else a dict of Memory options (see model/memory.py)
+    freeze_adapter=False,             # user 2026-12-22: layer mix + adapter not trained (still saved)
     train_only_memory=False,          # stage 2b-memonly (2026-12-18): only memory.* is trained; the rest is frozen
     recon_weight=0.0,                 # reconstruction loss (2026-12-18, BLIP-2 style): from an earlier turn's memory
     recon_entries=4,                  # tokens alone, write that turn's English (nearest recon_entries per target)
@@ -234,6 +235,9 @@ class Translator(nn.Module):
         # (e.g. the twin's); evaluation builds the model from the official checkpoint and must load these weights.
         if self.video.streams is not None and cfg.get("freeze_shubert"):   # SHuBERT not fine-tuned in this run
             for p in self.video.streams.parameters():
+                p.requires_grad_(False)
+        if cfg.get("freeze_adapter"):        # user 2026-12-22: layer mix + adapter frozen too (shared by clip and memory)
+            for p in list(self.video.mix.parameters()) + list(self.video.adapter.parameters()):
                 p.requires_grad_(False)
         if cfg.get("train_only_memory"):
             if self.memory is None:

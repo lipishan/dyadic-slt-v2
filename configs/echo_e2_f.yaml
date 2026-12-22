@@ -1,0 +1,4 @@
+# E2-F keeps E2 video-text history and freezes the shared Stage 2a visual projection.
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen.yaml
+model:
+  freeze_adapter: true

@@ -359,3 +359,22 @@ def test_batch_budget_adds_the_memory_words(tmp_path):
     plain = memory_tokens(dict(model=dict(memory=mem)), ds)
     words = memory_tokens(dict(model=dict(memory=dict(mem, entry_text=True, entry_text_max_tokens=10))), ds)
     assert words[0] == plain[0] + 4 * 26 + 8 and words[1] == plain[1] + 2 * 26 + 8   # C__7: 4 kept turns, D__3: 2
+
+
+def test_e2_frozen_video_text(tmp_path):
+    from model.config import load_config
+    c = load_config(os.path.join(HERE, "..", "configs", "echo_e2_f.yaml"))
+    assert c["model"]["freeze_shubert"] and c["model"]["freeze_adapter"]
+    assert c["model"]["memory"]["entry_text"] and c["data"]["mem_texts_gold_share"] == 0.5
+    ds = text_dataset(tmp_path)
+    cfg = config("qwen", video_mode="streams", freeze_shubert=True, freeze_adapter=True,
+                 memory=c["model"]["memory"])
+    m = Translator(cfg, tokenizer("qwen"), streams_module=FakeStreams()).train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        loss = m(collate([ds[0], ds[1]]))["loss"]
+    loss.backward()
+    assert torch.isfinite(loss)
+    assert all(not p.requires_grad and p.grad is None for p in m.video.parameters())
+    assert m.memory.persistent.grad.abs().sum() > 0
+    assert any("lora_" in n and p.grad is not None and p.grad.abs().sum() > 0 for n, p in m.named_parameters())
+    assert "video.mix.w" in m.trainable_state() and "video.adapter.net.1.weight" in m.trainable_state()
