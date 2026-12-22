@@ -390,3 +390,14 @@ def test_frozen_adapter_config():
     assert c["model"]["freeze_adapter"] is True and c["model"]["freeze_shubert"] is True
     assert {k: v for k, v in c["model"].items() if k != "freeze_adapter"} == r["model"]
     assert c["train"] == r["train"] and c["data"] == r["data"]
+
+
+def test_matched_nomem_baseline_differs_from_the_best_memory_run_only_in_memory():
+    from model.config import load_config
+    c = load_config(os.path.join(HERE, "..", "configs", "dyadic_nomem_from2a_frozenshubert_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", "dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml"))
+    assert c["model"].get("memory") in (None, False) and c["model"]["freeze_shubert"] is True
+    assert {k: v for k, v in c["model"].items() if k != "memory"} == {k: v for k, v in r["model"].items() if k != "memory"}
+    assert c["train"] == r["train"]
+    assert {k: v for k, v in c["data"].items() if k != "batch_mem_frames"} == \
+        {k: v for k, v in r["data"].items() if k != "batch_mem_frames"}

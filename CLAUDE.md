@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Matched no-memory baseline (user, 16:58):** RQ1 baseline = the best memory run with memory OFF (same start,
+  freezing, recipe, data). Run order: the memory runs first (frozenadapter, videotext, then the ranking loss on the
+  better one), then this baseline matched to the final best memory run. Config `dyadic_nomem_from2a_frozenshubert_qwen`
+  (now matched to the 1.959 run: from 2a, SHuBERT frozen; add `freeze_adapter: true` if the best run has it).
+  `dyadic_nomem_qwen` (from the twin) kept unchanged.
 - 2026-12-22 **Ranking loss for older turns (user, 16:32-16:35; related-work point 19a, Jean & Cho 2019):** settings agreed:
   per training target with older turns, score the reference with the real memory and with a wrong memory where ONLY the
   2 retrieved older turns are replaced by 2 random other older turns of the SAME conversation (not the retrieved ones;
