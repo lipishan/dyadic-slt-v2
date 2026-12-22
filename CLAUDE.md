@@ -53,6 +53,7 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Run order (user, 16:23):** `..._frozenadapter_qwen` first, then `..._videotext_qwen`.
 - 2026-12-22 **Layer mix + adapter frozen too (user, 16:21):** `freeze_shubert` froze only SHuBERT; the layer mix and the
   adapter (shared by clip and memory frames) kept training in the 1.959 and rawdrop0.5 runs. New flag `model.freeze_adapter`
   (both still saved) and config `dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen` = the 1.959 run + this
