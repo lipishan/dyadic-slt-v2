@@ -13,6 +13,7 @@ Methods (k picks each):
   retrieve-turn     cosine between the mean feature of the clip and of each older turn
   retrieve-window   best cosine between 2-second windows of the clip and of each older turn (a repeated sign is short)
   *-signer          the same after subtracting each signer's mean feature (removes "who signs" from the similarity)
+  interaction       target and most recent available self/partner queries, history-only signer means
   recency           the k older turns closest in time
   random            exact expectation over all k-subsets of the older turns
 Also: how often a pick is the target's own signer (self) vs the share of self turns among the older turns.
@@ -29,13 +30,16 @@ import time
 from collections import defaultdict
 
 import numpy as np
+import torch
 import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from data.older_memory import content_words  # noqa: E402
 from model.data import read_index  # noqa: E402
 
-METHODS = ["retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer"]
+from model.retrieval import rank_history  # noqa: E402
+
+METHODS = ["interaction", "retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer"]
 
 
 def unit_frames(path, layer):
@@ -65,38 +69,25 @@ def random_hit(n, h, k):
     return 1.0 - math.comb(n - h, k) / math.comb(n, k)
 
 
-def signer_means(feats, signer_of):
-    """unit id -> frames, unit id -> signer  ->  signer -> mean feature (mean over that signer's units)."""
-    sums, counts = defaultdict(lambda: 0), defaultdict(int)
-    for u, x in feats.items():
-        s = (signer_of or {}).get(u)
-        if s is not None:
-            sums[s] = sums[s] + x.mean(0)
-            counts[s] += 1
-    return {s: sums[s] / counts[s] for s in counts}
-
-
 def usable_older(item, feats, raw):
     """Older entries (beyond the raw nearest ones) whose units all have features, nearest first."""
     return [h for h in item.get("history", [])[raw:] if h["units"] and all(u in feats for u in h["units"])]
 
 
-def pick(item, older, feats, smean, method, k, window):
-    """Indices (into older) of the k older turns most similar to the target clip under `method`."""
-    norm = method.endswith("-signer")
-    by_turn = method.startswith("retrieve-turn")
-
-    def prep(x, s):
-        return x - smean[s] if norm and s in smean else x
-    q = prep(np.concatenate([feats[p] for p in item["parts"]]), item.get("signer"))
-    xs = [prep(np.concatenate([feats[u] for u in h["units"]]), h.get("signer")) for h in older]
-    if by_turn:
-        qm = unit_norm(q.mean(0))
-        s = [float(qm @ unit_norm(x.mean(0))) for x in xs]
-    else:
-        qw = unit_norm(windows(q, window))
-        s = [float((qw @ unit_norm(windows(x, window)).T).max()) for x in xs]
-    return sorted(range(len(older)), key=lambda j: -s[j])[:k]
+def pick(item, older, feats, method, k, window, raw):
+    """Rank with the same prefix-only normalization and role queries as the model."""
+    if len(older) <= k:
+        return list(range(len(older)))
+    history = item["history"][:raw] + older
+    entries = {e: [torch.as_tensor(feats[u]).float() for u in h["units"] if u in feats]
+               for e, h in enumerate(history)}
+    roles = [int(h.get("rel") == "partner") for h in history]
+    near = [e for e in range(raw) if entries[e]]
+    query = torch.cat([torch.as_tensor(feats[p]).float() for p in item["parts"]])
+    ranked = rank_history(query, entries, roles, near, list(range(raw, len(history))),
+                          None if method.startswith("retrieve-turn") else window,
+                          method.endswith("-signer") or method == "interaction", method == "interaction")
+    return [e - raw for e in ranked[:k]]
 
 
 def video_word_counts(rows):
@@ -125,7 +116,6 @@ def hit_lists(item, older, texts, raw, rare_words=None):
 def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_counts=None, rare_max=3, progress=True):
     """items: list items (id, video, signer, text, parts, history nearest first). texts: unit id -> English.
     feats: unit id -> (T, d) frames. signer_of: unit id -> signer. word_counts: video_word_counts() for rare hits."""
-    smean = signer_means(feats, signer_of)
     tot = {kind: {m: 0.0 for m in METHODS + ["recency", "random"]} for kind in ("any", "rare")}
     possible = {"any": 0, "rare": 0}
     self_pick = {m: [0, 0] for m in METHODS}
@@ -140,7 +130,7 @@ def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_count
         h_any, h_rare = hit_lists(it, older, texts, raw, rare)
         if not any(h_any):
             continue
-        picks = {m: pick(it, older, feats, smean, m, k, window) for m in METHODS}
+        picks = {m: pick(it, older, feats, m, k, window, raw) for m in METHODS}
         for kind, h in (("any", h_any), ("rare", h_rare)):
             if not any(h):
                 continue

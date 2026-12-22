@@ -56,15 +56,20 @@ def uses_memory(cfg):
     return cfg.get("model", {}).get("memory") is not None
 
 
-def make_dataset(cfg, list_path, max_seconds=None, **kw):
+def make_dataset(cfg, list_path, max_seconds=None, training=False, **kw):
     d = data_cfg(cfg, saved_run=True)
+    mem = cfg.get("model", {}).get("memory") or {}
+    paired = mem.get("interleave", False)
+    if paired and (not d["mem_texts"] or d["mem_texts_column"] != "hyp" or d["mode"] != "streams"):
+        raise ValueError("interleave needs streams and mem_texts with mem_texts_column: hyp")
+    gold = read_texts(d["units"], "text") if paired and training and mem.get("gold_probability") else None
     mem_texts = read_texts(d["mem_texts"], d["mem_texts_column"]) if d["mem_texts"] else None
     if d["recon_texts"]:          # gold English of earlier units as a TRAINING TARGET only (model.recon_weight > 0);
         if mem_texts is not None:  # with memory content "video" it never enters the memory, so test stays video-only
             raise ValueError("set mem_texts or recon_texts, not both")
         mem_texts = read_texts(d["recon_texts"], "text")
     opts = dict(mode=d["mode"], max_seconds=max_seconds, max_history=d["max_history"], memory=uses_memory(cfg),
-                mem_texts=mem_texts)
+                mem_texts=mem_texts, gold_texts=gold, paired=paired)
     opts.update(kw)                                        # e.g. memory=False, swap_memory=True, items=[...]
     return DyadDataset(list_path, d["features"], d["memory_dir"], **opts)
 
@@ -85,7 +90,11 @@ def memory_tokens(cfg, ds):
         if mode == "retrieve":       # the picks are made during training: count the raw nearest turns + the LARGEST
             fs = [sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index) for h in ds.history(i)]
             R = mem.get("raw_turns", 2)                              # k older turns (the most a batch can need)
-            out.append(sum(fs[:R]) + sum(sorted(fs[R:], reverse=True)[:mem.get("retrieve_k", 2)]))
+            fs = [f for f in fs if f]
+            k = mem.get("retrieve_k", 2)
+            # Upper bounds for the two labels/text segments per entry and current label.
+            extra = 120 * min(len(fs), R + k) + 16 if mem.get("interleave") else 0
+            out.append(sum(fs[:R]) + sum(sorted(fs[R:], reverse=True)[:k]) + extra)
             continue
         for j, h in enumerate(ds.history(i)):                          # nearest first
             f = sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index)

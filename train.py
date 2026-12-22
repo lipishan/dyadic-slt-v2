@@ -305,7 +305,7 @@ def main(argv=None):
     torch.manual_seed(a.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    train_ds = make_dataset(cfg, d["train"], max_seconds=d["max_seconds"],
+    train_ds = make_dataset(cfg, d["train"], training=True, max_seconds=d["max_seconds"],
                             swap_memory=t["shuffled_memory_training"], seed=a.seed)
     valid_ds = make_dataset(cfg, d["valid"], max_seconds=d["valid_max_seconds"])
     print(f"train: {len(train_ds)} targets (skipped {train_ds.skipped}); valid: {len(valid_ds)} (skipped {valid_ds.skipped})",

@@ -1,0 +1,4 @@
+base: echo_pairs.yaml
+model:
+  memory:
+    interaction: true

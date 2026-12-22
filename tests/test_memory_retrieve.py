@@ -235,3 +235,79 @@ def test_raw_drop_config():
     assert c["model"]["memory"]["raw_drop"] == 0.5
     assert {k: v for k, v in c["model"]["memory"].items() if k != "raw_drop"} == r["model"]["memory"]
     assert c["train"] == r["train"] and c["data"] == r["data"] and c["model"]["freeze_shubert"] is True
+
+
+def test_interaction_uses_partner_and_matches_offline():
+    from eval.retrieval_check import pick
+    q = torch.tensor([[1., 0.]])
+    p = torch.tensor([[0., 1.]])
+    frames = [p, q, torch.tensor([[.9, .436]]), -q]
+    mask = torch.ones(1, 4, dtype=torch.bool)
+    rel = torch.tensor([[1, 0, 1, 0]])
+    args = mask, rel, frames, torch.arange(4), [q]
+    mem = model(raw_turns=1, retrieve_k=1, retrieve_signer_mean=False).memory
+    assert mem.retrieve_picks(*args) == [[0, 1]]
+    mem.interaction = True
+    assert mem.retrieve_picks(*args) == [[0, 2]]
+    mem.retrieve_signer_mean = True
+    history = [dict(units=[i], rel="partner" if r else "self") for i, r in enumerate(rel[0])]
+    item = dict(parts=["q"], history=history)
+    feats = {i: x.numpy() for i, x in enumerate(frames)}
+    feats.update(q=q.numpy(), future=(1000 * q).numpy())
+    idx = pick(item, history[1:], feats, "interaction", 1, 2, 1)
+    assert mem.retrieve_picks(*args) == [[0, idx[0] + 1]]
+
+
+def test_paired_training_and_eval(tmp_path):
+    from model.config import load_config
+    from model.build import make_dataset, memory_tokens
+    cfg = load_config(os.path.join(HERE, "../configs/echo_interaction_pairs.yaml"))
+    assert cfg["model"]["memory"]["interaction"]
+    pred, gold = tmp_path / "pred.csv", tmp_path / "gold.csv"
+    pred.write_text("id,hyp\n" + "".join(f"{u},yes\n" for u in LENGTHS))
+    gold.write_text("id,text\n" + "".join(f"{u},no\n" for u in LENGTHS))
+    cfg["data"].update(features=make_streams(tmp_path, LENGTHS), mem_texts=pred, units=gold)
+    ds = make_dataset(cfg, None, items=ITEMS, training=True)
+    b = collate([ds[0], ds[1]])
+    assert b["mem_texts"][0][3] == "yes yes" and b["gold_texts"][0][3] == "no no"
+    gold.unlink()
+    val = make_dataset(cfg, None, items=ITEMS)
+    vb = collate([val[0], val[1]])
+    assert "gold_texts" not in vb
+    m = model(interaction=True, interleave=True, gold_probability=1.)
+    tok, mask, codes, info = m._memory(vb)
+    assert torch.equal(tok, m._memory(b)[0])
+    assert (mask.sum(1) <= torch.tensor(memory_tokens(cfg, ds)) + 4).all()
+    assert len(info["retrieved"][0]) == 4
+    for i in range(2):
+        layout = codes[i][mask[i]]
+        ranks = layout[layout >= 0].unique_consecutive().tolist()
+        assert ranks == list(reversed(range(len(info["retrieved"][i]))))
+    def last_word(tokens, c, word):
+        idx = m.decoder.tok.convert_tokens_to_ids(word)
+        torch.testing.assert_close(tokens[0, c[0] == 0][-1], m.decoder.embed().weight[idx].float())
+    last_word(tok, codes, "yes")
+    m.train()
+    t, _, c, _ = m._memory(b)
+    last_word(t, c, "no")
+    loss = m(b)["loss"]
+    loss.backward()
+    assert torch.isfinite(loss) and m.memory.merge_rel.weight.grad.abs().sum() > 0
+    m.eval()
+    empty = collate([dict(val[0], memory=[])])
+    assert torch.isfinite(m(empty)["loss"])
+
+
+def test_history_ablation_changes_decoder_only(tmp_path):
+    ds = dataset(tmp_path)
+    ds.mem_texts = {u: "yes" for u in LENGTHS}
+    b = collate([ds[0]])
+    m = model(interleave=True, interaction=True)
+    _, mask, _, info = m._memory(b)
+    for mode in ("text", "video"):
+        m.history_input = mode
+        _, ablated, _, other = m._memory(b)
+        assert other["retrieved"] == info["retrieved"]
+        assert 0 < ablated.sum() < mask.sum()
+    b["mem_texts"][0] = ["no"] * 5
+    assert torch.isfinite(m(b)["loss"])

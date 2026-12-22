@@ -1,0 +1,8 @@
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+data:
+  mem_texts: runs/dyadic_nomem_qwen_s1/all_units/pred.csv
+  mem_texts_column: hyp
+model:
+  memory:
+    interleave: true
+    gold_probability: 0.5

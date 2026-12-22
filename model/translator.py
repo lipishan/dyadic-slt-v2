@@ -217,6 +217,7 @@ class Translator(nn.Module):
         self.video = VideoEncoder(cfg["video_mode"], d_model=d, dropout=cfg["adapter_dropout"], shubert=shubert,
                                   streams_module=streams_module)
         self.type_emb = nn.Embedding(2, d)                     # 0 memory, 1 video
+        self.history_input = "both"  # evaluation intervention after retrieval
         self.memory = None
         if cfg["memory"] is not None:
             mc = dict(cfg["memory"])
@@ -303,7 +304,49 @@ class Translator(nn.Module):
                 frame += [self.memory.entry_mode == "merge"] * len(bank)
         codes = torch.tensor(codes, device=dev, dtype=torch.long).unsqueeze(0).expand(tok.shape[0], -1)
         frame = torch.tensor(frame, device=dev, dtype=torch.bool).unsqueeze(0).expand(tok.shape[0], -1)
-        return tok + self.mem_type(frame), mask, codes, info
+        tok = tok + self.mem_type(frame)
+        if self.memory.interleave:
+            return self._interleave(batch, tok, mask, codes, info)
+        return tok, mask, codes, info
+
+    def _interleave(self, batch, tok, mask, codes, info):
+        """Pack only selected entries. Preserve visual type embeddings and attribution codes."""
+        embed = self.decoder.embed()
+        rows, layouts = [], []
+        picks = info.get("retrieved", [[] for _ in range(len(tok))])
+        rel, dist = batch["rel"].tolist(), batch["dist"].tolist()
+        for b, selected in enumerate(picks):
+            persistent = mask[b] & (codes[b] == PERSISTENT)
+            parts = [tok[b, persistent]]
+            layout = [codes[b, persistent]]
+
+            def add_text(text, code, limit):
+                ids = self.decoder.tok.encode(text, add_special_tokens=False)[:limit]
+                if ids:
+                    x = embed(torch.tensor(ids, device=tok.device)).to(tok.dtype)
+                    parts.append(x)
+                    layout.append(codes.new_full((len(ids),), code))
+
+            for j in reversed(range(len(selected))):
+                e = selected[j]
+                role = "partner" if rel[b][e] else "self"
+                add_text(f"\n[{role}, turn distance {dist[b][e]}] Video: ", j, 24)
+                positions = mask[b] & (codes[b] == j)
+                if self.history_input != "text":
+                    parts.append(tok[b, positions])
+                    layout.append(codes[b, positions])
+                if self.history_input == "video":
+                    continue
+                text = batch["mem_texts"][b][e]
+                if self.training and self.memory.gold_probability and torch.rand(()) < self.memory.gold_probability:
+                    text = batch["gold_texts"][b][e]
+                add_text("\nEnglish: " + text, j, 96)
+            add_text("\n[Current self] Video: ", VIDEO, 16)
+            rows.append(torch.cat(parts))
+            layouts.append(torch.cat(layout))
+        pad = torch.nn.utils.rnn.pad_sequence
+        codes = pad(layouts, batch_first=True, padding_value=PAD)
+        return pad(rows, batch_first=True), codes != PAD, codes, info
 
     def mem_type(self, is_frame):
         """Type marker for memory positions: the memory marker, except where a memory token is an earlier FRAME

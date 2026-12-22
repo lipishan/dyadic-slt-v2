@@ -27,6 +27,7 @@ Output: tokens (B, N, d_model), mask (B, N) in the order [persistent][state][ban
 piece_attn (B, E, P), surprise (B, E; titans core), entry_vectors (B, E, d) - all nearest first, for the analyses.
 """
 import torch
+from model.retrieval import rank_history
 import torch.nn as nn
 
 from model.state_cores import make_core
@@ -197,7 +198,8 @@ class Memory(nn.Module):
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
-                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, **core_kw):
+                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0,
+                 interaction=False, interleave=False, gold_probability=0.0, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -241,6 +243,14 @@ class Memory(nn.Module):
         # raw_drop (user, 2026-12-21: "active = 0" sometimes): in TRAINING, each target loses BOTH of its raw_turns
         # nearest turns with probability raw_drop, so its memory is only the retrieved older turns and the model must
         # use them. The picks are made first, with all turns (same picks as without the drop). Valid/test: no drop.
+        self.interaction, self.interleave = interaction, interleave
+        self.gold_probability = gold_probability
+        if (interaction or interleave) and entry_mode != "retrieve":
+            raise ValueError("interaction and interleave require retrieve mode")
+        if interleave and (not use_bank or state != "none" or content != "video"):
+            raise ValueError("interleave needs a video bank without state or pooled text")
+        if not 0 <= gold_probability <= 1 or (gold_probability and not interleave):
+            raise ValueError("gold_probability requires interleave and a probability in [0,1]")
         self.raw_drop = raw_drop
         if raw_drop and entry_mode != "retrieve":
             raise ValueError("raw_drop is only built for entry_mode 'retrieve'")
@@ -380,15 +390,6 @@ class Memory(nn.Module):
         return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[False] * ((E - R) * M) + [True] * (R * Lr),
                     entry_vectors=vec, older_tokens=older, older_mask=omask)
 
-    @staticmethod
-    def _windows(x, w):
-        """(T, D) -> (n, D) unit-length means of consecutive w-frame windows (the last one takes the rest), as
-        eval/retrieval_check.windows."""
-        n = max(1, x.shape[0] // w)
-        sizes = [w] * (n - 1) + [x.shape[0] - w * (n - 1)]
-        m = torch.stack([c.mean(0) for c in torch.split(x, sizes)])
-        return m / (m.norm(dim=-1, keepdim=True) + 1e-8)
-
     @torch.no_grad()
     def retrieve_picks(self, mem_mask, rel, unit_frames, unit_entry, query):
         """-> per target the kept entry indices, nearest first: the raw_turns nearest real entries + the retrieve_k
@@ -406,22 +407,9 @@ class Memory(nn.Module):
             have = [e for e in range(E) if real[b][e] and (b * E + e) in by_entry]
             near, older = [e for e in have if e < R], [e for e in have if e >= R]
             if len(older) > k:
-                mean = {}
-                if self.retrieve_signer_mean:                     # each signer's mean over its earlier units
-                    for r in (0, 1):
-                        us = [x.mean(0) for e in have if int(rel[b, e]) == r for x in by_entry[b * E + e]]
-                        if us:
-                            mean[r] = torch.stack(us).mean(0)
-                q = query[b] - mean[0] if 0 in mean else query[b]       # the clip is the target's own signer (self)
-                qw = self._windows(q, w)
-                score = []
-                for e in older:
-                    x = torch.cat(by_entry[b * E + e])
-                    r = int(rel[b, e])
-                    xw = self._windows(x - mean[r] if r in mean else x, w)
-                    score.append(float((qw @ xw.T).max()))
-                older = sorted(sorted(range(len(older)), key=lambda j: -score[j])[:k])
-                older = [[e for e in have if e >= R][j] for j in older]
+                entries = {e: by_entry[b * E + e] for e in have}
+                older = rank_history(query[b], entries, rel[b].tolist(), near, older, w,
+                                     self.retrieve_signer_mean, self.interaction)[:k]
             out.append(sorted(near + older))
         return out
 

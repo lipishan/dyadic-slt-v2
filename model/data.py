@@ -82,9 +82,10 @@ def other_conversation_pick(items, key, rng):
 
 class DyadDataset(torch.utils.data.Dataset):
     def __init__(self, list_path, features_csv, memory_dir=None, mode="features", max_seconds=None, max_history=None,
-                 memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None):
+                 memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None, gold_texts=None, paired=False):
         self.mode = mode
         self.index = read_index(features_csv)
+        self.gold_texts, self.paired = gold_texts, paired
         self.memory_dir, self.max_history, self.memory, self.mem_texts = memory_dir, max_history, memory, mem_texts
         rows = items if items is not None else [json.loads(l) for l in open(list_path, encoding="utf-8") if l.strip()]
         self.skipped = {"no features": 0, "too long": 0}
@@ -178,7 +179,15 @@ class DyadDataset(torch.utils.data.Dataset):
                     e = dict(pieces=torch.from_numpy(p.astype(np.float32)))
                 e.update(rel=int(h["rel"] == "partner"), dist=int(h["dist"]), same_turn=bool(h.get("same_turn")))
                 if self.mem_texts is not None:
-                    e["text"] = " ".join(self.mem_texts.get(u, "") for u in h["units"]).strip()
+                    if self.paired:
+                        ids = [u for u in h["units"] if u in self.index]
+                        if set(ids).intersection(r["parts"]):
+                            raise ValueError("target unit in paired memory")
+                        e["text"] = " ".join(self.mem_texts[u] for u in ids).strip()
+                        if self.gold_texts is not None:
+                            e["gold"] = " ".join(self.gold_texts[u] for u in ids).strip()
+                    else:
+                        e["text"] = " ".join(self.mem_texts.get(u, "") for u in h["units"]).strip()
                 ex["memory"].append(e)
         return ex
 
@@ -223,6 +232,8 @@ def collate(batch):
                 rel[k, j], dist[k, j], same[k, j] = e["rel"], e["dist"], e["same_turn"]
         out.update(mem_units=units, mem_unit_entry=torch.tensor(entry, dtype=torch.long), mem_mask=emask, rel=rel,
                    dist=dist, same_turn=same)
+        if any("gold" in e for b in batch for e in b["memory"]):
+            out["gold_texts"] = [[e["gold"] for e in b["memory"]] for b in batch]
         if any("text" in e for b in batch for e in b["memory"]):
             out["mem_texts"] = [[e.get("text", "") for e in b["memory"]] for b in batch]
         return out

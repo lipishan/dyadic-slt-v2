@@ -141,7 +141,11 @@ def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_at
             if want_attn and r["attn"] is not None:
                 rec["attn"] = [attention_shares(r["attn"][k, t], r["layout"][k], n_e) for t in range(n_tok)]
             if want_info and r["info"].get("entry_vectors") is not None and n_e:
-                rec["novelty"] = novelty(r["info"]["entry_vectors"][k, :n_e])
+                vectors = r["info"]["entry_vectors"][k, :n_e]
+                if "retrieved" in r["info"]:
+                    rec["picked"] = r["info"]["retrieved"][k]
+                    vectors = vectors[rec["picked"]]
+                rec["novelty"] = novelty(vectors) if len(vectors) else []
                 if "surprise" in r["info"]:
                     rec["surprise"] = r["info"]["surprise"][k, :n_e].float().cpu().tolist()
             out[uid] = rec
@@ -235,6 +239,8 @@ def main(argv=None):
     ap.add_argument("--split", default="test", choices=["train", "valid", "test"])
     ap.add_argument("--list", help="another list file instead of data.<split>")
     ap.add_argument("--out")
+    ap.add_argument("--history_input", choices=["both", "video", "text"], default="both",
+                    help="paired runs only: keep retrieval fixed and ablate a historical modality at the decoder")
     ap.add_argument("--all_units", action="store_true")
     ap.add_argument("--no_translate", action="store_true")
     ap.add_argument("--tokens", action="store_true", help="per-token log-probs (P-CXMI)")
@@ -306,6 +312,11 @@ def main(argv=None):
         items = [dict(r, history=[h for h in r.get("history", []) if h["rel"] == a.memory_from]) for r in items]
         kept = sum(len(r["history"]) for r in items)
         print(f"memory: only {a.memory_from} entries kept ({kept} in all)", flush=True)
+    if a.history_input != "both":
+        if not getattr(model.memory, "interleave", False):
+            raise SystemExit("--history_input needs an interleaved checkpoint")
+        model.history_input = a.history_input
+        suffix += f"_history-{a.history_input}"
     out = a.out or os.path.join(a.run, f"eval_{a.split}{suffix}")
     os.makedirs(out, exist_ok=True)
     mem = uses_memory(cfg)
@@ -357,8 +368,14 @@ def main(argv=None):
                 ents = [dict(units=h["units"], rel=h["rel"], dist=h["dist"]) for h in r.get("history", [])]
                 hist_cap = d.get("max_history")
                 ents = ents[:hist_cap] if hist_cap else ents
+                if "picked" in real[u]:
+                    # Layout codes are ranks within the selected history, not candidate indices.
+                    ents = [e for e in ents if any(x in index for x in e["units"])]
+                    for rank, j in enumerate(real[u]["picked"]):
+                        ents[j]["bank_rank"] = rank
                 nov, sur = real[u].get("novelty", []), real[u].get("surprise")
-                for j, e in enumerate(ents[:len(nov)]):
+                selected = [e for e in ents if "bank_rank" in e] if "picked" in real[u] else ents
+                for j, e in enumerate(selected[:len(nov)]):
                     e["novelty"] = nov[j]
                     if sur is not None:
                         e["surprise"] = sur[j]

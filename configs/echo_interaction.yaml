@@ -1,0 +1,4 @@
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+model:
+  memory:
+    interaction: true

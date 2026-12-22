@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from eval.analyses import lemma, words  # noqa: E402
 from eval.evaluate import load_run, score_pass, token_offsets  # noqa: E402
 from eval.metrics import draws  # noqa: E402
-from eval.retrieval_check import (hit_lists, load_inputs, pick, rare_words_of, signer_means, usable_older,  # noqa: E402
+from eval.retrieval_check import (hit_lists, load_inputs, pick, rare_words_of, usable_older,  # noqa: E402
                                   video_word_counts)
 from data.older_memory import content_words  # noqa: E402
 from model.build import data_cfg, make_dataset  # noqa: E402
@@ -58,7 +58,7 @@ def variants(items, feats, smean, raw, k, method, window, seed=0):
         it = dict(it, history=it["history"][:raw] + older)          # only entries with features
         out["nearest"].append(dict(it, history=it["history"][:raw]))
         out["recency"].append(with_older(it, older, list(range(k)), raw, k))
-        out["retrieved"].append(with_older(it, older, pick(it, older, feats, smean, method, k, window), raw, k))
+        out["retrieved"].append(with_older(it, older, pick(it, older, feats, method, k, window, raw), raw, k))
         out["random"].append(with_older(it, older, rng.sample(range(len(older)), k), raw, k))
     return out
 
@@ -123,8 +123,8 @@ def main(argv=None):
                     help="stored all-layer SHuBERT files (frozen; used only to CHOOSE the older turns)")
     ap.add_argument("--raw", type=int, default=2)
     ap.add_argument("--k", type=int, default=2)
-    ap.add_argument("--method", default="retrieve-window-signer",
-                    choices=["retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer"])
+    ap.add_argument("--method", default=None,
+                    choices=["interaction", "retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer"])
     ap.add_argument("--window", type=int, default=60)
     ap.add_argument("--rare_max", type=int, default=3)
     ap.add_argument("--nll_max_seconds", type=float, default=60.0)
@@ -134,6 +134,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg, model = load_run(a.run, a.ckpt)
     mem = (cfg.get("model") or {}).get("memory") or {}
+    if a.method is None:
+        a.method = "interaction" if mem.get("interaction") else "retrieve-window-signer"
     if mem.get("entry_mode") == "hybrid" and mem.get("raw_turns", 2) < a.raw + a.k:
         print(f"note: this run reads {mem.get('raw_turns')} raw turns; with raw {a.raw} + k {a.k} some chosen turns go "
               f"through its compressor, not as raw frames", flush=True)
@@ -141,8 +143,7 @@ def main(argv=None):
     index = make_dataset(cfg, None, items=[]).index                  # the run's own feature / stream index
     items = [r for r in items if all(p in index for p in r["parts"])
              and float(r["end"]) - float(r["start"]) <= a.nll_max_seconds]
-    smean = signer_means(feats, signer_of)
-    var = variants(items, feats, smean, a.raw, a.k, a.method, a.window, a.seed)
+    var = variants(items, feats, None, a.raw, a.k, a.method, a.window, a.seed)
     ids = [r["id"] for r in var["nearest"]]
     print(f"{len(ids)} targets with more than {a.k} older turns are scored 4 ways ({a.method})", flush=True)
     batch = dict(max_tokens=a.max_tokens or data_cfg(cfg, saved_run=True)["max_tokens"])
