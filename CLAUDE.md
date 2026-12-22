@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **lr 3e-5 run stopped, nearest-turn dropout run next (user, 22:39):** in `..._lr3e-5_qwen` valid NLL kept
+  rising slowly (numbers to be pasted); the user stops it and starts `..._rawdrop0.5_qwen` (lr 1e-4). The 1e-5 run is
+  not started for now.
 - 2026-12-21 **Nearest-turn dropout (user, 21:36-21:38; the user's "active = 0" idea):** `memory.raw_drop` (retrieve
   mode): in training each target loses BOTH nearest turns with probability p, keeping only its 2 retrieved older turns
   (picks made first with all turns); valid/test never drop. Config `dyadic_retrieval_raw2_k2_from2a_frozenshubert_
