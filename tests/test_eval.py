@@ -253,3 +253,19 @@ def test_check_memory_use_needs_a_memory_run(trained):
     from eval import check_memory_use
     with pytest.raises(SystemExit):
         check_memory_use.main(["--run", f"{trained}/runs/nomem_s1", "--n", "2"])
+
+
+def test_all_units_of_another_data_config(trained, tmp_path):
+    """--all_units --data_config: a run translates the units of another data config (2a on all dyadic units)."""
+    import yaml
+    from eval import evaluate
+    cfg = yaml.safe_load(open(f"{trained}/runs/nomem_s1/config.yaml"))
+    dc = tmp_path / "data_other.yaml"
+    yaml.safe_dump(dict(data={k: cfg["data"][k] for k in ("train", "valid", "test", "units", "features", "mode") if k in cfg["data"]}),
+                   open(dc, "w"))
+    out = tmp_path / "pred_other"
+    evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--all_units", "--data_config", str(dc), "--out", str(out),
+                   "--window_seconds", "2", "--body_dir", "none", "--beams", "1"])
+    assert len(read(f"{out}/pred.csv")) == 30
+    with pytest.raises(SystemExit):
+        evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--split", "test", "--data_config", str(dc)])

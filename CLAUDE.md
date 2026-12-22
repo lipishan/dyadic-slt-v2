@@ -60,7 +60,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   Details (user, 12:16): (1) training text = mix of gold and predicted English (as Jang et al. 2025, 50/50); test =
   predicted only; (3) the same memory turns as now (2 nearest + 2 retrieved), each as video + its English, nothing
   more (video-text is what sets ECHO apart from text-context work); (4) with text labels (who signed, how long ago,
-  the current clip marked). Open: (2) where the predicted English comes from.
+  the current clip marked). (2) (user, 12:35, option A): the predicted English for TRAINING turns comes from 2a
+  (`runs/stage2a_openasl_qwen_s1/best`, never trained on dyadic, so its errors on training turns are honest; one
+  translation pass, no extra training): `evaluate.py --all_units --data_config configs/data_dyadic.yaml` ->
+  `data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv`. Open: the test-time source (the model's own outputs turn by
+  turn, or 2a's translations).
 - 2026-12-21 **lr 3e-5 run stopped, nearest-turn dropout run next (user, 22:39):** in `..._lr3e-5_qwen` valid NLL kept
   rising slowly (numbers to be pasted); the user stops it and starts `..._rawdrop0.5_qwen` (lr 1e-4). The 1e-5 run is
   not started for now.

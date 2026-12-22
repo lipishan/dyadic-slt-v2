@@ -236,6 +236,8 @@ def main(argv=None):
     ap.add_argument("--list", help="another list file instead of data.<split>")
     ap.add_argument("--out")
     ap.add_argument("--all_units", action="store_true")
+    ap.add_argument("--data_config", help="with --all_units: translate the units of THIS data config (e.g. "
+                    "configs/data_dyadic.yaml) instead of the run's own data, e.g. 2a (OpenASL) on all dyadic units")
     ap.add_argument("--no_translate", action="store_true")
     ap.add_argument("--tokens", action="store_true", help="per-token log-probs (P-CXMI)")
     ap.add_argument("--attention", action="store_true", help="attention per memory entry (slow: batch size 1)")
@@ -257,6 +259,12 @@ def main(argv=None):
                          "output folder gets a _mem-... suffix")
     a = ap.parse_args(argv)
     cfg, model = load_run(a.run, a.ckpt)
+    if a.data_config:
+        if not a.all_units:
+            raise SystemExit("--data_config is only for --all_units")
+        from model.config import load_config
+        cfg["data"] = {**cfg.get("data", {}), **load_config(a.data_config)["data"]}   # lists, units, features; budget kept
+        print(f"data from {a.data_config}: units {cfg['data'].get('units')}", flush=True)
     device = model.device
     t0 = time.time()
     d0 = data_cfg(cfg, saved_run=True)
