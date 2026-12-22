@@ -192,3 +192,15 @@ def test_retrieval_2a_frozen_config():
     assert {k: v for k, v in c["train"].items() if k != "init_from"} == \
            {k: v for k, v in r["train"].items() if k != "init_from"}
     assert c["name"] == "dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen"
+
+
+@pytest.mark.parametrize("lr", ["3e-5", "1e-5"])
+def test_lr_tuning_configs_change_only_the_learning_rate(lr):
+    from model.config import load_config
+    b = "dyadic_retrieval_raw2_k2_from2a_frozenshubert"
+    c = load_config(os.path.join(HERE, "..", "configs", f"{b}_lr{lr}_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", f"{b}_qwen.yaml"))
+    assert c["train"]["lr"] == c["train"]["lr_decoder"] == float(lr)
+    assert {k: v for k, v in c["train"].items() if k not in ("lr", "lr_decoder")} == \
+           {k: v for k, v in r["train"].items() if k not in ("lr", "lr_decoder")}
+    assert c["model"] == r["model"] and c["data"] == r["data"] and c["name"] == f"{b}_lr{lr}_qwen"

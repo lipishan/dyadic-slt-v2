@@ -1,0 +1,7 @@
+# Learning-rate tuning (user, 2026-12-21 20:50: only the learning rate is tuned): as dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen, with the learning
+# rate of every trained part (LoRA, adapter + layer mix, memory markers, persistent tokens) at 3e-5 instead of 1e-4.
+# Warmup (300 steps) and everything else unchanged. Chosen on valid NLL.
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+train:
+  lr: 3.0e-5
+  lr_decoder: 3.0e-5

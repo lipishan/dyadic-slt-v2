@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Tuning = learning rate only (user, 20:50):** the other settings (adapter / LoRA dropout, LoRA rank,
+  memory-turn dropout) are not tuned. Configs `dyadic_retrieval_raw2_k2_from2a_frozenshubert_lr3e-5_qwen` and
+  `..._lr1e-5_qwen`: lr and lr_decoder 3e-5 / 1e-5 instead of 1e-4, all else as the 2a frozen run. Run after the
+  current run stops; chosen on valid NLL.
 - 2026-12-21 **Result `dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen` (19:25):** before training valid_nll 2.617,
   video_gap 1.163, memory_gap 0.216, older_gap -0.169, older_swap_gap 0.017, far_gap -0.185, far_swap_gap 0.080.
   Epoch 1 (best): train nll 2.096, valid_nll 1.959, video_gap 1.543, memory_gap 0.195, older_gap +0.010,
