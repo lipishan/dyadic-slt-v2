@@ -63,8 +63,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   the current clip marked). (2) (user, 12:35, option A): the predicted English for TRAINING turns comes from 2a
   (`runs/stage2a_openasl_qwen_s1/best`, never trained on dyadic, so its errors on training turns are honest; one
   translation pass, no extra training): `evaluate.py --all_units --data_config configs/data_dyadic.yaml` ->
-  `data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv`. Open: the test-time source (the model's own outputs turn by
-  turn, or 2a's translations).
+  `data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv`. Test-time source (user, 12:39): the model's OWN outputs,
+  turn by turn (each conversation translated in time order; every earlier unit's text = the model's own translation
+  of it), as in real use (RQ1: predicted history only).
 - 2026-12-21 **lr 3e-5 run stopped, nearest-turn dropout run next (user, 22:39):** in `..._lr3e-5_qwen` valid NLL kept
   rising slowly (numbers to be pasted); the user stops it and starts `..._rawdrop0.5_qwen` (lr 1e-4). The 1e-5 run is
   not started for now.
