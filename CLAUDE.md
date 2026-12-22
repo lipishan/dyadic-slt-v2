@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Result `dyadic_retrieval_raw2_k2_from2a_frozenshubert_rawdrop0.5_qwen` (15:53; 892 steps per epoch):**
+  best epoch 1: train nll 2.119, valid_nll 1.982, video_gap 1.545, memory_gap 0.192, older_gap +0.004, older_swap_gap
+  0.034, far_gap +0.005, far_swap_gap 0.055. Valid NLL rose every epoch after (2.004, 2.118, 2.208, 2.323, 2.448);
+  older_gap highest at epoch 2 (+0.008), negative from epoch 4 (-0.028 at epoch 6). Stopped after epoch 6 (patience 5).
+  Vs the run without dropout (epoch 1): valid 1.982 vs 1.959, older_gap +0.004 vs +0.010, far_gap +0.005 vs +0.011:
+  dropping the nearest turns did not make the older turns help more.
 - 2026-12-22 **Video-text memory built (user, 12:40 "Yes, go ahead" on the proposed format):** config
   `dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen` (= the 2a frozen retrieval run, lr 1e-4, + `memory.entry_text`).
   Input: [4 persistent] then per kept turn, farthest first: `Partner, 14 turns ago:` [frames] ` Signed: "<English>"`
