@@ -359,3 +359,34 @@ def test_batch_budget_adds_the_memory_words(tmp_path):
     plain = memory_tokens(dict(model=dict(memory=mem)), ds)
     words = memory_tokens(dict(model=dict(memory=dict(mem, entry_text=True, entry_text_max_tokens=10))), ds)
     assert words[0] == plain[0] + 4 * 26 + 8 and words[1] == plain[1] + 2 * 26 + 8   # C__7: 4 kept turns, D__3: 2
+
+
+def test_frozen_adapter_gets_no_gradient_but_is_saved_and_memory_still_trains(tmp_path):
+    ds = dataset(tmp_path)
+    m = model("qwen")
+    m2 = Translator(dict(m.cfg, freeze_shubert=True, freeze_adapter=True), tokenizer("qwen"),
+                    streams_module=FakeStreams()).train()
+    m2.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m2(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    frozen = list(m2.video.mix.parameters()) + list(m2.video.adapter.parameters()) + list(m2.video.streams.parameters())
+    assert all(not p.requires_grad and p.grad is None for p in frozen)
+    assert m2.memory.persistent.grad.abs().sum() > 0 and m2.memory.merge_dist.weight.grad.abs().sum() > 0
+    assert any("lora" in n and p.grad is not None and p.grad.abs().sum() > 0 for n, p in m2.named_parameters())
+    names = m2._saved_names
+    assert any(n.startswith("video.adapter.") for n in names) and any(n.startswith("video.mix.") for n in names)
+    import train as tr
+    groups = tr.param_groups(m2, dict(lr=1e-4, lr_decoder=1e-4, lr_shubert=5e-5, weight_decay=0.1))
+    ids = {id(p) for g in groups for p in g["params"]}
+    assert not any(id(p) in ids for p in frozen)
+
+
+def test_frozen_adapter_config():
+    from model.config import load_config
+    base = "dyadic_retrieval_raw2_k2_from2a_frozenshubert"
+    c = load_config(os.path.join(HERE, "..", "configs", f"{base}_frozenadapter_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
+    assert c["model"]["freeze_adapter"] is True and c["model"]["freeze_shubert"] is True
+    assert {k: v for k, v in c["model"].items() if k != "freeze_adapter"} == r["model"]
+    assert c["train"] == r["train"] and c["data"] == r["data"]

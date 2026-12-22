@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Layer mix + adapter frozen too (user, 16:21):** `freeze_shubert` froze only SHuBERT; the layer mix and the
+  adapter (shared by clip and memory frames) kept training in the 1.959 and rawdrop0.5 runs. New flag `model.freeze_adapter`
+  (both still saved) and config `dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen` = the 1.959 run + this
+  flag (trained: Qwen LoRA, persistent tokens, markers). Question: does it reduce overfitting and is the memory used?
 - 2026-12-22 **Result `dyadic_retrieval_raw2_k2_from2a_frozenshubert_rawdrop0.5_qwen` (15:53; 892 steps per epoch):**
   best epoch 1: train nll 2.119, valid_nll 1.982, video_gap 1.545, memory_gap 0.192, older_gap +0.004, older_swap_gap
   0.034, far_gap +0.005, far_swap_gap 0.055. Valid NLL rose every epoch after (2.004, 2.118, 2.208, 2.323, 2.448);
