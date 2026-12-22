@@ -63,6 +63,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   older_swap_gap 0.036, far_gap +0.011, far_swap_gap 0.046. Epoch 2: valid_nll rose (overfitting; lr still in its
   300-step warmup, ~140 steps per epoch). Lowest dyadic valid NLL so far (raw-2 old compressor 1.999, abl_raw5 2.040)
   and the first run where older turns help (older_gap > 0; twin-start retrieval run -0.001).
+  Stopped after epoch 6 (patience 5): train nll 0.671, valid_nll 2.424, older_gap -0.059, far_gap -0.063 (overfit);
+  best stays epoch 1 (valid 1.959).
 - 2026-12-21 **Frozen run starts from 2a (user, 17:46):** `configs/dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml` (run folder `runs/dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen_s1`; name: 2 raw nearest + 2 retrieved, from 2a, SHuBERT frozen; user 17:56) = the
   retrieval run with `freeze_shubert: true` and `init_from: runs/stage2a_openasl_qwen_s{seed}/best`; everything else
   as `dyadic_retrieval_qwen`. Starts after epoch 4 of the current run; GPU memory check first (rule 18).
