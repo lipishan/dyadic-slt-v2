@@ -269,3 +269,36 @@ def test_all_units_of_another_data_config(trained, tmp_path):
     assert len(read(f"{out}/pred.csv")) == 30
     with pytest.raises(SystemExit):
         evaluate.main(["--run", f"{trained}/runs/nomem_s1", "--split", "test", "--data_config", str(dc)])
+
+
+def test_conversation_items_have_the_list_history(trained):
+    """Turn-by-turn evaluation rebuilds every unit's memory from the units table: the same as in the test list."""
+    import yaml
+    from eval import evaluate
+    cfg = yaml.safe_load(open(f"{trained}/runs/nomem_s1/config.yaml"))
+    lst = {r["id"]: r for r in evaluate.read_list(f"{trained}/lists/test.jsonl")}
+    index = {r["id"] for r in read(f"{trained}/lists/units.csv")}
+    conv = evaluate.conversation_items(cfg, "test", index)
+    assert {r["id"] for r in conv} == set(lst)                       # all units of the test conversations
+    for r in conv:
+        assert [(h["units"], h["rel"], h["dist"]) for h in r["history"]] == \
+            [(h["units"], h["rel"], h["dist"]) for h in lst[r["id"]]["history"]]
+
+
+def test_translate_in_order_uses_the_models_own_earlier_translations(monkeypatch):
+    """Each wave sees as memory English only the model's own outputs for units translated before it."""
+    from eval import evaluate
+    seen = []
+
+    def fake(model, cfg, items, *a, mem_texts=None, **kw):
+        seen.append(([r["id"] for r in items], dict(mem_texts)))
+        return {r["id"]: dict(hyp=f"own {r['id']}", pieces=1, forced=0) for r in items}
+    monkeypatch.setattr(evaluate, "translate_all", fake)
+    monkeypatch.setattr(evaluate, "data_cfg", lambda cfg, saved_run=True: dict(max_history=None))
+    H = lambda *us: dict(units=list(us), rel="self", dist=1)
+    items = [dict(id="A1", history=[]), dict(id="A2", history=[H("A1")]), dict(id="A3", history=[H("A2"), H("A1")]),
+             dict(id="B1", history=[]), dict(id="B2", history=[H("B1"), H("Bgone")])]   # Bgone: no stream file
+    out = evaluate.translate_in_order(None, {}, items, {"A1", "A2", "A3", "B1", "B2"}, None, 30, None, 16, 1)
+    assert [w for w, _ in seen] == [["A1", "B1"], ["A2", "B2"], ["A3"]]
+    assert seen[0][1] == {} and seen[2][1] == {"A1": "own A1", "A2": "own A2", "B1": "own B1", "B2": "own B2"}
+    assert out["A3"]["hyp"] == "own A3" and len(out) == 5

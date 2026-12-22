@@ -82,10 +82,16 @@ def other_conversation_pick(items, key, rng):
 
 class DyadDataset(torch.utils.data.Dataset):
     def __init__(self, list_path, features_csv, memory_dir=None, mode="features", max_seconds=None, max_history=None,
-                 memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None):
+                 memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None,
+                 gold_texts=None, gold_share=0.0):
         self.mode = mode
         self.index = read_index(features_csv)
         self.memory_dir, self.max_history, self.memory, self.mem_texts = memory_dir, max_history, memory, mem_texts
+        # video-text memory (user 2026-12-22): in TRAINING each memory entry's English is the gold text with probability
+        # gold_share, else the predicted text (mem_texts); valid / test datasets get gold_share 0 (predicted only)
+        if gold_share and (gold_texts is None or mem_texts is None):
+            raise ValueError("gold_share needs both gold_texts and mem_texts")
+        self.gold_texts, self.gold_share = gold_texts, gold_share
         rows = items if items is not None else [json.loads(l) for l in open(list_path, encoding="utf-8") if l.strip()]
         self.skipped = {"no features": 0, "too long": 0}
         self.items = []
@@ -178,7 +184,8 @@ class DyadDataset(torch.utils.data.Dataset):
                     e = dict(pieces=torch.from_numpy(p.astype(np.float32)))
                 e.update(rel=int(h["rel"] == "partner"), dist=int(h["dist"]), same_turn=bool(h.get("same_turn")))
                 if self.mem_texts is not None:
-                    e["text"] = " ".join(self.mem_texts.get(u, "") for u in h["units"]).strip()
+                    src = self.gold_texts if self.gold_share and random.random() < self.gold_share else self.mem_texts
+                    e["text"] = " ".join(src.get(u, "") for u in h["units"]).strip()
                 ex["memory"].append(e)
         return ex
 

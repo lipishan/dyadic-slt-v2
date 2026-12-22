@@ -46,9 +46,10 @@ def test_every_experiment_config_is_complete_and_its_memory_options_are_valid(pa
         if mc.get("compressor_impl") == "official":
             mc["compressor_impl"] = "torch"
         text = mc.get("content", "video") != "video"
-        if text:
+        if text or mc.get("entry_text"):
             assert cfg["data"].get("mem_texts")
-        Memory(LayerMix(12), Adapter(768, 16), d_model=16, text_embed=torch.nn.Embedding(5, 8) if text else None,
+        Memory(LayerMix(12), Adapter(768, 16), d_model=16,
+               text_embed=torch.nn.Embedding(5, 8) if text or mc.get("entry_text") else None,
                text_dim=8 if text else None, **mc)
 
 

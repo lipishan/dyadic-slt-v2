@@ -235,3 +235,127 @@ def test_raw_drop_config():
     assert c["model"]["memory"]["raw_drop"] == 0.5
     assert {k: v for k, v in c["model"]["memory"].items() if k != "raw_drop"} == r["model"]["memory"]
     assert c["train"] == r["train"] and c["data"] == r["data"] and c["model"]["freeze_shubert"] is True
+
+
+# ---------------------------------------------------------------- video-text memory (user, 2026-12-22)
+GOLD = {"C__1": "gold one", "C__2": "gold two", "C__3": "gold three", "C__4": "gold four", "C__5": "gold five",
+        "C__6": "gold six", "D__1": "gold d one", "D__2": "gold d two"}
+PRED = {k: v.replace("gold", "pred") for k, v in GOLD.items()}
+
+
+def text_dataset(tmp_path, **kw):
+    return DyadDataset(None, make_streams(tmp_path, LENGTHS), mode="streams", items=[dict(r) for r in ITEMS],
+                       mem_texts=PRED, **kw)
+
+
+def test_memory_text_is_predicted_unless_gold_is_mixed_in(tmp_path):
+    import random
+    ds = text_dataset(tmp_path)                                    # valid / test: predicted only
+    assert [e["text"] for e in ds[0]["memory"]] == ["pred six", "pred five", "pred four", "pred two pred three",
+                                                    "pred one"]
+    random.seed(0)
+    mix = text_dataset(tmp_path, gold_texts=GOLD, gold_share=0.5)
+    seen = [e["text"].split()[0] for _ in range(40) for e in mix[0]["memory"]]
+    share = seen.count("gold") / len(seen)
+    assert 0.35 < share < 0.65 and set(seen) == {"gold", "pred"}  # drawn per turn, about half gold
+    with pytest.raises(ValueError):
+        DyadDataset(None, make_streams(tmp_path, LENGTHS), mode="streams", items=[dict(ITEMS[0])],
+                    gold_texts=GOLD, gold_share=0.5)
+
+
+def test_gold_memory_text_only_in_the_training_dataset(tmp_path, monkeypatch):
+    """Leak guard: make_dataset gives gold memory English only with train=True; valid / gap / test sets get none."""
+    import model.build as build
+    made = []
+    monkeypatch.setattr(build, "DyadDataset", lambda *a, **kw: made.append(kw) or kw)
+    monkeypatch.setattr(build, "read_texts", lambda path, col=None: {"path": path})
+    cfg = dict(model=dict(memory=dict(entry_mode="retrieve", entry_text=True)),
+               data=dict(units="u.csv", mem_texts="p.csv", mem_texts_column="hyp", mem_texts_gold_share=0.5,
+                         features="f.csv", mode="streams"))
+    build.make_dataset(cfg, None, items=[], train=True)
+    build.make_dataset(cfg, None, items=[])
+    assert made[0]["gold_share"] == 0.5 and made[0]["gold_texts"] == {"path": "u.csv"}
+    assert "gold_texts" not in made[1] and not made[1].get("gold_share")
+    assert made[0]["mem_texts"] == made[1]["mem_texts"] == {"path": "p.csv"}
+
+
+def test_entry_label_words():
+    assert Translator.entry_label(1, 14) == "Partner, 14 turns ago:"
+    assert Translator.entry_label(0, 1) == "You, 1 turn ago:"
+    assert Translator.entry_label(0, 0) == "You, earlier in this turn:"
+
+
+@pytest.mark.parametrize("kind", ["t5", "qwen"])
+def test_video_text_prefix_is_label_frames_english_then_now_clip_english(tmp_path, kind):
+    ds = text_dataset(tmp_path)
+    m = model(kind, entry_text=True)
+    b = collate([ds[0], ds[1]])
+    emb = m.decoder.embed()
+    tok = m.decoder.tok
+    words = lambda s: emb(tok(s, add_special_tokens=False, return_tensors="pt").input_ids)[0]
+    with torch.no_grad():
+        prefix, pmask, layout, info = m.prefix(b)
+        picks = info["retrieved"][0]
+        ex = ds[0]
+        enc, mem = m.video.streams, m.memory
+
+        def frames(units):
+            ys = [enc(*(u[k].float().unsqueeze(0) for k in ("face", "left_hand", "right_hand", "body")),
+                      torch.ones(1, u["face"].shape[0], dtype=torch.bool))[0] for u in units]
+            return m.video.adapter(m.video.mix(torch.cat(ys, 1).unsqueeze(0)))[0]
+        expect = []
+        for e in reversed(picks):                                   # farthest kept entry first
+            h = ex["memory"][e]
+            expect += [words(Translator.entry_label(h["rel"], h["dist"]) + " "),
+                       frames(h["units"]) + m.type_emb.weight[1],              # frames: video marker, no learned markers
+                       words(' Signed: "' + h["text"] + '"\n')]
+        bank = prefix[0][pmask[0] & (layout[0] >= 0)]
+        assert torch.allclose(bank, torch.cat(expect), atol=1e-4)
+        from model.translator import WORDS, VIDEO
+        real = layout[0][pmask[0]]
+        w = prefix[0][pmask[0]][real == WORDS]
+        assert torch.allclose(w, torch.cat([words("Now: "), words("\nEnglish:")]), atol=1e-5)
+        pos = torch.nonzero(real == WORDS)[:, 0]
+        vid = torch.nonzero(real == VIDEO)[:, 0]
+        assert pos.min() < vid.min() and pos.max() > vid.max()              # Now: [clip] English:
+        one = m.score(collate([ds[0]]))["logp"]
+        two = m.score(collate([ds[0], ds[1]]))["logp"]
+        assert torch.allclose(one, two[:1], atol=1e-3)
+
+
+def test_video_text_memory_trains_in_bf16(tmp_path):
+    ds = text_dataset(tmp_path)
+    m = model("qwen", entry_text=True, raw_drop=0.5).train()
+    m.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"])
+    assert m.memory.persistent.grad.abs().sum() > 0 and m.video.adapter.net[0].weight.grad.abs().sum() > 0
+
+
+def test_entry_text_needs_retrieve():
+    with pytest.raises(ValueError):
+        model("qwen", entry_mode="hybrid", entry_text=True)
+
+
+def test_video_text_config():
+    from model.config import load_config
+    base = "dyadic_retrieval_raw2_k2_from2a_frozenshubert"
+    c = load_config(os.path.join(HERE, "..", "configs", f"{base}_videotext_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
+    new = ("entry_text", "entry_text_max_tokens")
+    assert c["model"]["memory"]["entry_text"] is True
+    assert {k: v for k, v in c["model"]["memory"].items() if k not in new} == r["model"]["memory"]
+    assert c["data"]["mem_texts"] == "data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv"
+    assert c["data"]["mem_texts_gold_share"] == 0.5 and c["data"]["mem_texts_column"] == "hyp"
+    assert c["train"] == r["train"] and c["model"]["freeze_shubert"] is True
+
+
+def test_batch_budget_adds_the_memory_words(tmp_path):
+    from model.build import memory_tokens
+    ds = dataset(tmp_path)
+    mem = dict(entry_mode="retrieve", raw_turns=2, retrieve_k=2)
+    plain = memory_tokens(dict(model=dict(memory=mem)), ds)
+    words = memory_tokens(dict(model=dict(memory=dict(mem, entry_text=True, entry_text_max_tokens=10))), ds)
+    assert words[0] == plain[0] + 4 * 26 + 8 and words[1] == plain[1] + 2 * 26 + 8   # C__7: 4 kept turns, D__3: 2

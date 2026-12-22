@@ -25,6 +25,7 @@ from model.memory import Memory
 
 # prefix layout codes (per position): >= 0 bank entry index (nearest = 0); negative codes below
 PERSISTENT, STATE, VIDEO, PAD = -1, -2, -3, -9
+WORDS = -4          # label words around the current clip ('Now:' ... 'English:'), video-text memory
 
 
 def build_tokenizer(cfg):
@@ -220,10 +221,11 @@ class Translator(nn.Module):
         self.memory = None
         if cfg["memory"] is not None:
             mc = dict(cfg["memory"])
-            text = mc.get("content", "video") != "video"
+            text = mc.get("content", "video") != "video" or bool(mc.get("entry_text"))
             self.memory = Memory(self.video.mix, self.video.adapter, d_model=d,
                                  text_embed=self.decoder.embed() if text else None,
-                                 text_dim=self.decoder.embed().weight.shape[1] if text else None,
+                                 text_dim=self.decoder.embed().weight.shape[1] if mc.get("content", "video") != "video"
+                                 else None,
                                  encoder=self.video.streams, **mc)
         # weights saved in checkpoints: those trainable by the model's design (Qwen base is not saved). Fixed BEFORE
         # train_only_memory and freeze_shubert, so a memory-only or frozen-SHuBERT run still saves SHuBERT.
@@ -272,6 +274,8 @@ class Translator(nn.Module):
             tm = batch["target_mask"]
             args["query_units"] = [{k: batch[k][b][tm[b]] for k in ("face", "left_hand", "right_hand", "body")}
                                    for b in range(tm.shape[0])]
+        if self.memory.entry_text:
+            args["mem_pre"], args["mem_post"] = self._entry_words(batch, args["rel"], args["dist"], args["mem_mask"])
         if self.memory.content != "video":
             B, E = args["mem_mask"].shape
             texts = batch.get("mem_texts") or [[] for _ in range(B)]   # list (B) of lists (E) of strings
@@ -303,7 +307,51 @@ class Translator(nn.Module):
                 frame += [self.memory.entry_mode == "merge"] * len(bank)
         codes = torch.tensor(codes, device=dev, dtype=torch.long).unsqueeze(0).expand(tok.shape[0], -1)
         frame = torch.tensor(frame, device=dev, dtype=torch.bool).unsqueeze(0).expand(tok.shape[0], -1)
-        return tok + self.mem_type(frame), mask, codes, info
+        marker = self.mem_type(frame)
+        if "bank_kind" in info and self.memory.entry_text:           # words of the video-text memory: no type marker
+            N = info["bank_kind"].shape[1]
+            words = torch.zeros(frame.shape, dtype=torch.bool, device=dev)
+            words[:, frame.shape[1] - N:] = info["bank_kind"] == 0
+            marker = marker.masked_fill(words.unsqueeze(-1), 0.0)
+        return tok + marker, mask, codes, info
+
+    @staticmethod
+    def entry_label(rel, dist):
+        """Words before a memory entry's frames: who signed it (relative to the current signer) and how long ago."""
+        who = "Partner" if int(rel) == 1 else "You"
+        d = int(dist)
+        when = "earlier in this turn" if d == 0 else ("1 turn ago" if d == 1 else f"{d} turns ago")
+        return f"{who}, {when}:"
+
+    def _entry_words(self, batch, rel, dist, mem_mask):
+        """video-text memory -> (ids, mask) (B, E, L) of the label before each entry's frames and of its English after
+        them: 'Partner, 14 turns ago:' [frames] ' Signed: "<English>"' + newline."""
+        B, E = mem_mask.shape
+        texts = batch.get("mem_texts") or [[] for _ in range(B)]
+        cap = self.memory.entry_text_max_tokens
+        pre, post = [], []
+        for b in range(B):
+            row = (list(texts[b]) + [""] * E)[:E]
+            for e in range(E):
+                pre.append(self.entry_label(rel[b, e], dist[b, e]) + " ")
+                eng = self.decoder.tok(row[e], add_special_tokens=False, truncation=True, max_length=cap).input_ids
+                post.append(' Signed: "' + self.decoder.tok.decode(eng) + '"\n')
+        dev = self.device
+
+        def ids(strings):
+            if not strings:
+                z = torch.zeros(B, E, 1, dtype=torch.long, device=dev)
+                return z, z.bool()
+            t = self.decoder.tok(strings, padding=True, add_special_tokens=False, return_tensors="pt")
+            return (t.input_ids.long().view(B, E, -1).to(dev), t.attention_mask.bool().view(B, E, -1).to(dev))
+        return ids(pre), ids(post)
+
+    def _words(self, text, B):
+        """A fixed phrase as decoder word embeddings (B, L, d) + mask, layout code WORDS."""
+        ids = self.decoder.tok(text, add_special_tokens=False, return_tensors="pt").input_ids.to(self.device)
+        x = self.decoder.embed()(ids).expand(B, -1, -1)
+        m = torch.ones(x.shape[:2], dtype=torch.bool, device=self.device)
+        return x, m, torch.full(m.shape, WORDS, device=self.device, dtype=torch.long)
 
     def mem_type(self, is_frame):
         """Type marker for memory positions: the memory marker, except where a memory token is an earlier FRAME
@@ -321,7 +369,12 @@ class Translator(nn.Module):
         if self.memory is not None:
             mt, mm, codes, info = self._memory(batch)
             parts.append((mt, mm, codes))
+        words = self.memory is not None and self.memory.entry_text
+        if words:                                                # video-text memory: the current clip is marked
+            parts.append(self._words("Now: ", v.shape[0]))
         parts.append((v, vm, torch.full(vm.shape, VIDEO, device=v.device, dtype=torch.long)))
+        if words:
+            parts.append(self._words("\nEnglish:", v.shape[0]))
         X = torch.cat([p[0].to(v.dtype) for p in parts], 1)       # memory tokens are fp32, video may be bf16
         M = torch.cat([p[1] for p in parts], 1)
         C = torch.cat([p[2] for p in parts], 1)

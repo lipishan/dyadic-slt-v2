@@ -53,6 +53,16 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Video-text memory built (user, 12:40 "Yes, go ahead" on the proposed format):** config
+  `dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen` (= the 2a frozen retrieval run, lr 1e-4, + `memory.entry_text`).
+  Input: [4 persistent] then per kept turn, farthest first: `Partner, 14 turns ago:` [frames] ` Signed: "<English>"`
+  (dist 0 = `earlier in this turn`, dist 1 = `1 turn ago`), then `Now:` [current clip] `English:`. Labels and English are
+  real Qwen words (frozen embeddings, English cut at 128 tokens); the learned self/partner and distance markers are
+  NOT used (the labels replace them, as in the approved format). Memory English: train = gold or 2a's prediction per
+  turn, 50/50, drawn at every step (`data.mem_texts_gold_share`, only the training dataset can get gold); valid and the
+  gap sets = 2a's prediction; test (`evaluate.py`, automatic for this memory) = the model's own translations, turn by
+  turn in waves (also used for the NLL passes; saved as `own_memory_text.csv`). The batch budget adds the words
+  (128 + 16 per kept turn + 8).
 - 2026-12-22 **Memory as video-text pairs (user, 12:09):** after the literature review (related-work point 18: video LLMs
   with memory feed history as interleaved video + text; the training target needs the memory), the user wants each
   earlier turn given as its video AND its English text. Details not decided yet (which text in training / at test,

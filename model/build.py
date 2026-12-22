@@ -13,7 +13,7 @@ from model.translator import Translator, build_tokenizer
 # memory + video + target tokens + fixed tokens, since Qwen reads them as one sequence (max undercounted by up to ~11%).
 DATA_DEFAULTS = dict(train=None, valid=None, test=None, features=None, memory_dir=None, mode="features",
                      max_seconds=None, valid_max_seconds=None, max_history=None, mem_texts=None,
-                     mem_texts_column=None, recon_texts=None, batch_size=16, max_tokens=None, batch_mem_frames=None, num_workers=4)
+                     mem_texts_column=None, mem_texts_gold_share=0.0, recon_texts=None, batch_size=16, max_tokens=None, batch_mem_frames=None, num_workers=4)
 
 
 def data_cfg(cfg, saved_run=False):
@@ -56,9 +56,14 @@ def uses_memory(cfg):
     return cfg.get("model", {}).get("memory") is not None
 
 
-def make_dataset(cfg, list_path, max_seconds=None, **kw):
+def make_dataset(cfg, list_path, max_seconds=None, train=False, **kw):
+    """train: the TRAINING dataset (only there can a memory entry carry its gold English: data.mem_texts_gold_share,
+    gold text from data.units); every other dataset gets predicted memory text only."""
     d = data_cfg(cfg, saved_run=True)
     mem_texts = read_texts(d["mem_texts"], d["mem_texts_column"]) if d["mem_texts"] else None
+    if train and d["mem_texts_gold_share"]:
+        kw.setdefault("gold_texts", read_texts(d["units"], "text"))
+        kw.setdefault("gold_share", d["mem_texts_gold_share"])
     if d["recon_texts"]:          # gold English of earlier units as a TRAINING TARGET only (model.recon_weight > 0);
         if mem_texts is not None:  # with memory content "video" it never enters the memory, so test stays video-only
             raise ValueError("set mem_texts or recon_texts, not both")
@@ -85,7 +90,11 @@ def memory_tokens(cfg, ds):
         if mode == "retrieve":       # the picks are made during training: count the raw nearest turns + the LARGEST
             fs = [sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index) for h in ds.history(i)]
             R = mem.get("raw_turns", 2)                              # k older turns (the most a batch can need)
-            out.append(sum(fs[:R]) + sum(sorted(fs[R:], reverse=True)[:mem.get("retrieve_k", 2)]))
+            n = sum(fs[:R]) + sum(sorted(fs[R:], reverse=True)[:mem.get("retrieve_k", 2)])
+            if mem.get("entry_text"):    # video-text memory: label + English words per kept turn (at most their cap)
+                kept = min(len(fs), R + mem.get("retrieve_k", 2))
+                n += kept * (mem.get("entry_text_max_tokens", 128) + 16) + 8  # + 'Now:' / 'English:' around the clip
+            out.append(n)
             continue
         for j, h in enumerate(ds.history(i)):                          # nearest first
             f = sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index)

@@ -197,7 +197,8 @@ class Memory(nn.Module):
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
-                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, **core_kw):
+                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, entry_text=False,
+                 entry_text_max_tokens=128, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -242,6 +243,12 @@ class Memory(nn.Module):
         # nearest turns with probability raw_drop, so its memory is only the retrieved older turns and the model must
         # use them. The picks are made first, with all turns (same picks as without the drop). Valid/test: no drop.
         self.raw_drop = raw_drop
+        # entry_text (user, 2026-12-22: video-text memory): each kept entry = [label words][its frames][its English],
+        # e.g. 'Partner, 14 turns ago:' [frames] ' Signed: "We moved to Austin."' - real decoder word embeddings (frozen),
+        # no type marker on the words; the learned self/partner and distance markers are NOT added (the labels say it)
+        self.entry_text, self.entry_text_max_tokens = entry_text, entry_text_max_tokens
+        if entry_text and (entry_mode != "retrieve" or text_embed is None):
+            raise ValueError("entry_text is built for entry_mode 'retrieve' and needs the decoder's word embedding")
         if raw_drop and entry_mode != "retrieve":
             raise ValueError("raw_drop is only built for entry_mode 'retrieve'")
         if entry_mode == "retrieve" and bank_cap:
@@ -425,7 +432,7 @@ class Memory(nn.Module):
             out.append(sorted(near + older))
         return out
 
-    def retrieve_entries(self, mem_mask, rel, dist, units, unit_entry, query_units, drop_raw=None):
+    def retrieve_entries(self, mem_mask, rel, dist, units, unit_entry, query_units, drop_raw=None, pre=None, post=None):
         """entry_mode retrieve -> dict as hybrid_entries: bank (B, N, d) farthest -> nearest, the kept entries' frames
         each (raw, + their own self/partner and distance markers); codes = rank of the kept entry (0 = nearest kept);
         entry_vectors / entry_mask over the E entries (only kept entries are real); picks (kept entry indices)."""
@@ -446,25 +453,43 @@ class Memory(nn.Module):
         if frames:
             X = torch.cat(frames, dim=1).float()                                   # (L, F, D)
             parts = list(torch.split(self.adapter(self.mix(X.unsqueeze(0)))[0], [f.shape[1] for f in frames]))
-        Lr = max([len(x) for x in parts] + [1])
+        seqs, kinds = [], []                                 # kind per position: 1 frame, 0 word (video-text memory)
+        if self.entry_text:
+            pre_e, post_e = self.text_embed(pre[0]).float(), self.text_embed(post[0]).float()   # (B, E, L, d)
+        i = 0
+        for b in range(B):
+            for e in picks[b]:
+                x, k = parts[i], [1] * len(parts[i])
+                i += 1
+                if self.entry_text:
+                    a, z = pre_e[b, e][pre[1][b, e]], post_e[b, e][post[1][b, e]]
+                    x = torch.cat([a, x, z])
+                    k = [0] * len(a) + k + [0] * len(z)
+                else:
+                    x = x + marker[b, e]
+                seqs.append(x)
+                kinds.append(k)
+        Lr = max([len(x) for x in seqs] + [1])
         raw = torch.zeros(B, S, Lr, d, device=dev)
         rmask = torch.zeros(B, S, Lr, dtype=torch.bool, device=dev)
+        rkind = torch.ones(B, S, Lr, dtype=torch.long, device=dev)
         keep = torch.zeros(B, E, dtype=torch.bool, device=dev)
         vec = torch.zeros(B, E, d, device=dev)
         i = 0
         for b in range(B):
             for j, e in enumerate(picks[b]):
-                x = parts[i] + marker[b, e]
-                i += 1
+                x = seqs[i]
                 raw[b, j, :len(x)] = x
                 rmask[b, j, :len(x)] = True
+                rkind[b, j, :len(x)] = torch.tensor(kinds[i], device=dev)
                 keep[b, e] = True
                 vec[b, e] = x.mean(0)
+                i += 1
         bank = raw.flip(1).reshape(B, -1, d)                 # farthest kept entry first, nearest next to the video
         bmask = rmask.flip(1).reshape(B, -1)
         codes = [j for j in range(S - 1, -1, -1) for _ in range(Lr)]
         return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[True] * (S * Lr), entry_vectors=vec,
-                    entry_mask=keep, picks=picks)
+                    entry_mask=keep, picks=picks, bank_kind=rkind.flip(1).reshape(B, -1))
 
     def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
                 unit_entry=None):
@@ -501,17 +526,17 @@ class Memory(nn.Module):
         return self.norm(v) * mem_mask[:, :, None, None], mem_mask.unsqueeze(-1).expand(-1, -1, K), attn
 
     def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
-                mem_units=None, mem_unit_entry=None, query_units=None, **_):
+                mem_units=None, mem_unit_entry=None, query_units=None, mem_pre=None, mem_post=None, **_):
         """The memory runs in fp32 with autocast switched off (bf16 autocast mixed fp32 and bf16 tensors inside the
         memory, 2026-12-16); only SHuBERT over the memory units keeps the caller's autocast (unit_layers)."""
         t = mem_mask.device.type
         self._amp = (torch.is_autocast_enabled(t), torch.get_autocast_dtype(t))
         with torch.autocast(t, enabled=False):
             return self._forward(mem_mask, rel, dist, None if mem is None else mem.float(), mem_piece_mask,
-                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry, query_units)
+                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry, query_units, mem_pre, mem_post)
 
     def _forward(self, mem_mask, rel, dist, mem, mem_piece_mask, mem_text_ids, mem_text_mask, mem_units,
-                 mem_unit_entry, query_units=None):
+                 mem_unit_entry, query_units=None, mem_pre=None, mem_post=None):
         B = mem_mask.shape[0]
         dev = mem_mask.device
         info = {}
@@ -528,10 +553,13 @@ class Memory(nn.Module):
                 drop = None
                 if self.training and self.raw_drop > 0:
                     drop = torch.rand(mem_mask.shape[0]) < self.raw_drop
-                hy = self.retrieve_entries(mem_mask, rel, dist, mem_units, mem_unit_entry.to(dev), query_units, drop)
+                if self.entry_text and (mem_pre is None or mem_post is None):
+                    raise ValueError("entry_text needs the label / English word ids (mem_pre, mem_post)")
+                hy = self.retrieve_entries(mem_mask, rel, dist, mem_units, mem_unit_entry.to(dev), query_units, drop,
+                                           mem_pre, mem_post)
                 v = hy["entry_vectors"]
                 info.update(piece_attn=None, entry_vectors=v, entry_mask=hy["entry_mask"], bank_codes=hy["codes"],
-                            bank_is_frame=hy["is_frame"], retrieved=hy["picks"])
+                            bank_is_frame=hy["is_frame"], retrieved=hy["picks"], bank_kind=hy["bank_kind"])
             elif self.entry_mode == "hybrid":
                 if mem_units is None:
                     raise ValueError("entry_mode 'hybrid' needs the stream files (memory read through SHuBERT)")

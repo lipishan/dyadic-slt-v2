@@ -197,12 +197,15 @@ def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
 
 
 @torch.no_grad()
-def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, label="translate", batch=None):
-    ds = make_dataset(cfg, None, items=items)
+def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, label="translate", batch=None,
+                  quiet=False, **ds_kw):
+    ds = make_dataset(cfg, None, items=items, **ds_kw)
     short = [i for i in range(len(ds)) if float(ds.items[i]["end"]) - float(ds.items[i]["start"]) <= window]
     short_set = set(short)
     long = [i for i in range(len(ds)) if i not in short_set]
     out, prog = {}, Progress(len(ds), label)
+    if quiet:
+        prog.step = lambda k=1: None
     sub = torch.utils.data.Subset(ds, short)
     sub.frames = lambda j: ds.frames(short[j])
     loader = make_loader(cfg, sub, shuffle=False, **(batch or {}))
@@ -217,6 +220,54 @@ def translate_all(model, cfg, items, device, window, body_dir, k_pieces, beams, 
         out[ds.items[i]["id"]] = dict(hyp=h, pieces=n, forced=f)
         prog.step()
     return out
+
+
+def conversation_items(cfg, split, index):
+    """Every unit (target or memory only) of the conversations of `split` that has a stream file, with its causal
+    history built as in data/build_lists.py (same units table, same rule) -> items in time order."""
+    from data.build_lists import history_for, turns_of
+    d = data_cfg(cfg, saved_run=True)
+    rows = [r for r in csv.DictReader(open(d["units"], encoding="utf-8"))]
+    vids = {r["video"] for r in rows if r["split"] == split}
+    by = {}
+    for r in rows:
+        if r["video"] in vids:
+            by.setdefault(r["video"], []).append(dict(r, lines=r["id"][len(r["video"]) + 2:]))  # unit_id(video, lines) = id
+    items = []
+    for v, us in sorted(by.items()):
+        turns = turns_of(us)
+        for u in sorted(us, key=lambda u: float(u["start"])):
+            if u["id"] in index:
+                items.append(dict(id=u["id"], video=v, signer=u["signer"], turn_id=u["turn_id"],
+                                  start=float(u["start"]), end=float(u["end"]), text=u["text"],
+                                  history=history_for(u, turns, us)))
+    return items
+
+
+@torch.no_grad()
+def translate_in_order(model, cfg, items, index, device, window, body_dir, k_pieces, beams, batch=None):
+    """Video-text memory at test (user, 2026-12-22 12:39): each conversation is translated in time order and every
+    earlier unit's English in the memory is the model's OWN translation of it (as in real use; never gold or another
+    model's). A unit is translated once all units in its memory are translated (they ended before it started, so
+    this always finishes); ready units of all conversations go together in one wave. -> {id: dict(hyp, ...)}."""
+    cap = data_cfg(cfg, saved_run=True)["max_history"]
+    need = {r["id"]: {u for h in (r["history"][:cap] if cap else r["history"]) for u in h["units"] if u in index}
+            for r in items}
+    done, pending, wave = {}, list(items), 0
+    prog = Progress(len(items), "translate turn by turn")
+    while pending:
+        ready = [r for r in pending if need[r["id"]] <= done.keys()]
+        if not ready:
+            raise SystemExit("turn-by-turn translation is stuck: a memory unit is never translated")
+        own = {u: x["hyp"] for u, x in done.items()}
+        done.update(translate_all(model, cfg, ready, device, window, body_dir, k_pieces, beams, batch=batch,
+                                  quiet=True, mem_texts=own))
+        ids = {r["id"] for r in ready}
+        pending = [r for r in pending if r["id"] not in ids]
+        wave += 1
+        prog.step(len(ready))
+    print(f"  turn by turn: {len(items)} units in {wave} waves", flush=True)
+    return done
 
 
 def all_units_items(cfg):
@@ -322,16 +373,36 @@ def main(argv=None):
           f"memory: {'yes' if mem else 'no'}", flush=True)
 
     sb = score_batch
-    real = score_pass(model, cfg, nll_items, device, "NLL real", want_tokens=a.tokens, want_info=mem, batch=sb)
-    swapvid = score_pass(model, cfg, nll_items, device, "NLL swapped video", swap_video=True, batch=sb)
+    text_mem = mem and model.memory.entry_text
+    tx = {}
+    if text_mem:      # video-text memory: memory English = the model's own translations, turn by turn (all passes)
+        if a.no_translate or a.list or a.memory_from != "all" or a.hide_streams:
+            raise SystemExit("video-text memory: own translations are needed (no --no_translate); --list, "
+                             "--memory_from and --hide_streams are not built for it yet")
+        conv = conversation_items(cfg, a.split, index)
+        print(f"video-text memory: {len(conv)} units of the {a.split} conversations translated turn by turn; "
+              f"memory English = the model's own translations", flush=True)
+        own = translate_in_order(model, cfg, conv, index, device, a.window_seconds, a.body_dir, a.k, a.beams,
+                                 batch=tr_batch)
+        tx = dict(mem_texts={u: x["hyp"] for u, x in own.items()})
+        with open(os.path.join(out, "own_memory_text.csv"), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["id", "hyp"])
+            for r in conv:
+                w.writerow([r["id"], own[r["id"]]["hyp"]])
+    real = score_pass(model, cfg, nll_items, device, "NLL real", want_tokens=a.tokens, want_info=mem, batch=sb, **tx)
+    swapvid = score_pass(model, cfg, nll_items, device, "NLL swapped video", swap_video=True, batch=sb, **tx)
     nomem = swapmem = {}
     if mem:
         nomem = score_pass(model, cfg, nll_items, device, "NLL no memory", want_tokens=a.tokens, memory=False,
                            batch=sb)
         swapmem = score_pass(model, cfg, nll_items, device, "NLL swapped memory", want_tokens=a.tokens,
-                             swap_memory=True, batch=sb)
-    tr = {} if a.no_translate else translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k,
-                                                 a.beams, batch=tr_batch)
+                             swap_memory=True, batch=sb, **tx)
+    if text_mem:
+        tr = {r["id"]: own[r["id"]] for r in items}
+    else:
+        tr = {} if a.no_translate else translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k,
+                                                     a.beams, batch=tr_batch)
 
     fields = ["id", "video", "ref", "hyp", "seconds", "n_entries", "pieces", "forced_cuts", "ntok", "logp",
               "logp_nomem", "logp_swapmem", "logp_swapvid"]
@@ -388,6 +459,7 @@ def main(argv=None):
         model.memory.bank_cap = old
     tot = lambda dct: -sum(x["logp"] for x in dct.values()) / max(sum(x["ntok"] for x in dct.values()), 1)
     summ = dict(run=a.run, split=a.split, targets=len(items), no_features_left_out=len(no_feat),
+                memory_text="own translations, turn by turn" if text_mem else None,
                 hide_streams=list(a.hide_streams), memory_from=a.memory_from,
                 nll_targets=len(nll_items), nll=tot(real),
                 nll_swapvid=tot(swapvid), video_gap=tot(swapvid) - tot(real))
