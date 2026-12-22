@@ -57,6 +57,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   with memory feed history as interleaved video + text; the training target needs the memory), the user wants each
   earlier turn given as its video AND its English text. Details not decided yet (which text in training / at test,
   which turns, format). SCOPE (AAAI 2025, dialogue SLT, text context, CSL) is the closest prior work: tracker updated.
+  Details (user, 12:16): (1) training text = mix of gold and predicted English (as Jang et al. 2025, 50/50); test =
+  predicted only; (3) the same memory turns as now (2 nearest + 2 retrieved), each as video + its English, nothing
+  more (video-text is what sets ECHO apart from text-context work); (4) with text labels (who signed, how long ago,
+  the current clip marked). Open: (2) where the predicted English comes from.
 - 2026-12-21 **lr 3e-5 run stopped, nearest-turn dropout run next (user, 22:39):** in `..._lr3e-5_qwen` valid NLL kept
   rising slowly (numbers to be pasted); the user stops it and starts `..._rawdrop0.5_qwen` (lr 1e-4). The 1e-5 run is
   not started for now.
