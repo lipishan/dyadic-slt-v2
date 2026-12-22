@@ -204,3 +204,34 @@ def test_lr_tuning_configs_change_only_the_learning_rate(lr):
     assert {k: v for k, v in c["train"].items() if k not in ("lr", "lr_decoder")} == \
            {k: v for k, v in r["train"].items() if k not in ("lr", "lr_decoder")}
     assert c["model"] == r["model"] and c["data"] == r["data"] and c["name"] == f"{b}_lr{lr}_qwen"
+
+
+def test_raw_drop_keeps_only_the_retrieved_turns_in_training_and_nothing_changes_at_eval(tmp_path):
+    ds = dataset(tmp_path)
+    b = collate([ds[0], ds[1]])
+    m = model("qwen", raw_drop=1.0)
+    ref = model("qwen")
+    with torch.no_grad():
+        info_eval = m.prefix(b)[3]                                   # eval mode: no drop
+        assert info_eval["retrieved"] == ref.prefix(b)[3]["retrieved"]
+        assert info_eval["retrieved"][0][:2] == [0, 1]
+        m.train()
+        m.video.streams.drop.p = 0.0
+        info = m.prefix(b)[3]
+    assert info["retrieved"][0] == [e for e in info_eval["retrieved"][0] if e >= 2]   # same picks, nearest dropped
+    assert len(info["retrieved"][0]) == 2 and info["retrieved"][1] == []             # D__3 has no older turns
+    assert int(info["entry_mask"][0].sum()) == 2
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(b)
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"]) and m.memory.merge_dist.weight.grad.abs().sum() > 0
+
+
+def test_raw_drop_config():
+    from model.config import load_config
+    base = "dyadic_retrieval_raw2_k2_from2a_frozenshubert"
+    c = load_config(os.path.join(HERE, "..", "configs", f"{base}_rawdrop0.5_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
+    assert c["model"]["memory"]["raw_drop"] == 0.5
+    assert {k: v for k, v in c["model"]["memory"].items() if k != "raw_drop"} == r["model"]["memory"]
+    assert c["train"] == r["train"] and c["data"] == r["data"] and c["model"]["freeze_shubert"] is True

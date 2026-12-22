@@ -1,0 +1,8 @@
+# Nearest-turn dropout (user, 2026-12-21 21:36-21:38; the user's "active = 0" idea): as dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen (2a start, SHuBERT
+# frozen, lr 1e-4), but in TRAINING each target loses BOTH nearest turns with probability 0.5 (value suggested by
+# Claude when asked), so half the targets see only the 2 retrieved older turns and the model must use them.
+# Validation and test always see the normal memory (2 nearest + 2 retrieved), so the gaps compare with earlier runs.
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+model:
+  memory:
+    raw_drop: 0.5

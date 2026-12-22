@@ -197,7 +197,7 @@ class Memory(nn.Module):
                  max_dist=64, content="video", text_embed=None, text_dim=None, entry_dropout=0.0, encoder=None,
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
-                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, **core_kw):
+                 compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -238,6 +238,12 @@ class Memory(nn.Module):
             raise ValueError(f"unknown compressor_input {compressor_input}")
         self.compressor_input = compressor_input
         self.retrieve_k, self.retrieve_window, self.retrieve_signer_mean = retrieve_k, retrieve_window, retrieve_signer_mean
+        # raw_drop (user, 2026-12-21: "active = 0" sometimes): in TRAINING, each target loses BOTH of its raw_turns
+        # nearest turns with probability raw_drop, so its memory is only the retrieved older turns and the model must
+        # use them. The picks are made first, with all turns (same picks as without the drop). Valid/test: no drop.
+        self.raw_drop = raw_drop
+        if raw_drop and entry_mode != "retrieve":
+            raise ValueError("raw_drop is only built for entry_mode 'retrieve'")
         if entry_mode == "retrieve" and bank_cap:
             raise ValueError("entry_mode 'retrieve' keeps raw_turns + retrieve_k entries; bank_cap is not used")
         if entry_mode == "hybrid":
@@ -419,7 +425,7 @@ class Memory(nn.Module):
             out.append(sorted(near + older))
         return out
 
-    def retrieve_entries(self, mem_mask, rel, dist, units, unit_entry, query_units):
+    def retrieve_entries(self, mem_mask, rel, dist, units, unit_entry, query_units, drop_raw=None):
         """entry_mode retrieve -> dict as hybrid_entries: bank (B, N, d) farthest -> nearest, the kept entries' frames
         each (raw, + their own self/partner and distance markers); codes = rank of the kept entry (0 = nearest kept);
         entry_vectors / entry_mask over the E entries (only kept entries are real); picks (kept entry indices)."""
@@ -430,6 +436,8 @@ class Memory(nn.Module):
         q_layers = self.unit_layers(query_units)
         picks = self.retrieve_picks(mem_mask, rel, [l.float().mean(0) for l in layers], unit_entry,
                                     [l.float().mean(0) for l in q_layers])
+        if drop_raw is not None:                         # raw_drop: these targets keep only their retrieved older turns
+            picks = [[e for e in p if e >= self.raw_turns] if d else p for p, d in zip(picks, drop_raw.tolist())]
         marker = self.merge_rel(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
         S = max([len(p) for p in picks] + [1])
         chosen = [(b, e) for b in range(B) for e in picks[b]]
@@ -517,7 +525,10 @@ class Memory(nn.Module):
             if self.entry_mode == "retrieve":
                 if mem_units is None or query_units is None:
                     raise ValueError("entry_mode 'retrieve' needs the stream files (memory and clip read through SHuBERT)")
-                hy = self.retrieve_entries(mem_mask, rel, dist, mem_units, mem_unit_entry.to(dev), query_units)
+                drop = None
+                if self.training and self.raw_drop > 0:
+                    drop = torch.rand(mem_mask.shape[0]) < self.raw_drop
+                hy = self.retrieve_entries(mem_mask, rel, dist, mem_units, mem_unit_entry.to(dev), query_units, drop)
                 v = hy["entry_vectors"]
                 info.update(piece_attn=None, entry_vectors=v, entry_mask=hy["entry_mask"], bank_codes=hy["codes"],
                             bank_is_frame=hy["is_frame"], retrieved=hy["picks"])

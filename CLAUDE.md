@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-21 **Nearest-turn dropout (user, 21:36-21:38; the user's "active = 0" idea):** `memory.raw_drop` (retrieve
+  mode): in training each target loses BOTH nearest turns with probability p, keeping only its 2 retrieved older turns
+  (picks made first with all turns); valid/test never drop. Config `dyadic_retrieval_raw2_k2_from2a_frozenshubert_
+  rawdrop0.5_qwen`: base = the 2a frozen retrieval run (lr 1e-4, user: "the best"), p 0.5 (suggested by Claude when the
+  user asked). Why (literature, discussed 21:33-21:36): context-aware MT models often ignore context; hiding part of
+  the input forces its use (Fernandes et al. 2021); also the first backup recorded 2026-12-20.
 - 2026-12-21 **Tuning = learning rate only (user, 20:50):** the other settings (adapter / LoRA dropout, LoRA rank,
   memory-turn dropout) are not tuned. Configs `dyadic_retrieval_raw2_k2_from2a_frozenshubert_lr3e-5_qwen` and
   `..._lr1e-5_qwen`: lr and lr_decoder 3e-5 / 1e-5 instead of 1e-4, all else as the 2a frozen run. Run after the
