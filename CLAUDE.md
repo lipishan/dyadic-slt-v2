@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Ranking loss for older turns (user, 16:32-16:35; related-work point 19a, Jean & Cho 2019):** settings agreed:
+  per training target with older turns, score the reference with the real memory and with a wrong memory where ONLY the
+  2 retrieved older turns are replaced by 2 random other older turns of the SAME conversation (not the retrieved ones;
+  nearest 2 stay real); score = mean log-prob per reference token; extra loss = 1.0 * max(0, 0.05 - (real - wrong));
+  targets without older turns get no extra loss; with video-text memory the swapped turns' English is swapped too.
+  Costs a second Qwen pass per step (~40-45 min per epoch). Added to whichever of `..._frozenadapter_qwen` and
+  `..._videotext_qwen` does better (results first). Not built yet.
 - 2026-12-22 **Run order (user, 16:23):** `..._frozenadapter_qwen` first, then `..._videotext_qwen`.
 - 2026-12-22 **Layer mix + adapter frozen too (user, 16:21):** `freeze_shubert` froze only SHuBERT; the layer mix and the
   adapter (shared by clip and memory frames) kept training in the 1.959 and rawdrop0.5 runs. New flag `model.freeze_adapter`
