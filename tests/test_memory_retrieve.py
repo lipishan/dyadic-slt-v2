@@ -234,7 +234,7 @@ def test_raw_drop_config():
     r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
     assert c["model"]["memory"]["raw_drop"] == 0.5
     assert {k: v for k, v in c["model"]["memory"].items() if k != "raw_drop"} == r["model"]["memory"]
-    assert c["train"] == r["train"] and c["data"] == r["data"] and c["model"]["freeze_shubert"] is True
+    assert {k: v for k, v in c["train"].items() if k != "patience"} == {k: v for k, v in r["train"].items() if k != "patience"} and c["data"] == r["data"] and c["model"]["freeze_shubert"] is True
 
 
 # ---------------------------------------------------------------- video-text memory (user, 2026-12-22)
@@ -349,7 +349,7 @@ def test_video_text_config():
     assert {k: v for k, v in c["model"]["memory"].items() if k not in new} == r["model"]["memory"]
     assert c["data"]["mem_texts"] == "data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv"
     assert c["data"]["mem_texts_gold_share"] == 0.5 and c["data"]["mem_texts_column"] == "hyp"
-    assert c["train"] == r["train"] and c["model"]["freeze_shubert"] is True
+    assert {k: v for k, v in c["train"].items() if k != "patience"} == {k: v for k, v in r["train"].items() if k != "patience"} and c["model"]["freeze_shubert"] is True
 
 
 def test_batch_budget_adds_the_memory_words(tmp_path):
@@ -389,7 +389,7 @@ def test_frozen_adapter_config():
     r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
     assert c["model"]["freeze_adapter"] is True and c["model"]["freeze_shubert"] is True
     assert {k: v for k, v in c["model"].items() if k != "freeze_adapter"} == r["model"]
-    assert c["train"] == r["train"] and c["data"] == r["data"]
+    assert {k: v for k, v in c["train"].items() if k != "patience"} == {k: v for k, v in r["train"].items() if k != "patience"} and c["data"] == r["data"]
 
 
 def test_matched_nomem_baseline_differs_from_the_best_memory_run_only_in_memory():
@@ -398,6 +398,13 @@ def test_matched_nomem_baseline_differs_from_the_best_memory_run_only_in_memory(
     r = load_config(os.path.join(HERE, "..", "configs", "dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml"))
     assert c["model"].get("memory") in (None, False) and c["model"]["freeze_shubert"] is True
     assert {k: v for k, v in c["model"].items() if k != "memory"} == {k: v for k, v in r["model"].items() if k != "memory"}
-    assert c["train"] == r["train"]
+    assert {k: v for k, v in c["train"].items() if k != "patience"} == {k: v for k, v in r["train"].items() if k != "patience"}
     assert {k: v for k, v in c["data"].items() if k != "batch_mem_frames"} == \
         {k: v for k, v in r["data"].items() if k != "batch_mem_frames"}
+
+
+def test_new_stage3_runs_stop_after_3_bad_validations():
+    from model.config import load_config
+    for n in ("dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen",
+              "dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen", "dyadic_nomem_from2a_frozenshubert_qwen"):
+        assert load_config(os.path.join(HERE, "..", "configs", f"{n}.yaml"))["train"]["patience"] == 3, n

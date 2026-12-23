@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Patience 3 for the new stage-3 runs (user, 21:32):** `..._frozenadapter_qwen`, `..._videotext_qwen` and
+  `dyadic_nomem_from2a_frozenshubert_qwen` stop after 3 validations without improvement (recipe_stage3 keeps 5 for the
+  older configs). The 1.959 and rawdrop0.5 runs were both best at epoch 1, so 3 would have picked the same `best`.
 - 2026-12-22 **Matched no-memory baseline (user, 16:58):** RQ1 baseline = the best memory run with memory OFF (same start,
   freezing, recipe, data). Run order: the memory runs first (frozenadapter, videotext, then the ranking loss on the
   better one), then this baseline matched to the final best memory run. Config `dyadic_nomem_from2a_frozenshubert_qwen`
