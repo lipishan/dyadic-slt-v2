@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **2a's predicted English is at `runs/stage2a_openasl_qwen_s1/pred.csv` (user moved it, 23:41):** the video-text
+  config reads it from there (was `data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv`).
 - 2026-12-22 **Patience 3 for the new stage-3 runs (user, 21:32):** `..._frozenadapter_qwen`, `..._videotext_qwen` and
   `dyadic_nomem_from2a_frozenshubert_qwen` stop after 3 validations without improvement (recipe_stage3 keeps 5 for the
   older configs). The 1.959 and rawdrop0.5 runs were both best at epoch 1, so 3 would have picked the same `best`.

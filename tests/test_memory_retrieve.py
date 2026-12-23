@@ -347,7 +347,7 @@ def test_video_text_config():
     new = ("entry_text", "entry_text_max_tokens")
     assert c["model"]["memory"]["entry_text"] is True
     assert {k: v for k, v in c["model"]["memory"].items() if k not in new} == r["model"]["memory"]
-    assert c["data"]["mem_texts"] == "data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv"
+    assert c["data"]["mem_texts"] == "runs/stage2a_openasl_qwen_s1/pred.csv"
     assert c["data"]["mem_texts_gold_share"] == 0.5 and c["data"]["mem_texts_column"] == "hyp"
     assert {k: v for k, v in c["train"].items() if k != "patience"} == {k: v for k, v in r["train"].items() if k != "patience"} and c["model"]["freeze_shubert"] is True
 
