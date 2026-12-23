@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **ICAE-style memory under discussion (user, 17:36-17:40):** Qwen + its own encoder LoRA + k learned memory
+  tokens appended after an older turn's frames -> k memory slots per turn; step 2 pretrains the slots (decoder sees only
+  the slots, writes that turn's English); step 3 uses the slots as memory for dyadic translation. Decided: **k = 8**;
+  no YouTube-ASL in step 2 (too slow). Open: step-2 data (OpenASL proposed), encoder frozen or trained in step 3,
+  older turns (all as slots or retrieval). Not built.
 - 2026-12-23 **Result: test split by tag, memory (1.959) vs no memory (17:29)** (B-A [95% CI]; with tag / without):
   reuses_candidate (365 / 365): BLEU-4 +0.49 [-0.05, +1.01] / -0.25 [-1.19, +0.55]; chrF +0.47 / -0.16; ROUGE-L +1.30
   [+0.52, +2.02] / +0.47 [-0.58, +1.22]; BLEURT +0.02 / +0.01; NLL/word -0.08 / -0.07. answers_partner (230 / 500):
