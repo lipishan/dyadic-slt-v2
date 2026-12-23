@@ -53,6 +53,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **No "twin" or other jargon (user, 12:15):** say it explicitly, e.g. "the OpenASL model trained without
+  memory" (the old "2b twin" = `stage2b_openasl_twin_qwen`, OpenASL single + multi-sentence, memory off).
+- 2026-12-23 **Result `..._frozenadapter_rank_qwen` (ranking loss, 12:15; 892 steps per epoch, ~45 min per epoch):** epoch 1:
+  valid 1.993, older_gap +0.059, older_swap_gap 0.033, far_gap +0.067, memory_gap 0.190, rank 0.067. Epoch 2 (best): train
+  nll 1.735, valid_nll 1.982, video_gap 1.562, memory_gap 0.220, older_gap +0.050, older_swap_gap 0.038, far_gap +0.057,
+  far_swap_gap 0.050, train_rank_loss 0.024. Epochs 3-5: valid 2.079, 2.129, 2.271; older_gap +0.031, +0.004, -0.024;
+  rank 0.013, 0.008, 0.006; stopped after epoch 5 (patience 3). Vs the frozen-adapter run (best epoch 1): valid 1.982 vs
+  1.967; older_gap +0.050 vs +0.006 (about 8x), far_gap +0.057 vs +0.007; older_swap_gap 0.038 vs 0.032 (about the same).
 - 2026-12-22 **Ranking-loss run: gradient checkpointing ON for Qwen (user, 23:56, option A):** memory check without it peaked
   at 94% on the longest clip (cost 25,008, alone in its batch; both passes held for the backward); lowering max_tokens
   cannot split a 1-clip batch; option B (lower max_seconds) rejected because it changes the training data. Only
