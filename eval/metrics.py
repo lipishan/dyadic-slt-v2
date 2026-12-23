@@ -59,10 +59,19 @@ def bleurt_scores(eval_dir, ids, hyps, refs, hyp_col, batch=32, checkpoint="luca
     return np.array(out)
 
 
-def load_system(dirs, hyp_col, where, bleurt):
-    """-> list (seeds) of per-unit arrays, aligned on the ids of the first dir."""
+def load_system(dirs, hyp_col, where, bleurt, tags=None):
+    """-> list (seeds) of per-unit arrays, aligned on the ids of the first dir. With `tags` (tags.csv of
+    data/make_tags.py), its 0/1 tag columns can be used in `where`, e.g. "answers_partner == 1"."""
     frames = [pd.read_csv(os.path.join(d, "units.csv"), keep_default_na=False) for d in dirs]
     base = frames[0]
+    if tags:
+        t = pd.read_csv(tags, keep_default_na=False)
+        cols = [c for c in t.columns if c != "id" and c not in base.columns]
+        t = t[["id"] + cols]
+        for c in cols:
+            t[c] = pd.to_numeric(t[c], errors="coerce").fillna(0).astype(int)
+        base = base.merge(t, on="id", how="left")
+        base[cols] = base[cols].fillna(0).astype(int)              # a target without tags has none of them
     if where:
         base = base.query(where)
     ids = base["id"].tolist()
@@ -108,12 +117,13 @@ def main(argv=None):
     ap.add_argument("--a", nargs="+", required=True, help="eval dirs of system A (seeds)")
     ap.add_argument("--b", nargs="+", help="eval dirs of system B (paired comparison b - a)")
     ap.add_argument("--hyp_col", default="hyp")
-    ap.add_argument("--where", default=None)
+    ap.add_argument("--where", default=None, help='subset of targets, e.g. "answers_partner == 1" (with --tags)')
+    ap.add_argument("--tags", default=None, help="tags.csv of data/make_tags.py, to use its tags in --where")
     ap.add_argument("--bleurt", action="store_true")
     ap.add_argument("--n", type=int, default=1000, help="bootstrap resamples")
     ap.add_argument("--json")
     a = ap.parse_args(argv)
-    ids, videos, A = load_system(a.a, a.hyp_col, a.where, a.bleurt)
+    ids, videos, A = load_system(a.a, a.hyp_col, a.where, a.bleurt, a.tags)
     metrics = list(CORPUS) + ["ROUGE-L"] + (["BLEURT"] if a.bleurt else []) + ["NLL", "NLL/word"]
     D = draws(videos, a.n)
     alli = np.arange(len(ids))

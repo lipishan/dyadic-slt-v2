@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Test split by context-dependent targets (user, 17:12, "we can try"):** memory vs no memory on the test
+  targets with each RQ2 tag (answers_partner, backchannel, overlaps_partner, ...) and without it, same metrics and
+  conversation bootstrap. `eval/metrics.py --tags tags.csv --where "<tag> == 1"`. An analysis (RQ2-C), not an ablation.
 - 2026-12-23 **MAIN RESULT, dyadic TEST (one-time), memory (1.959 run) vs no memory, 14:13** (730 targets, 28 conversations;
   A = no memory, B = memory, B-A [95% CI], P(B better)): BLEU-1 47.13 / 47.48 / +0.35 [-0.29, +1.01] 0.85; BLEU-2 31.16 /
   31.49 / +0.33 [-0.30, +0.91] 0.86; BLEU-3 21.79 / 22.13 / +0.34 [-0.19, +0.86] 0.89; BLEU-4 15.86 / 16.15 / +0.30

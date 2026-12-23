@@ -302,3 +302,21 @@ def test_translate_in_order_uses_the_models_own_earlier_translations(monkeypatch
     assert [w for w, _ in seen] == [["A1", "B1"], ["A2", "B2"], ["A3"]]
     assert seen[0][1] == {} and seen[2][1] == {"A1": "own A1", "A2": "own A2", "B1": "own B1", "B2": "own B2"}
     assert out["A3"]["hyp"] == "own A3" and len(out) == 5
+
+
+def test_metrics_subset_by_tag(tmp_path):
+    """--tags + --where scores only the tagged targets (paired, same ids in A and B)."""
+    import pandas as pd
+    from eval import metrics
+    rows = [dict(id=f"v{v}__{i}", video=f"v{v}", ref="a b c d", hyp="a b c d" if i % 2 else "x y", logp=-4.0, ntok=4)
+            for v in range(3) for i in range(4)]
+    for name in ("A", "B"):
+        os.makedirs(tmp_path / name)
+        pd.DataFrame(rows).to_csv(tmp_path / name / "units.csv", index=False)
+    pd.DataFrame([dict(id=r["id"], answers_partner=int(r["id"][-1]) % 2) for r in rows]).to_csv(tmp_path / "t.csv",
+                                                                                                 index=False)
+    res = metrics.main(["--a", str(tmp_path / "A"), "--b", str(tmp_path / "B"), "--tags", str(tmp_path / "t.csv"),
+                        "--where", "answers_partner == 1", "--n", "20", "--json", str(tmp_path / "r.json")])
+    import json
+    r = json.load(open(tmp_path / "r.json"))
+    assert r["units"] == 6 and abs(r["metrics"]["chrF"]["a"] - 100.0) < 1e-6 and r["metrics"]["chrF"]["diff"] == 0
