@@ -53,6 +53,17 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **ICAE-style memory slots approved and built (user, 17:43: "let's try this one"; results by the morning):**
+  data = OpenASL + dyadic train (valid = OpenASL valid + dyadic valid); encoder frozen in step 3; ALL older turns as
+  slots + the 2 nearest turns raw (Claude's suggestions of 17:40, approved). Step 2 `slots_pretrain_openasl_dyadic_from2a_qwen`
+  (lists: `data/build_slot_lists.py` -> data-bin/slots/): encoder = own copy of Qwen3-1.7B (frozen) + own LoRA r16 +
+  8 memory tokens after the clip's video tokens; slots = last hidden states (after the final norm) at those 8 positions;
+  the 2a decoder (frozen, with SHuBERT / layer mix / adapter) reads ONLY the 8 slots and writes the clip's English;
+  trained: encoder LoRA + memory tokens. Step 3 `dyadic_slots_raw2_from2a_frozenshubert_qwen` = the 1.959 run with
+  entry_mode `slots`: 2 nearest turns raw, every older turn = 8 saved slots per unit (`features/make_slots.py`), no
+  type marker on slots, zero-init self/partner + distance markers. Details set by Claude while building (to confirm):
+  encoder LoRA starts as 2a's LoRA; rebuild objective only (no continuation objective); step-2 recipe = stage-2
+  recipe (lr 1e-4, label smoothing 0.2) with 2 epochs, 500 warmup steps, patience 1; slots per unit.
 - 2026-12-23 **ICAE-style memory under discussion (user, 17:36-17:40):** Qwen + its own encoder LoRA + k learned memory
   tokens appended after an older turn's frames -> k memory slots per turn; step 2 pretrains the slots (decoder sees only
   the slots, writes that turn's English); step 3 uses the slots as memory for dyadic translation. Decided: **k = 8**;

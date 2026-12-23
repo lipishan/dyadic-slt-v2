@@ -26,6 +26,8 @@ state reads the mean of a turn's K vectors.
 Output: tokens (B, N, d_model), mask (B, N) in the order [persistent][state][bank, farthest -> nearest], and info:
 piece_attn (B, E, P), surprise (B, E; titans core), entry_vectors (B, E, d) - all nearest first, for the analyses.
 """
+import os
+
 import torch
 import torch.nn as nn
 
@@ -198,7 +200,7 @@ class Memory(nn.Module):
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
                  compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, entry_text=False,
-                 entry_text_max_tokens=128, **core_kw):
+                 entry_text_max_tokens=128, slots_file=None, slot_tokens=8, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -226,7 +228,12 @@ class Memory(nn.Module):
         # turn, after subtracting each signer's mean (retrieve_signer_mean; worked out from the target's own earlier
         # turns, so no later unit is used). Picking gets no gradient; the picked turns go through the layer mix and
         # adapter as every raw turn.
-        if entry_mode not in ("pool", "merge", "hybrid", "retrieve"):
+        # entry_mode "slots" (user, 2026-12-23, ICAE-style): the raw_turns nearest turns as raw frames (as retrieve, through
+        # the current SHuBERT, layer mix and adapter); EVERY older turn as the saved memory slots of its units
+        # (slot_tokens per unit, features/make_slots.py, read from slots_file), oldest first, each with its own
+        # zero-initialised self/partner and distance markers; no type marker on the slots (the decoder read them
+        # without one in step 2). The slots are fixed (the encoder is frozen in step 3).
+        if entry_mode not in ("pool", "merge", "hybrid", "retrieve", "slots"):
             raise ValueError(f"unknown entry_mode {entry_mode}")
         if entry_mode != "pool" and content != "video":
             raise ValueError(f"entry_mode '{entry_mode}' is for video memory only")
@@ -258,7 +265,10 @@ class Memory(nn.Module):
             d_in = adapter.net[0].normalized_shape[0] if enc else d_model        # 768 = SHuBERT width
             self.compressor = FrameCompressor(d_in, compressor_dim, compress_tokens, compressor_layers,
                                               core_kw.get("mamba_d_state", 16), compressor_impl, bimba=enc)
-        if entry_mode in ("merge", "hybrid", "retrieve"):
+        if entry_mode == "slots" and not slots_file:
+            raise ValueError("entry_mode 'slots' needs slots_file (features/make_slots.py)")
+        self.slots_file, self.slot_tokens, self._slot_bank, self.slots_missing = slots_file, slot_tokens, None, 0
+        if entry_mode in ("merge", "hybrid", "retrieve", "slots"):
             self.merge_rel = nn.Embedding(2, d_model)
             self.merge_dist = nn.Embedding(max_dist, d_model)
             nn.init.zeros_(self.merge_rel.weight)
@@ -497,6 +507,68 @@ class Memory(nn.Module):
         return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[True] * (S * Lr), entry_vectors=vec,
                     entry_mask=keep, picks=picks, bank_kind=rkind.flip(1).reshape(B, -1))
 
+    def slot_bank(self):
+        """{unit id: (slot_tokens, d) slots}, read once from slots_file."""
+        if self._slot_bank is None:
+            bank = torch.load(self.slots_file, map_location="cpu", weights_only=False)
+            if bank.get("__fake__") and os.environ.get("ECHO_ALLOW_FAKE_SLOTS") != "1":
+                raise SystemExit(f"{self.slots_file} holds RANDOM slots (make_slots.py --fake, for the GPU memory check "
+                                 f"only): run features/make_slots.py on the step-2 run first")
+            object.__setattr__(self, "_slot_bank", bank)
+        return self._slot_bank
+
+    def slots_entries(self, mem_mask, rel, dist, units, unit_entry, unit_ids):
+        """entry_mode slots -> dict as hybrid_entries: bank (B, N, d) farthest -> nearest [older entries: the slots of
+        their units][nearest raw_turns entries: their frames]; codes / is_frame / bank_kind (0 slot, 1 frame) per bank
+        position; entry_vectors (B, E, d) (mean of an entry's tokens) and entry_mask (entries with any token)."""
+        B, E = mem_mask.shape
+        dev, d = mem_mask.device, self.d_model
+        R = min(self.raw_turns, E)
+        marker = self.merge_rel(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
+        ent = unit_entry.tolist()
+        real = mem_mask.tolist()
+        raw_i = [i for i, slot in enumerate(ent) if slot % E < R and real[slot // E][slot % E]]
+        toks = {}                                                  # entry slot -> list of token tensors, time order
+        if raw_i:
+            layers = self.unit_layers([units[i] for i in raw_i])  # SHuBERT only on the nearest turns' units
+            X = torch.cat(layers, dim=1).float()
+            ys = torch.split(self.adapter(self.mix(X.unsqueeze(0)))[0], [l.shape[1] for l in layers])
+            for i, y in zip(raw_i, ys):
+                toks.setdefault(ent[i], []).append(y)
+        bank = self.slot_bank()
+        for i, slot in enumerate(ent):
+            b, e = divmod(slot, E)
+            if e < R or not real[b][e]:
+                continue
+            s = bank.get(unit_ids[i]) if unit_ids[i] is not None else None
+            if s is None:
+                self.slots_missing += 1
+                continue
+            toks.setdefault(slot, []).append(s.to(dev, torch.float32))
+        seq = {slot: torch.cat(v) + marker[slot // E, slot % E] for slot, v in toks.items()}
+        Lo = max([len(x) for sl, x in seq.items() if sl % E >= R] + [1])
+        Lr = max([len(x) for sl, x in seq.items() if sl % E < R] + [1])
+        older = torch.zeros(B, max(E - R, 0), Lo, d, device=dev)
+        omask = torch.zeros(B, max(E - R, 0), Lo, dtype=torch.bool, device=dev)
+        raw = torch.zeros(B, R, Lr, d, device=dev)
+        rmask = torch.zeros(B, R, Lr, dtype=torch.bool, device=dev)
+        vec = torch.zeros(B, E, d, device=dev)
+        keep = torch.zeros(B, E, dtype=torch.bool, device=dev)
+        for slot, x in seq.items():
+            b, e = divmod(slot, E)
+            if e < R:
+                raw[b, e, :len(x)], rmask[b, e, :len(x)] = x, True
+            else:
+                older[b, e - R, :len(x)], omask[b, e - R, :len(x)] = x, True
+            vec[b, e], keep[b, e] = x.mean(0), True
+        bank_t = torch.cat([older.flip(1).reshape(B, -1, d), raw.flip(1).reshape(B, -1, d)], 1)
+        bmask = torch.cat([omask.flip(1).reshape(B, -1), rmask.flip(1).reshape(B, -1)], 1)
+        n_old = max(E - R, 0) * Lo
+        codes = [e for e in range(E - 1, R - 1, -1) for _ in range(Lo)] + [e for e in range(R - 1, -1, -1) for _ in range(Lr)]
+        kind = torch.tensor([0] * n_old + [1] * (R * Lr), dtype=torch.long, device=dev).unsqueeze(0).expand(B, -1)
+        return dict(bank=bank_t, bank_mask=bmask, codes=codes, is_frame=[False] * n_old + [True] * (R * Lr),
+                    bank_kind=kind, entry_vectors=vec, entry_mask=keep)
+
     def entries(self, mem, piece_mask, mem_mask, rel, dist, text_ids=None, text_mask=None, units=None,
                 unit_entry=None):
         """-> tokens (B, E, L, d), token mask (B, E, L), piece attention. L = K queries (pool) or merged frames."""
@@ -532,17 +604,18 @@ class Memory(nn.Module):
         return self.norm(v) * mem_mask[:, :, None, None], mem_mask.unsqueeze(-1).expand(-1, -1, K), attn
 
     def forward(self, mem_mask, rel, dist, mem=None, mem_piece_mask=None, mem_text_ids=None, mem_text_mask=None,
-                mem_units=None, mem_unit_entry=None, query_units=None, mem_pre=None, mem_post=None, **_):
+                mem_units=None, mem_unit_entry=None, query_units=None, mem_pre=None, mem_post=None, mem_unit_ids=None, **_):
         """The memory runs in fp32 with autocast switched off (bf16 autocast mixed fp32 and bf16 tensors inside the
         memory, 2026-12-16); only SHuBERT over the memory units keeps the caller's autocast (unit_layers)."""
         t = mem_mask.device.type
         self._amp = (torch.is_autocast_enabled(t), torch.get_autocast_dtype(t))
         with torch.autocast(t, enabled=False):
             return self._forward(mem_mask, rel, dist, None if mem is None else mem.float(), mem_piece_mask,
-                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry, query_units, mem_pre, mem_post)
+                                 mem_text_ids, mem_text_mask, mem_units, mem_unit_entry, query_units, mem_pre, mem_post,
+                                 mem_unit_ids)
 
     def _forward(self, mem_mask, rel, dist, mem, mem_piece_mask, mem_text_ids, mem_text_mask, mem_units,
-                 mem_unit_entry, query_units=None, mem_pre=None, mem_post=None):
+                 mem_unit_entry, query_units=None, mem_pre=None, mem_post=None, mem_unit_ids=None):
         B = mem_mask.shape[0]
         dev = mem_mask.device
         info = {}
@@ -566,6 +639,13 @@ class Memory(nn.Module):
                 v = hy["entry_vectors"]
                 info.update(piece_attn=None, entry_vectors=v, entry_mask=hy["entry_mask"], bank_codes=hy["codes"],
                             bank_is_frame=hy["is_frame"], retrieved=hy["picks"], bank_kind=hy["bank_kind"])
+            elif self.entry_mode == "slots":
+                if mem_units is None or mem_unit_ids is None:
+                    raise ValueError("entry_mode 'slots' needs the stream files and the memory unit ids")
+                hy = self.slots_entries(mem_mask, rel, dist, mem_units, mem_unit_entry.to(dev), mem_unit_ids)
+                v = hy["entry_vectors"]
+                info.update(piece_attn=None, entry_vectors=v, entry_mask=hy["entry_mask"], bank_codes=hy["codes"],
+                            bank_is_frame=hy["is_frame"], bank_kind=hy["bank_kind"])
             elif self.entry_mode == "hybrid":
                 if mem_units is None:
                     raise ValueError("entry_mode 'hybrid' needs the stream files (memory read through SHuBERT)")
@@ -599,7 +679,7 @@ class Memory(nn.Module):
                 keep = mem_mask.clone()
                 if self.bank_cap:
                     keep &= (mem_mask.long().cumsum(1) <= self.bank_cap)    # nearest real entries first
-                if self.entry_mode == "retrieve":
+                if self.entry_mode in ("retrieve", "slots"):
                     tokens.append(hy["bank"])
                     masks.append(hy["bank_mask"])
                 elif self.entry_mode == "hybrid":

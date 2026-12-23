@@ -81,7 +81,7 @@ def memory_tokens(cfg, ds):
     as before)."""
     mem = (cfg.get("model") or {}).get("memory") or {}
     mode = mem.get("entry_mode")
-    if mode not in ("merge", "hybrid", "retrieve") or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
+    if mode not in ("merge", "hybrid", "retrieve", "slots") or not getattr(ds, "memory", False) or not hasattr(ds, "history"):
         return None
     M = mem.get("merge_tokens")
     out = []
@@ -94,6 +94,13 @@ def memory_tokens(cfg, ds):
             if mem.get("entry_text"):    # video-text memory: label + English words per kept turn (at most their cap)
                 kept = min(len(fs), R + mem.get("retrieve_k", 2))
                 n += kept * (mem.get("entry_text_max_tokens", 128) + 16) + 8  # + 'Now:' / 'English:' around the clip
+            out.append(n)
+            continue
+        if mode == "slots":          # nearest raw_turns turns: their frames; older turns: slot_tokens per unit
+            R, k = mem.get("raw_turns", 2), mem.get("slot_tokens", 8)
+            for j, h in enumerate(ds.history(i)):
+                us = [u for u in h["units"] if u in ds.index]
+                n += sum(int(ds.index[u]["frames"]) for u in us) if j < R else k * len(us)
             out.append(n)
             continue
         for j, h in enumerate(ds.history(i)):                          # nearest first

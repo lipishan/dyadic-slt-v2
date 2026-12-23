@@ -176,7 +176,7 @@ class DyadDataset(torch.utils.data.Dataset):
                     units = self._unit_streams(h["units"])
                     if not units:
                         continue
-                    e = dict(units=units)
+                    e = dict(units=units, unit_ids=[u for u in h["units"] if u in self.index])   # same order
                 else:
                     p = self._pieces(h["units"])
                     if p is None:
@@ -203,7 +203,8 @@ def _pad_time(xs):
 
 def collate(batch):
     """-> target (B, L, T, D) or streams face/left_hand/right_hand/body (B, T, d) + target_mask (B, T);
-    memory, streams mode: mem_units (list of N unit stream dicts, entry by entry) + mem_unit_entry (N,) = b * E + e;
+    memory, streams mode: mem_units (list of N unit stream dicts, entry by entry) + mem_unit_entry (N,) = b * E + e
+                    + mem_unit_ids (N unit ids, for the saved slots of entry_mode "slots");
     memory, features mode: mem (B, E, L, P, D) + mem_piece_mask (B, E, P);
     both: mem_mask (B, E) + rel / dist / same_turn (B, E);
     mem_texts (B lists of E strings, when present); texts, ids, videos. E = 0 when there is no memory."""
@@ -216,20 +217,22 @@ def collate(batch):
     B = len(batch)
     E = max(len(b["memory"]) for b in batch)
     if any("units" in e for b in batch for e in b["memory"]):        # streams mode memory: ragged list of units
-        units, entry = [], []
+        units, entry, unit_ids = [], [], []
         emask = torch.zeros(B, E, dtype=torch.bool)
         rel = torch.zeros(B, E, dtype=torch.long)
         dist = torch.zeros(B, E, dtype=torch.long)
         same = torch.zeros(B, E, dtype=torch.bool)
         for k, b in enumerate(batch):
             for j, e in enumerate(b["memory"]):
-                for u in e["units"]:
+                ids = e.get("unit_ids", [])              # pieces of a long test unit added at evaluation have none
+                for n, u in enumerate(e["units"]):
                     units.append(u)
                     entry.append(k * E + j)
+                    unit_ids.append(ids[n] if n < len(ids) else None)
                 emask[k, j] = True
                 rel[k, j], dist[k, j], same[k, j] = e["rel"], e["dist"], e["same_turn"]
-        out.update(mem_units=units, mem_unit_entry=torch.tensor(entry, dtype=torch.long), mem_mask=emask, rel=rel,
-                   dist=dist, same_turn=same)
+        out.update(mem_units=units, mem_unit_entry=torch.tensor(entry, dtype=torch.long), mem_unit_ids=unit_ids,
+                   mem_mask=emask, rel=rel, dist=dist, same_turn=same)
         if any("text" in e for b in batch for e in b["memory"]):
             out["mem_texts"] = [[e.get("text", "") for e in b["memory"]] for b in batch]
         return out

@@ -24,6 +24,16 @@ SHuBERT from memory) and all their frames are read (no 16-piece compression).
 
 The twin exists only so that the two dyadic models differ in memory alone.
 
+**ICAE-style memory slots (user 2026-12-23), run order:**
+1. `python data/build_slot_lists.py` -> `data-bin/slots/` (OpenASL + dyadic train / valid, no memory; leakage check)
+2. `python train.py configs/slots_pretrain_openasl_dyadic_from2a_qwen.yaml` (step 2: from 2a, only the slot encoder
+   trains; valid_nll = English from the 8 slots alone)
+3. `python features/make_slots.py --run runs/slots_pretrain_openasl_dyadic_from2a_qwen_s1` -> saved slots of every
+   dyadic unit (`make_slots.py --fake FILE` writes random slots for the step-3 GPU memory check only, which needs
+   `ECHO_ALLOW_FAKE_SLOTS=1`; training refuses that file)
+4. `python train.py configs/dyadic_slots_raw2_from2a_frozenshubert_qwen.yaml` (step 3: the 1.959 run's settings,
+   2 nearest turns raw + every older turn as its saved slots)
+
 **Batching (user 2026-12-15):** fairseq-style. Each clip costs max(video frames, target tokens); clips are sorted by
 cost, and neighbouring clips fill a batch while clips x largest cost <= `max_tokens` (padding included) and at most
 `batch_size` (16) clips: the SHuBERT paper's 16 clips per update. No clip is skipped for length in stages 1-2 (the

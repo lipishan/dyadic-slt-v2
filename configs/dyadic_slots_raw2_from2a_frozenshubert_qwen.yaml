@@ -1,0 +1,13 @@
+# ICAE-style memory slots, step 3 (user 2026-12-23): dyadic translation with the 1.959 run's settings
+# (dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen: from 2a, SHuBERT frozen, layer mix + adapter + LoRA train,
+# lr 1e-4, 4 persistent tokens, patience 5), with the memory changed:
+#  - the 2 nearest turns as raw frames (as before)
+#  - EVERY older turn (no retrieval) as the saved 8 slots of each of its units (encoder frozen; slots computed once
+#    by features/make_slots.py from the step-2 run), oldest first, with zero-initialised self/partner and distance
+#    markers, no type marker
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+model:
+  memory:
+    entry_mode: slots
+    slots_file: data-bin/dyadasl/slots/slots_pretrain_openasl_dyadic_from2a_qwen_s1.pt
+    slot_tokens: 8

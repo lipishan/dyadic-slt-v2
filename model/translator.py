@@ -216,6 +216,9 @@ DEFAULTS = dict(
     rank_margin=0.05,                 # weight * max(0, margin - (score real - score wrong)), score = mean log-prob per
                                       # reference token; wrong = the retrieved older turns replaced by random other older
                                       # turns of the same conversation (nearest turns kept)
+    slot_pretrain=False,              # ICAE-style slots, step 2 (user 2026-12-23, model/slots.py): the frozen decoder
+    slot_tokens=8,                    # reads ONLY a clip's slot_tokens memory slots and writes its English; only the
+                                      # slot encoder (its own LoRA + memory tokens) trains
     beams=5, max_new_tokens=200, no_repeat_ngram=3,
     encoder_fp32=False,               # T5 / ByT5: run the T5 encoder in fp32 even when training uses bf16
 )
@@ -248,6 +251,12 @@ class Translator(nn.Module):
                                  text_dim=self.decoder.embed().weight.shape[1] if mc.get("content", "video") != "video"
                                  else None,
                                  encoder=self.video.streams, **mc)
+        self.slot_enc = None
+        if cfg["slot_pretrain"]:
+            if cfg["decoder"] != "qwen" or self.memory is not None:
+                raise ValueError("slot_pretrain is built for the Qwen decoder without memory")
+            from model.slots import SlotEncoder
+            self.slot_enc = SlotEncoder(cfg, cfg["slot_tokens"])
         # weights saved in checkpoints: those trainable by the model's design (Qwen base is not saved). Fixed BEFORE
         # train_only_memory and freeze_shubert, so a memory-only or frozen-SHuBERT run still saves SHuBERT.
         self._saved_names = {n for n, p in self.named_parameters() if p.requires_grad}
@@ -268,6 +277,10 @@ class Translator(nn.Module):
                 raise ValueError("train_only_memory needs a memory")
             for n, p in self.named_parameters():               # shared layer mix + adapter are named video.*: frozen
                 p.requires_grad_(n.startswith("memory."))
+        if self.slot_enc is not None:          # ICAE: the decoder (and the video path) stay fixed; the encoder trains
+            for n, p in self.named_parameters():
+                if not n.startswith("slot_enc."):
+                    p.requires_grad_(False)
 
     @property
     def device(self):
@@ -298,6 +311,8 @@ class Translator(nn.Module):
         args = {k: batch[k].to(dev) for k in keys if k in batch}
         if "mem_units" in batch:                                 # memory read through SHuBERT (streams mode)
             args["mem_units"] = batch["mem_units"]
+        if self.memory.entry_mode == "slots":                    # older turns: the saved slots of these units
+            args["mem_unit_ids"] = batch.get("mem_unit_ids")
         if self.memory.entry_mode == "retrieve":                 # the clip's own frames: the query of the retrieval
             tm = batch["target_mask"]
             args["query_units"] = [{k: batch[k][b][tm[b]] for k in ("face", "left_hand", "right_hand", "body")}
@@ -336,7 +351,8 @@ class Translator(nn.Module):
         codes = torch.tensor(codes, device=dev, dtype=torch.long).unsqueeze(0).expand(tok.shape[0], -1)
         frame = torch.tensor(frame, device=dev, dtype=torch.bool).unsqueeze(0).expand(tok.shape[0], -1)
         marker = self.mem_type(frame)
-        if "bank_kind" in info and self.memory.entry_text:           # words of the video-text memory: no type marker
+        if "bank_kind" in info and (self.memory.entry_text or self.memory.entry_mode == "slots"):
+            # words of the video-text memory and the saved slots (entry_mode slots): no type marker
             N = info["bank_kind"].shape[1]
             words = torch.zeros(frame.shape, dtype=torch.bool, device=dev)
             words[:, frame.shape[1] - N:] = info["bank_kind"] == 0
@@ -419,9 +435,22 @@ class Translator(nn.Module):
         code = torch.full((B, S + 1), PAD, dtype=torch.long, device=X.device).scatter(1, pos, C)[:, :S]
         return out, mask, code.masked_fill(~mask, PAD), info
 
+    def encode_slots(self, batch):
+        """-> (B, k, d) memory slots of each clip in the batch (the video path is frozen: no gradient into it)."""
+        with torch.no_grad():
+            v, vm = self._video(batch)
+        return self.slot_enc(v, vm)
+
+    def slot_prefix(self, batch):
+        """slot_pretrain: the decoder's prefix is the clip's k slots only (no frames, no marker)."""
+        s = self.encode_slots(batch)
+        B, k = s.shape[:2]
+        m = torch.ones(B, k, dtype=torch.bool, device=s.device)
+        return s, m, torch.full((B, k), VIDEO, dtype=torch.long, device=s.device), {}
+
     # ------------------------------------------------------------------ calls
     def score(self, batch, attentions=False, video=None):
-        prefix, pmask, layout, info = self.prefix(batch, video)
+        prefix, pmask, layout, info = self.slot_prefix(batch) if self.slot_enc is not None else self.prefix(batch, video)
         ids, idmask = self.decoder.labels(batch["texts"], self.cfg["max_target_tokens"])
         ids, idmask = ids.to(self.device), idmask.to(self.device)
         lp, att, lp_mean, hf_loss = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
@@ -518,7 +547,7 @@ class Translator(nn.Module):
 
     @torch.no_grad()
     def translate(self, batch, beams=None, max_new=None):
-        prefix, pmask, _, _ = self.prefix(batch)
+        prefix, pmask, _, _ = self.slot_prefix(batch) if self.slot_enc is not None else self.prefix(batch)
         return self.decoder.generate(prefix, pmask, beams or self.cfg["beams"], max_new or self.cfg["max_new_tokens"],
                                      self.cfg["no_repeat_ngram"])
 
@@ -538,4 +567,18 @@ class Translator(nn.Module):
         own = self.state_dict()
         ok = {k: v for k, v in ck["state"].items() if k in own and own[k].shape == v.shape}
         self.load_state_dict(ok, strict=False)
+        if self.slot_enc is not None and not any(k.startswith("slot_enc.") for k in ok):
+            self.copy_decoder_lora_to_slot_encoder()
         return sorted(ok), sorted(set(ck["state"]) - set(ok))
+
+    @torch.no_grad()
+    def copy_decoder_lora_to_slot_encoder(self):
+        """Start of step 2 (from 2a): the encoder's LoRA starts as the decoder's (2a's) LoRA, the model that already
+        reads the signing frames; the base weights are the same Qwen. -> number of tensors copied."""
+        dec = dict(self.decoder.model.named_parameters())
+        n = 0
+        for name, p in self.slot_enc.model.named_parameters():
+            if "lora_" in name and name in dec and dec[name].shape == p.shape:
+                p.copy_(dec[name])
+                n += 1
+        return n
