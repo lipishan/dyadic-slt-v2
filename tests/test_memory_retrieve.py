@@ -406,7 +406,7 @@ def test_matched_nomem_baseline_differs_from_the_best_memory_run_only_in_memory(
 def test_new_stage3_runs_stop_after_3_bad_validations():
     from model.config import load_config
     for n in ("dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen",
-              "dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen", "dyadic_nomem_from2a_frozenshubert_qwen"):
+              "dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen"):
         assert load_config(os.path.join(HERE, "..", "configs", f"{n}.yaml"))["train"]["patience"] == 3, n
 
 

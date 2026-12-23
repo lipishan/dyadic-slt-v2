@@ -7,5 +7,5 @@ base: [base_qwen.yaml, data_dyadic.yaml, recipe_stage3.yaml]
 model:
   freeze_shubert: true
 train:
-  patience: 3              # user 2026-12-22 21:32 (stage 3 default is 5)
+  patience: 5              # user 2026-12-23 12:19: same settings as the 1.959 run (it ran with 5)
   init_from: runs/stage2a_openasl_qwen_s{seed}/best

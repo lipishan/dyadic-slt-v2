@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Dyadic no-memory baseline now, matched to the 1.959 run (user, 12:19):** main memory run =
+  `dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen` (valid 1.959). Baseline `dyadic_nomem_from2a_frozenshubert_qwen` =
+  the same settings with memory off: from 2a, SHuBERT frozen, layer mix + adapter + LoRA train, lr 1e-4, same data, and
+  patience 5 as that run (replaces the patience 3 of 2026-12-22 21:32 for this config only). Then evaluate both.
 - 2026-12-23 **No "twin" or other jargon (user, 12:15):** say it explicitly, e.g. "the OpenASL model trained without
   memory" (the old "2b twin" = `stage2b_openasl_twin_qwen`, OpenASL single + multi-sentence, memory off).
 - 2026-12-23 **Result `..._frozenadapter_rank_qwen` (ranking loss, 12:15; 892 steps per epoch, ~45 min per epoch):** epoch 1:
