@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Result: test split by tag, memory (1.959) vs no memory (17:29)** (B-A [95% CI]; with tag / without):
+  reuses_candidate (365 / 365): BLEU-4 +0.49 [-0.05, +1.01] / -0.25 [-1.19, +0.55]; chrF +0.47 / -0.16; ROUGE-L +1.30
+  [+0.52, +2.02] / +0.47 [-0.58, +1.22]; BLEURT +0.02 / +0.01; NLL/word -0.08 / -0.07. answers_partner (230 / 500):
+  ROUGE-L +1.73 [+0.81, +2.63] / +0.49 [-0.21, +1.14]; BLEU-4 -0.03 / +0.48; NLL/word -0.06 / -0.08. backchannel 18 and
+  overlaps_partner 68 targets (too few). fingerspelling_guess and pointing_guess: no larger gain with the tag
+  (pointing_guess == 0: NLL/word -0.14 vs -0.06 with it). The three visual tags are the code's guesses (not checked by eye).
+  The with-vs-without difference itself is not tested yet.
 - 2026-12-23 **Test split by context-dependent targets (user, 17:12, "we can try"):** memory vs no memory on the test
   targets with each RQ2 tag (answers_partner, backchannel, overlaps_partner, ...) and without it, same metrics and
   conversation bootstrap. `eval/metrics.py --tags tags.csv --where "<tag> == 1"`. An analysis (RQ2-C), not an ablation.
