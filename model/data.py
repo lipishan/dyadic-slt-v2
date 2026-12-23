@@ -47,7 +47,9 @@ def read_index(path):
     base = os.path.dirname(os.path.abspath(path))
     out = {}
     for r in csv.DictReader(open(path, encoding="utf-8")):
-        out[r["id"]] = {k: (os.path.join(base, v) if k in PATH_COLUMNS else v) for k, v in r.items()}
+        # an empty path column stays empty (a merged index mixes both layouts: empty npz on per-stream rows and
+        # empty face / hand / body on npz rows; joined, "" would become the folder itself)
+        out[r["id"]] = {k: (os.path.join(base, v) if k in PATH_COLUMNS and v else v) for k, v in r.items()}
     return out
 
 

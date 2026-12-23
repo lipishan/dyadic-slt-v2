@@ -379,3 +379,35 @@ def test_step2_frozen_parts_stay_in_eval_mode():
     assert not any(mod.training for mod in m.decoder.modules())
     m.eval()
     assert not m.slot_enc.training
+
+
+def test_merged_index_reads_both_stream_layouts(tmp_path):
+    """OpenASL's index has one .npy per stream (face, hand1, hand2, body), the dyadic one an .npz per clip: the merged
+    streams.csv mixes both, with the other layout's columns empty. Both must load (bug found on the server 18:09)."""
+    import numpy as np
+    from data.build_slot_lists import build
+    o = tmp_path / "o"
+    o.mkdir()
+    rows = []
+    for i in ("o1", "o2"):
+        for k, n in (("face", 384), ("hand1", 384), ("hand2", 384), ("body", 14)):
+            np.save(o / f"{i}_{k}.npy", np.random.rand(4, n).astype("float32"))
+        rows.append(f"{i},4,{i}_face.npy,{i}_hand1.npy,{i}_hand2.npy,{i}_body.npy")
+    (o / "streams.csv").write_text("id,frames,face,hand1,hand2,body\n" + "\n".join(rows) + "\n")
+    for s, i in (("train", "o1"), ("valid", "o2"), ("test", "o2")):
+        (o / f"{s}.jsonl").write_text(json.dumps(dict(id=i, video="O", text="hello", start=0, end=1)) + "\n")
+    (o / "units.csv").write_text("id,video,start,end,text\no1,O,0,1,a\no2,O,1,2,b\n")
+    (o / "data.yaml").write_text("data:\n" + "".join(f"  {s}: {o / (s + '.jsonl')}\n" for s in ("train", "valid", "test"))
+                                 + f"  features: {o / 'streams.csv'}\n  units: {o / 'units.csv'}\n")
+    d = tmp_path / "d"
+    d.mkdir()
+    streams = make_streams(d, {"A__1": 5, "B__1": 3, "C__1": 2})
+    for s, i, v in (("train", "A__1", "A"), ("valid", "B__1", "B"), ("test", "C__1", "C")):
+        (d / f"{s}.jsonl").write_text(json.dumps(dict(id=i, video=v, text="hello", start=0, end=1)) + "\n")
+    (d / "units.csv").write_text("id,video,start,end,text\nA__1,A,0,1,a\nB__1,B,0,1,b\nC__1,C,0,1,c\n")
+    (d / "data.yaml").write_text("data:\n" + "".join(f"  {s}: {d / (s + '.jsonl')}\n" for s in ("train", "valid", "test"))
+                                 + f"  features: {streams}\n  units: {d / 'units.csv'}\n")
+    out = tmp_path / "out"
+    build(str(o / "data.yaml"), str(d / "data.yaml"), str(out))
+    ds = DyadDataset(str(out / "train.jsonl"), str(out / "streams.csv"), mode="streams", memory=False)
+    assert len(ds) == 2 and ds[0]["face"].shape == (4, 384) and ds[1]["face"].shape == (5, 384)

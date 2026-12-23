@@ -59,6 +59,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   Step-2 validation logs valid_nll (rebuild, selection), frames_nll (2a from the clip's frames: best possible),
   empty_nll (no input: worst), next_nll and next_empty_nll; step lines show `next`. Step 3: the usual gaps, compared
   with the 1.959 run. Replaces "rebuild objective only" in the next entry.
+- 2026-12-23 **Fix: step-2 memory check crashed (18:09):** the merged step-2 streams.csv mixes OpenASL's per-stream layout
+  (face / hand1 / hand2 / body .npy) and the dyadic .npz layout; `read_index` turned an EMPTY path column into the folder
+  itself, so OpenASL rows tried to open `data-bin/slots/` as their npz. Empty path columns now stay empty
+  (`model/data.py`); test with both layouts mixed. The lists need no rebuild.
 - 2026-12-23 **Gradient check of both steps (user, 18:03):** tests send each loss alone backward. Step 2 (rebuild alone,
   continue alone, bf16): gradient only into the encoder LoRA + memory tokens; none into the 2a decoder, SHuBERT, layer
   mix, adapter. Step 3: decoder LoRA, layer mix + adapter, persistent tokens, markers (far markers through the slot
