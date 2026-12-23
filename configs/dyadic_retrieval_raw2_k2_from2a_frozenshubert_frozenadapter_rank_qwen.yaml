@@ -6,5 +6,7 @@
 # Costs a second Qwen pass per step; run --check_memory first (two passes are held for the backward).
 base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen.yaml
 model:
+  gradient_checkpointing: true   # user 2026-12-22 23:56 (option A): the longest clip (cost 25,008, alone in its batch)
+                                 # peaked at 94% with both passes; same results, ~25-30% slower per step
   rank_weight: 1.0
   rank_margin: 0.05

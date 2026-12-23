@@ -493,5 +493,31 @@ def test_rank_config():
     c = load_config(os.path.join(HERE, "..", "configs", f"{base}_rank_qwen.yaml"))
     r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
     assert c["model"]["rank_weight"] == 1.0 and c["model"]["rank_margin"] == 0.05
-    assert {k: v for k, v in c["model"].items() if not k.startswith("rank_")} == r["model"]
+    assert c["model"]["gradient_checkpointing"] is True
+    assert {k: v for k, v in c["model"].items() if not k.startswith("rank_") and k != "gradient_checkpointing"} == \
+        {k: v for k, v in r["model"].items() if k != "gradient_checkpointing"}
     assert c["train"] == r["train"] and c["data"] == r["data"]
+
+
+def test_rank_loss_with_frozen_adapter_and_checkpointing_same_numbers(tmp_path):
+    """The ranking-loss run's setup (SHuBERT + adapter frozen, gradient checkpointing): same loss and LoRA gradients."""
+    import random
+    ds = dataset(tmp_path)
+    res = []
+    for ckpt in (False, True):
+        m = model()
+        m2 = Translator(dict(m.cfg, rank_weight=1.0, rank_margin=0.05, freeze_shubert=True, freeze_adapter=True,
+                             gradient_checkpointing=ckpt), tokenizer("qwen"), streams_module=FakeStreams())
+        m2.load_state_dict(m.state_dict())
+        m2.train()
+        for mod in m2.modules():
+            if isinstance(mod, torch.nn.Dropout):
+                mod.p = 0.0
+        random.seed(5)
+        out = m2(collate([ds[0], ds[1]]))
+        out["loss"].backward()
+        g = {n: p.grad.clone() for n, p in m2.named_parameters() if "lora" in n and p.grad is not None}
+        assert g and any(x.abs().sum() > 0 for x in g.values())
+        res.append((out["loss"].detach(), g))
+    assert torch.allclose(res[0][0], res[1][0], atol=1e-5)
+    assert all(torch.allclose(res[0][1][n], res[1][1][n], atol=1e-4) for n in res[0][1])

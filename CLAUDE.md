@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Ranking-loss run: gradient checkpointing ON for Qwen (user, 23:56, option A):** memory check without it peaked
+  at 94% on the longest clip (cost 25,008, alone in its batch; both passes held for the backward); lowering max_tokens
+  cannot split a 1-clip batch; option B (lower max_seconds) rejected because it changes the training data. Only
+  `..._frozenadapter_rank_qwen`; same results, ~25-30% slower.
 - 2026-12-22 **Result `..._frozenadapter_qwen` (23:50; 892 steps per epoch):** epoch 1 (best): train nll 2.127, valid_nll 1.967,
   video_gap 1.527, memory_gap 0.192, older_gap +0.006, older_swap_gap 0.032, far_gap +0.007, far_swap_gap 0.047. Epochs
   2-4: valid 1.984, 2.086, 2.176; older_gap +0.005, -0.013, -0.036; stopped after epoch 4 (patience 3). Vs the 1.959 run:
