@@ -59,6 +59,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   Step-2 validation logs valid_nll (rebuild, selection), frames_nll (2a from the clip's frames: best possible),
   empty_nll (no input: worst), next_nll and next_empty_nll; step lines show `next`. Step 3: the usual gaps, compared
   with the 1.959 run. Replaces "rebuild objective only" in the next entry.
+- 2026-12-23 **Gradient check of both steps (user, 18:03):** tests send each loss alone backward. Step 2 (rebuild alone,
+  continue alone, bf16): gradient only into the encoder LoRA + memory tokens; none into the 2a decoder, SHuBERT, layer
+  mix, adapter. Step 3: decoder LoRA, layer mix + adapter, persistent tokens, markers (far markers through the slot
+  positions); no gradient into SHuBERT or the saved slots. Fix found in the review: in step 2 the frozen parts now stay
+  in eval mode during training (their dropout was on before; `Translator.train`).
 - 2026-12-23 **ICAE-style memory slots approved and built (user, 17:43: "let's try this one"; results by the morning):**
   data = OpenASL + dyadic train (valid = OpenASL valid + dyadic valid); encoder frozen in step 3; ALL older turns as
   slots + the 2 nearest turns raw (Claude's suggestions of 17:40, approved). Step 2 `slots_pretrain_openasl_dyadic_from2a_qwen`

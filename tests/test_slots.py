@@ -316,3 +316,66 @@ def test_step2_evaluation_kinds(tmp_path):
     loader = torch.utils.data.DataLoader(ds, batch_size=2, collate_fn=collate)
     rep = slot_report(m, loader, dict(bf16=False), torch.device("cpu"))
     assert set(rep) == {"frames_nll", "empty_nll", "next_nll", "next_empty_nll"}
+
+
+def grads(m):
+    """parameter prefix -> True if any parameter under it got a non-zero gradient"""
+    out = {}
+    for n, p in m.named_parameters():
+        key = n.split(".")[0] if not n.startswith("slot_enc.") else ("slot_enc.lora" if "lora_" in n else
+                                                                     "slot_enc.tokens" if n == "slot_enc.tokens" else
+                                                                     "slot_enc.base")
+        if n.startswith("decoder."):
+            key = "decoder.lora" if "lora_" in n else "decoder.other"
+        if n.startswith("video."):
+            key = n.split(".")[0] + "." + n.split(".")[1]
+        out[key] = out.get(key, False) or (p.grad is not None and bool(p.grad.abs().sum() > 0))
+    return out
+
+
+@pytest.mark.parametrize("task", ["rebuild", "continue"])
+def test_each_step2_loss_reaches_only_the_slot_encoder(tmp_path, task):
+    """Each objective alone: gradient into the encoder LoRA and the memory tokens, nothing into the frozen decoder,
+    SHuBERT, layer mix or adapter (step 2, bf16)."""
+    ds = next_ds(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config("qwen", video_mode="streams", slot_pretrain=True, slot_tokens=K, slot_next_weight=1.0),
+                   tokenizer("qwen"), streams_module=FakeStreams()).train()
+    m.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        o = m(collate([ds[0], ds[1], ds[2]]))
+    (o["nll"] if task == "rebuild" else o["next_nll"]).backward()
+    g = grads(m)
+    assert g["slot_enc.lora"] and g["slot_enc.tokens"]
+    assert not any(v for k, v in g.items() if not k.startswith("slot_enc.") or k == "slot_enc.base"), g
+
+
+def test_step3_loss_reaches_decoder_markers_adapter_but_not_shubert_or_slots(tmp_path):
+    """Step 3 (bf16, SHuBERT frozen as in the config): the translation loss trains the decoder LoRA, the layer mix +
+    adapter, the persistent tokens and the self/partner + distance markers (also through the slot positions); the
+    saved slots are fixed inputs (no gradient) and SHuBERT gets none."""
+    ds = dataset(tmp_path)
+    path, _ = slots_file(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config("qwen", video_mode="streams", freeze_shubert=True,
+                          memory=dict(state="none", n_persistent=4, entry_mode="slots", raw_turns=2,
+                                      slots_file=path, slot_tokens=K)),
+                   tokenizer("qwen"), streams_module=FakeStreams()).train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        o = m(collate([ds[0], ds[1]]))
+    o["loss"].backward()
+    g = grads(m)
+    assert g["decoder.lora"] and g["video.adapter"] and g["video.mix"] and not g["video.streams"]
+    assert m.memory.persistent.grad.abs().sum() > 0
+    # far markers (dist 3-5) occur only on slot positions: their gradient comes through the slots
+    assert m.memory.merge_dist.weight.grad[3:6].abs().sum() > 0
+    assert all(not s.requires_grad for s in m.memory.slot_bank().values())
+
+
+def test_step2_frozen_parts_stay_in_eval_mode():
+    m = pretrainer().train()
+    assert m.slot_enc.training and m.slot_enc.model.training
+    assert not m.decoder.training and not m.video.training and not m.video.streams.training
+    assert not any(mod.training for mod in m.decoder.modules())
+    m.eval()
+    assert not m.slot_enc.training

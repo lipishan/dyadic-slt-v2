@@ -288,6 +288,16 @@ class Translator(nn.Module):
     def device(self):
         return self.type_emb.weight.device
 
+    def train(self, mode=True):
+        """slot_pretrain: only the slot encoder trains; the frozen parts (SHuBERT, layer mix, adapter, the 2a decoder
+        and its LoRA) stay in eval mode, so their dropout is off and they act as the same fixed model as at test."""
+        super().train(mode)
+        if mode and self.slot_enc is not None:
+            for name, child in self.named_children():
+                if name != "slot_enc":
+                    child.eval()
+        return self
+
     # ------------------------------------------------------------------ prefix
     def _video(self, batch):
         dev = self.device
