@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Dyadic VALID metrics, memory (1.959 run) vs no memory (`dyadic_nomem_from2a_frozenshubert_qwen`), 13:13**
+  (A = no memory, B = memory, B-A [95% CI over conversations], P(B better)): BLEU-1 50.64 / 50.83 / +0.19 [-1.00, +1.26]
+  0.61; BLEU-2 34.31 / 34.56 / +0.25 [-0.83, +1.27] 0.69; BLEU-3 24.64 / 25.17 / +0.52 [-0.41, +1.51] 0.85; BLEU-4
+  18.46 / 19.10 / +0.64 [-0.19, +1.54] 0.92; chrF 44.93 / 45.20 / +0.27 [-0.71, +1.27] 0.73; ROUGE-L 42.24 / 43.80 /
+  +1.56 [+0.55, +2.83] 1.00; BLEURT 0.54 / 0.56 / +0.02 [+0.01, +0.03] 1.00; NLL 2.08 / 1.96 / -0.12 [-0.22, -0.06] 1.00;
+  NLL/word 2.64 / 2.49 / -0.15 [-0.28, -0.07] 1.00. Memory better on every metric; clearly (CI excludes 0) on ROUGE-L,
+  BLEURT, NLL, NLL/word; BLEU and chrF same direction, CI includes 0 (13 valid conversations). Test not run yet.
 - 2026-12-23 **Fix: evaluation ran out of GPU memory in beam search (12:40):** `evaluate.py --split valid` on the 1.959 run
   failed in translation (40 GiB attention matrix: padded batch with a long memory + clip prefix x 5 beams). Qwen
   `generate` now translates each clip alone (real positions only, no padding or mask) when the longest prefix is over
