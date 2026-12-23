@@ -238,3 +238,27 @@ def test_qwen_gradient_checkpointing_changes_nothing(bf16):
     assert torch.allclose(l1, l2, atol=1e-5) and set(g1) == set(g2)
     assert any("lora" in n for n in g2) and any(n.startswith("video.") for n in g2) and any("memory." in n for n in g2)
     assert all(torch.allclose(g1[n], g2[n], atol=1e-4, rtol=1e-3) for n in g1)
+
+
+def test_qwen_long_batches_are_translated_one_clip_at_a_time_with_the_same_result():
+    """2026-12-23 (valid run out of GPU memory in beam search): over gen_split_len positions each clip is generated
+    alone, without padding or mask; the translations equal the batched ones."""
+    m = make("qwen")
+    m.eval()
+    b = fake_batch()
+    with torch.no_grad():
+        prefix, pmask, _, _ = m.prefix(b)
+        dec = m.decoder
+        calls = []
+        real = dec.model.generate
+        dec.model.generate = lambda **kw: (calls.append(kw["inputs_embeds"].shape), real(**kw))[1]
+        try:
+            together = dec.generate(prefix, pmask, 2, 6, 0)
+            dec.gen_split_len = 0
+            alone = dec.generate(prefix, pmask, 2, 6, 0)
+        finally:
+            dec.model.generate = real
+            dec.gen_split_len = type(dec).gen_split_len
+    assert len(calls) == 3 and calls[0][0] == 2 and calls[1][0] == calls[2][0] == 1
+    assert calls[1][1] == int(pmask[0].sum()) + 1 and calls[2][1] == int(pmask[1].sum()) + 1   # real positions + start
+    assert alone == together

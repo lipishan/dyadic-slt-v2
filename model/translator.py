@@ -176,12 +176,27 @@ class QwenDecoder(nn.Module):
             att = a[:, P:P + ids.shape[1], :P]
         return lp, att, lp_mean, None                            # Qwen: no Hugging Face loss (no labels passed)
 
+    gen_split_len = 4096    # longer padded batches are translated one clip at a time (2026-12-23, see generate)
+
     @torch.no_grad()
     def generate(self, prefix, pmask, beams, max_new, no_repeat):
+        """Beam search. A padded batch needs an attention mask, and with a mask the attention over a long prefix is
+        computed in full for every beam (the valid run ran out of GPU memory: one 40 GiB attention matrix, memory +
+        clip ~16K positions x 5 beams, 2026-12-23). So when the longest prefix is over gen_split_len positions, each
+        clip is translated alone with only its real positions: no padding, no mask, the memory-saving attention
+        kernel, same beam search."""
         x, mask, _ = self._inputs(prefix, pmask)
-        out = self.model.generate(inputs_embeds=x, attention_mask=mask.long(), num_beams=beams,
-                                  max_new_tokens=max_new, no_repeat_ngram_size=no_repeat or 0,
-                                  eos_token_id=self.tok.eos_token_id, pad_token_id=self.tok.pad_token_id)
+        kw = dict(num_beams=beams, max_new_tokens=max_new, no_repeat_ngram_size=no_repeat or 0,
+                  eos_token_id=self.tok.eos_token_id, pad_token_id=self.tok.pad_token_id)
+        if x.shape[0] > 1 and x.shape[1] > self.gen_split_len:
+            texts = []
+            for b in range(x.shape[0]):
+                xb = x[b][mask[b]].unsqueeze(0)
+                out = self.model.generate(inputs_embeds=xb, attention_mask=torch.ones(xb.shape[:2], dtype=torch.long,
+                                                                                    device=xb.device), **kw)
+                texts += self.tok.batch_decode(out, skip_special_tokens=True)
+            return [s.strip() for s in texts]
+        out = self.model.generate(inputs_embeds=x, attention_mask=mask.long(), **kw)
         return [s.strip() for s in self.tok.batch_decode(out, skip_special_tokens=True)]
 
 

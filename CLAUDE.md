@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Fix: evaluation ran out of GPU memory in beam search (12:40):** `evaluate.py --split valid` on the 1.959 run
+  failed in translation (40 GiB attention matrix: padded batch with a long memory + clip prefix x 5 beams). Qwen
+  `generate` now translates each clip alone (real positions only, no padding or mask) when the longest prefix is over
+  4,096 positions; same beam search and settings (beams 5), test shows identical translations. NLL passes unchanged.
 - 2026-12-23 **Result `dyadic_nomem_from2a_frozenshubert_qwen` (dyadic no-memory baseline, 12:34; 138 steps per epoch):** best
   epoch 2: train nll 2.048, valid_nll 2.076, video_gap 1.738 (epoch 1: 2.093). Epochs 3-7: valid 2.080, 2.125, 2.201,
   2.265, 2.343; stopped after epoch 7 (patience 5). Memory run (1.959) vs no memory (2.076): 0.117 lower valid NLL per
