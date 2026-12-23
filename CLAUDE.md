@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **MAIN RESULT, dyadic TEST (one-time), memory (1.959 run) vs no memory, 14:13** (730 targets, 28 conversations;
+  A = no memory, B = memory, B-A [95% CI], P(B better)): BLEU-1 47.13 / 47.48 / +0.35 [-0.29, +1.01] 0.85; BLEU-2 31.16 /
+  31.49 / +0.33 [-0.30, +0.91] 0.86; BLEU-3 21.79 / 22.13 / +0.34 [-0.19, +0.86] 0.89; BLEU-4 15.86 / 16.15 / +0.30
+  [-0.20, +0.77] 0.87; chrF 41.88 / 42.19 / +0.31 [-0.27, +0.91] 0.86; ROUGE-L 39.92 / 40.80 / +0.88 [+0.21, +1.41]
+  0.99; BLEURT 0.53 / 0.54 / +0.01 [+0.01, +0.02] 1.00; NLL 2.26 / 2.20 / -0.06 [-0.07, -0.04] 1.00; NLL/word 2.91 /
+  2.83 / -0.08 [-0.09, -0.06] 1.00. Memory better on every metric; CI above zero for ROUGE-L, BLEURT, NLL, NLL/word;
+  BLEU and chrF same direction, CI includes 0. Same pattern as valid, smaller gains.
 - 2026-12-23 **Dyadic VALID metrics, memory (1.959 run) vs no memory (`dyadic_nomem_from2a_frozenshubert_qwen`), 13:13**
   (A = no memory, B = memory, B-A [95% CI over conversations], P(B better)): BLEU-1 50.64 / 50.83 / +0.19 [-1.00, +1.26]
   0.61; BLEU-2 34.31 / 34.56 / +0.25 [-0.83, +1.27] 0.69; BLEU-3 24.64 / 25.17 / +0.52 [-0.41, +1.51] 0.85; BLEU-4
