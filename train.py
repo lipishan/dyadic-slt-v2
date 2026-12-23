@@ -356,6 +356,7 @@ def main(argv=None):
         run_loss, run_nll, run_hf, run_n = 0.0, 0.0, 0.0, 0      # epoch averages (log.jsonl)
         win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0      # last log_every steps (step lines)
         run_rec, win_rec, n_rec, wn_rec = 0.0, 0.0, 0, 0         # reconstruction NLL (model.recon_weight > 0)
+        run_rk, win_rk, n_rk, wn_rk = 0.0, 0.0, 0, 0             # ranking loss (model.rank_weight > 0)
         has_hf = False
         for k, b in enumerate(loaders["train"]):
             with autocast(t, device):
@@ -370,6 +371,9 @@ def main(argv=None):
             if o.get("recon_nll") is not None:
                 run_rec, win_rec = run_rec + float(o["recon_nll"]), win_rec + float(o["recon_nll"])
                 n_rec, wn_rec = n_rec + 1, wn_rec + 1
+            if o.get("rank_loss") is not None:
+                run_rk, win_rk = run_rk + float(o["rank_loss"]), win_rk + float(o["rank_loss"])
+                n_rk, wn_rk = n_rk + 1, wn_rk + 1
             if o.get("hf_nll") is not None:                     # Hugging Face's own loss (T5 / ByT5)
                 has_hf = True
                 run_hf += float(o["hf_nll"])
@@ -393,6 +397,8 @@ def main(argv=None):
                 hf = f", hf {win_hf / win_n:.3f}" if has_hf else ""
                 hf += f", recon {win_rec / wn_rec:.3f}" if wn_rec else ""
                 win_rec, wn_rec = 0.0, 0
+                hf += f", rank {win_rk / wn_rk:.4f}" if wn_rk else ""
+                win_rk, wn_rk = 0.0, 0
                 print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {win_loss / win_n:.3f} "
                       f"(nll {win_nll / win_n:.3f}{hf}) lr {lr:.2e} | {el / 60:.1f} min so far, about "
                       f"{left / 60:.0f} min left", flush=True)
@@ -422,6 +428,8 @@ def main(argv=None):
                 rec["train_hf_nll"] = run_hf / max(run_n, 1)
             if n_rec:
                 rec["train_recon_nll"] = run_rec / n_rec
+            if n_rk:
+                rec["train_rank_loss"] = run_rk / n_rk
             with open(os.path.join(out, "log.jsonl"), "a") as f:
                 f.write(json.dumps(rec) + "\n")
             if mlog is not None and mlog.params:

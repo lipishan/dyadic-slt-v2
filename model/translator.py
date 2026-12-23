@@ -15,6 +15,7 @@ Main calls
 Memory settings (cfg["memory"] = None for the no-memory baseline) are in model/memory.py.
 """
 import os
+import random
 
 import torch
 import torch.nn as nn
@@ -196,6 +197,10 @@ DEFAULTS = dict(
     train_only_memory=False,          # stage 2b-memonly (2026-12-18): only memory.* is trained; the rest is frozen
     recon_weight=0.0,                 # reconstruction loss (2026-12-18, BLIP-2 style): from an earlier turn's memory
     recon_entries=4,                  # tokens alone, write that turn's English (nearest recon_entries per target)
+    rank_weight=0.0,                  # ranking loss (user 2026-12-22; Jean & Cho 2019), retrieve memory, training only:
+    rank_margin=0.05,                 # weight * max(0, margin - (score real - score wrong)), score = mean log-prob per
+                                      # reference token; wrong = the retrieved older turns replaced by random other older
+                                      # turns of the same conversation (nearest turns kept)
     beams=5, max_new_tokens=200, no_repeat_ngram=3,
     encoder_fp32=False,               # T5 / ByT5: run the T5 encoder in fp32 even when training uses bf16
 )
@@ -236,6 +241,10 @@ class Translator(nn.Module):
         if self.video.streams is not None and cfg.get("freeze_shubert"):   # SHuBERT not fine-tuned in this run
             for p in self.video.streams.parameters():
                 p.requires_grad_(False)
+        if cfg.get("rank_weight"):
+            if self.memory is None or self.memory.entry_mode != "retrieve":
+                raise ValueError("rank_weight (ranking loss) is built for entry_mode 'retrieve'")
+            self.memory._keep_layers = True              # the 2nd (wrong-memory) pass reuses the SHuBERT layers
         if cfg.get("freeze_adapter"):        # user 2026-12-22: layer mix + adapter frozen too (shared by clip and memory)
             for p in list(self.video.mix.parameters()) + list(self.video.adapter.parameters()):
                 p.requires_grad_(False)
@@ -364,10 +373,11 @@ class Translator(nn.Module):
         t0, t1 = self.type_emb.weight[0], self.type_emb.weight[1]
         return torch.where(is_frame.unsqueeze(-1), t1, t0)
 
-    def prefix(self, batch):
+    def prefix(self, batch, video=None):
         """-> prefix (B, S, d), mask (B, S), layout codes (B, S), memory info. Real positions packed together:
-        right-padded for T5, left-padded for Qwen."""
-        v, vm = self._video(batch)
+        right-padded for T5, left-padded for Qwen. video: (frames, mask) already computed (ranking loss 2nd pass)."""
+        v, vm = self._video(batch) if video is None else video
+        self._last_video = (v, vm)
         parts = []
         info = {}
         if self.memory is not None:
@@ -395,8 +405,8 @@ class Translator(nn.Module):
         return out, mask, code.masked_fill(~mask, PAD), info
 
     # ------------------------------------------------------------------ calls
-    def score(self, batch, attentions=False):
-        prefix, pmask, layout, info = self.prefix(batch)
+    def score(self, batch, attentions=False, video=None):
+        prefix, pmask, layout, info = self.prefix(batch, video)
         ids, idmask = self.decoder.labels(batch["texts"], self.cfg["max_target_tokens"])
         ids, idmask = ids.to(self.device), idmask.to(self.device)
         lp, att, lp_mean, hf_loss = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
@@ -413,12 +423,57 @@ class Translator(nn.Module):
         # hf_nll: Hugging Face's own loss for the same batch (T5 / ByT5; mean over target tokens, no smoothing):
         # must equal nll up to rounding; logged next to it as a check
         out = dict(loss=loss, nll=nll, hf_nll=r["hf_loss"], logp=r["logp"], ntok=r["ntok"])
+        if self.cfg["rank_weight"] and self.training:
+            rk = self.rank_loss(batch, r)
+            if rk is not None:
+                out["loss"] = out["loss"] + self.cfg["rank_weight"] * rk[0]
+                out["rank_loss"], out["rank_targets"] = rk
         if self.cfg["recon_weight"] and self.training:
             rec = self.recon_nll(batch, r["info"])
             if rec is not None:
                 out["loss"] = loss + self.cfg["recon_weight"] * rec
                 out["recon_nll"] = rec
         return out
+
+    def wrong_picks(self, batch, picks):
+        """Ranking loss: per target the real picks with the retrieved OLDER turns replaced by as many random other older
+        turns of the same conversation (not retrieved; with stream files); nearest turns kept. -> (picks, eligible)."""
+        R = self.memory.raw_turns
+        mm = batch["mem_mask"].tolist()
+        have_units = set(batch["mem_unit_entry"].tolist())
+        E = batch["mem_mask"].shape[1]
+        out, ok = [], []
+        for b, p in enumerate(picks):
+            old = [e for e in p if e >= R]
+            cand = [e for e in range(R, E) if mm[b][e] and (b * E + e) in have_units and e not in p]
+            if old and cand:
+                new = random.sample(cand, min(len(old), len(cand)))
+                out.append(sorted([e for e in p if e < R] + new))
+                ok.append(True)
+            else:
+                out.append(list(p))
+                ok.append(False)
+        return out, ok
+
+    def rank_loss(self, batch, r):
+        """-> (mean hinge over eligible targets, number eligible) or None (no target with older turns to swap)."""
+        picks = r["info"].get("retrieved")
+        if self.memory is None or self.memory.entry_mode != "retrieve" or picks is None:
+            return None
+        wrong, ok = self.wrong_picks(batch, picks)
+        if not any(ok):
+            self.memory._layer_cache = None
+            return None
+        self.memory._force_picks = wrong
+        try:
+            w = self.score(batch, video=self._last_video)
+        finally:
+            self.memory._force_picks, self.memory._layer_cache = None, None
+        n = r["ntok"].clamp(min=1)
+        real, bad = r["logp"] / n, w["logp"] / n                     # mean log-prob per reference token
+        sel = torch.tensor(ok, device=real.device)
+        hinge = torch.relu(self.cfg["rank_margin"] - (real - bad))[sel]
+        return hinge.mean(), int(sel.sum())
 
     def recon_nll(self, batch, info):
         """Reconstruction (training objective; 2026-12-18, after the memory went unused in 2b): the K memory tokens of

@@ -53,6 +53,16 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Result `..._frozenadapter_qwen` (23:50; 892 steps per epoch):** epoch 1 (best): train nll 2.127, valid_nll 1.967,
+  video_gap 1.527, memory_gap 0.192, older_gap +0.006, older_swap_gap 0.032, far_gap +0.007, far_swap_gap 0.047. Epochs
+  2-4: valid 1.984, 2.086, 2.176; older_gap +0.005, -0.013, -0.036; stopped after epoch 4 (patience 3). Vs the 1.959 run:
+  slightly worse valid NLL, weaker older-turn use; overfitting about the same.
+- 2026-12-22 **Ranking loss built on the frozen-adapter run (user, 23:49: "ranking loss with best"; best = lowest valid NLL
+  of the two: frozenadapter 1.967 vs videotext 1.973):** `model.rank_weight` 1.0 / `rank_margin` 0.05 (settings of the
+  16:32 entry), config `dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_rank_qwen`. Training only: second
+  pass with the wrong picks (retrieved older turns -> as many random non-retrieved older turns of the same conversation,
+  fewer if fewer exist; nearest kept), same SHuBERT layers and current clip; logged as `rank` (step lines) and
+  `train_rank_loss` (epoch lines). Valid / test unchanged.
 - 2026-12-22 **Result `dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen` (run 15:23-16:50, found 23:45; 982 steps
   per epoch; 2a's pred.csv as memory English; stopped after epoch 3, patience was still 5):** epoch 1 (best): train nll
   2.060, valid_nll 1.973, video_gap 1.513, memory_gap 0.194, older_gap +0.018, older_swap_gap 0.044, far_gap +0.021,

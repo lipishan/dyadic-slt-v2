@@ -408,3 +408,90 @@ def test_new_stage3_runs_stop_after_3_bad_validations():
     for n in ("dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen",
               "dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen", "dyadic_nomem_from2a_frozenshubert_qwen"):
         assert load_config(os.path.join(HERE, "..", "configs", f"{n}.yaml"))["train"]["patience"] == 3, n
+
+
+# ---------------------------------------------------------------- ranking loss (user, 2026-12-22)
+def rank_model(kind="qwen", **mem):
+    m = model(kind, **mem)
+    m2 = Translator(dict(m.cfg, rank_weight=1.0, rank_margin=0.05), tokenizer(kind), streams_module=FakeStreams())
+    m2.load_state_dict(m.state_dict())
+    return m2
+
+
+def test_wrong_picks_keep_nearest_and_swap_only_retrieved_older_turns(tmp_path):
+    import random
+    ds = dataset(tmp_path)
+    m = rank_model()
+    b = collate([ds[0], ds[1]])
+    with torch.no_grad():
+        picks = m.prefix(b)[3]["retrieved"]
+    random.seed(0)
+    wrong, ok = m.wrong_picks(b, picks)
+    assert ok == [True, False]                                   # D__3 has no older turn to swap
+    near = [e for e in picks[0] if e < 2]
+    old = [e for e in picks[0] if e >= 2]
+    real = [e for e in range(2, b["mem_mask"].shape[1]) if b["mem_mask"][0, e]]
+    assert [e for e in wrong[0] if e < 2] == near                # nearest turns kept
+    new = [e for e in wrong[0] if e >= 2]
+    assert new and not set(new) & set(old) and set(new) <= set(real)   # other older turns, same conversation
+    assert len(new) == min(len(old), len(set(real) - set(old)))
+    assert wrong[1] == picks[1]
+
+
+@pytest.mark.parametrize("text", [False, True])
+def test_rank_loss_is_the_hinge_between_real_and_wrong_memory(tmp_path, text):
+    import random
+    ds = text_dataset(tmp_path) if text else dataset(tmp_path)
+    m = rank_model(entry_text=text).train()
+    m.video.streams.drop.p = 0.0
+    for mod in m.modules():                                      # no dropout: both passes comparable to a manual check
+        if isinstance(mod, torch.nn.Dropout):
+            mod.p = 0.0
+    b = collate([ds[0], ds[1]])
+    random.seed(3)
+    out = m(b)
+    assert out["rank_targets"] == 1 and torch.isfinite(out["rank_loss"])
+    with torch.no_grad():
+        r = m.score(b)
+        random.seed(3)
+        wrong, ok = m.wrong_picks(b, r["info"]["retrieved"])
+        m.memory._force_picks, m.memory._layer_cache = wrong, None
+        m.memory._layer_cache = m.memory.unit_layers(b["mem_units"])
+        w = m.score(b)
+        m.memory._force_picks = m.memory._layer_cache = None
+        assert w["info"]["retrieved"] == wrong
+        n = r["ntok"].clamp(min=1)
+        want = torch.relu(0.05 - (r["logp"] / n - w["logp"] / n))[0]
+    assert torch.allclose(out["rank_loss"], want, atol=1e-4)
+    assert torch.allclose(out["loss"], out["nll"] + out["rank_loss"], atol=1e-5)
+    out["loss"].backward()
+    assert m.memory.persistent.grad is not None
+
+
+def test_rank_loss_trains_in_bf16_and_is_off_in_eval(tmp_path):
+    ds = dataset(tmp_path)
+    m = rank_model().train()
+    m.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"]) and "rank_loss" in out
+    m.eval()
+    with torch.no_grad():
+        assert "rank_loss" not in m(collate([ds[0]]))
+    assert m.memory._force_picks is None and m.memory._layer_cache is None
+
+
+def test_rank_loss_needs_retrieve():
+    with pytest.raises(ValueError):
+        Translator(config("qwen", rank_weight=1.0), tokenizer("qwen"))
+
+
+def test_rank_config():
+    from model.config import load_config
+    base = "dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter"
+    c = load_config(os.path.join(HERE, "..", "configs", f"{base}_rank_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", f"{base}_qwen.yaml"))
+    assert c["model"]["rank_weight"] == 1.0 and c["model"]["rank_margin"] == 0.05
+    assert {k: v for k, v in c["model"].items() if not k.startswith("rank_")} == r["model"]
+    assert c["train"] == r["train"] and c["data"] == r["data"]

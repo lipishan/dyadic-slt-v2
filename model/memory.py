@@ -439,10 +439,16 @@ class Memory(nn.Module):
         B, E = mem_mask.shape
         dev, d = mem_mask.device, self.d_model
         ent = unit_entry.tolist()
-        layers = self.unit_layers(units) if units else []
-        q_layers = self.unit_layers(query_units)
-        picks = self.retrieve_picks(mem_mask, rel, [l.float().mean(0) for l in layers], unit_entry,
-                                    [l.float().mean(0) for l in q_layers])
+        force = getattr(self, "_force_picks", None)        # ranking loss: 2nd pass with given picks, same SHuBERT layers
+        if force is not None:
+            layers, picks = self._layer_cache, force
+        else:
+            layers = self.unit_layers(units) if units else []
+            q_layers = self.unit_layers(query_units)
+            picks = self.retrieve_picks(mem_mask, rel, [l.float().mean(0) for l in layers], unit_entry,
+                                        [l.float().mean(0) for l in q_layers])
+            if getattr(self, "_keep_layers", False) and self.training:   # only for the training ranking loss
+                self._layer_cache = layers
         if drop_raw is not None:                         # raw_drop: these targets keep only their retrieved older turns
             picks = [[e for e in p if e >= self.raw_turns] if d else p for p, d in zip(picks, drop_raw.tolist())]
         marker = self.merge_rel(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)

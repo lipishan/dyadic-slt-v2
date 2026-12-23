@@ -1,0 +1,10 @@
+# Ranking loss (user, 2026-12-22 16:32-16:35 settings; 23:49: on the best of frozenadapter / videotext by valid NLL:
+# frozenadapter 1.967 vs videotext 1.973 at epoch 1). = ..._frozenadapter_qwen + an extra training loss: per target
+# with older turns, score the reference with its real memory and with a wrong memory where ONLY the 2 retrieved older
+# turns are replaced by random other older turns of the same conversation (nearest 2 kept); score = mean log-prob per
+# reference token; extra loss = 1.0 * max(0, 0.05 - (real - wrong)); targets without older turns to swap: none.
+# Costs a second Qwen pass per step; run --check_memory first (two passes are held for the backward).
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_frozenadapter_qwen.yaml
+model:
+  rank_weight: 1.0
+  rank_margin: 0.05
