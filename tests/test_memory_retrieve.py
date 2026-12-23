@@ -378,3 +378,52 @@ def test_e2_frozen_video_text(tmp_path):
     assert m.memory.persistent.grad.abs().sum() > 0
     assert any("lora_" in n and p.grad is not None and p.grad.abs().sum() > 0 for n, p in m.named_parameters())
     assert "video.mix.w" in m.trainable_state() and "video.adapter.net.1.weight" in m.trainable_state()
+
+
+def test_e2_fw_uses_selected_visible_english_only(tmp_path):
+    from model.config import load_config
+    c = load_config(os.path.join(HERE, "..", "configs", "echo_e2_fw.yaml"))
+    assert c["model"]["freeze_adapter"] and c["model"]["freeze_shubert"]
+    assert c["model"]["older_word_weight"] == 2
+    ds = text_dataset(tmp_path)
+    b = collate([ds[0], ds[1]])
+    b["texts"] = ["alex news world the", "alex"]
+    b["mem_texts"] = [["news", "", "alex news the", "world", "yes world"], ["alex", ""]]
+    m = model(entry_text=True, entry_text_max_tokens=3)
+    r = m.score(b)
+    r["info"]["retrieved"] = [[0, 1, 2], [0, 1]]
+    mask = m._older_matches(b, r)
+    assert mask.sum() == 1 and mask[0, 0]
+    m.memory.entry_text_max_tokens = 1
+    b["mem_texts"][0][2] = "news alex"
+    assert not m._older_matches(b, r).any()
+    r["info"] = {}
+    assert not m._older_matches(b, r).any()
+
+
+def test_e2_fw_weighted_smoothed_loss_and_plain_eval(tmp_path):
+    ds = text_dataset(tmp_path)
+    b = collate([ds[0]])
+    b["texts"] = ["alex news"]
+    b["mem_texts"] = [["news", "", "alex", "alex", "alex"]]
+    m = Translator(config("qwen", video_mode="streams", freeze_shubert=True, freeze_adapter=True,
+                          older_word_weight=2., memory=dict(state="none", entry_mode="retrieve", entry_text=True,
+                                                           raw_turns=2, retrieve_k=2)),
+                   tokenizer("qwen"), streams_module=FakeStreams()).train()
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        torch.manual_seed(7)
+        r = m.score(b)
+        torch.manual_seed(7)
+        out = m(b, label_smoothing=0.2)
+    losses = -0.8 * r["tok_logp"] - 0.2 * r["tok_mean"]
+    torch.testing.assert_close(out["loss"], (losses.sum() + losses[0, 0]) / 4)
+    torch.testing.assert_close(out["nll"], -r["logp"].sum() / 3)
+    out["loss"].backward()
+    assert m.memory.persistent.grad.abs().sum() > 0
+    assert all(p.grad is None for p in m.video.parameters())
+    m.eval()
+    val = m(b, label_smoothing=0.2)
+    m.cfg["older_word_weight"] = 1.
+    plain = m(b, label_smoothing=0.2)
+    for key in ("nll", "loss", "logp"):
+        torch.testing.assert_close(val[key], plain[key])

@@ -1,0 +1,4 @@
+# E2-FW uses the same frozen projection as E2-F. Only the training objective changes.
+base: echo_e2_f.yaml
+model:
+  older_word_weight: 2.0

@@ -327,19 +327,22 @@ class Translator(nn.Module):
         when = "earlier in this turn" if d == 0 else ("1 turn ago" if d == 1 else f"{d} turns ago")
         return f"{who}, {when}:"
 
+    def _visible_english(self, text):
+        ids = self.decoder.tok(text, add_special_tokens=False, truncation=True,
+                               max_length=self.memory.entry_text_max_tokens).input_ids
+        return self.decoder.tok.decode(ids)
+
     def _entry_words(self, batch, rel, dist, mem_mask):
         """video-text memory -> (ids, mask) (B, E, L) of the label before each entry's frames and of its English after
         them: 'Partner, 14 turns ago:' [frames] ' Signed: "<English>"' + newline."""
         B, E = mem_mask.shape
         texts = batch.get("mem_texts") or [[] for _ in range(B)]
-        cap = self.memory.entry_text_max_tokens
         pre, post = [], []
         for b in range(B):
             row = (list(texts[b]) + [""] * E)[:E]
             for e in range(E):
                 pre.append(self.entry_label(rel[b, e], dist[b, e]) + " ")
-                eng = self.decoder.tok(row[e], add_special_tokens=False, truncation=True, max_length=cap).input_ids
-                post.append(' Signed: "' + self.decoder.tok.decode(eng) + '"\n')
+                post.append(' Signed: "' + self._visible_english(row[e]) + '"\n')
         dev = self.device
 
         def ids(strings):
@@ -401,7 +404,36 @@ class Translator(nn.Module):
         ids, idmask = ids.to(self.device), idmask.to(self.device)
         lp, att, lp_mean, hf_loss = self.decoder.token_logp(prefix, pmask, ids, idmask, attentions)
         return dict(logp=lp.sum(1), ntok=idmask.sum(1), tok_logp=lp, ids=ids, idmask=idmask, attn=att,
-                    layout=layout, info=info, logp_mean=lp_mean.sum(1), hf_loss=hf_loss)
+                    layout=layout, info=info, tok_mean=lp_mean, logp_mean=lp_mean.sum(1), hf_loss=hf_loss)
+
+    def _older_matches(self, batch, r):
+        """Target subwords overlapping content words in selected older but absent from recent English."""
+        from data.older_memory import content_words
+        from eval.analyses import words, lemma, STOP
+
+        mask = torch.zeros_like(r["idmask"], device="cpu")
+        picks = r["info"].get("retrieved", [])
+        if not picks:
+            return mask.to(self.device)
+        tok = self.decoder.tok
+        enc = tok([s + tok.eos_token for s in batch["texts"]], padding=True, truncation=True,
+                  max_length=self.cfg["max_target_tokens"], add_special_tokens=False,
+                  return_offsets_mapping=True, return_tensors="pt")
+        if not torch.equal(enc.input_ids, r["ids"].cpu()):
+            raise ValueError("Target offsets do not match the scored tokens")
+        for i, selected in enumerate(picks):
+            recent, older = set(), set()
+            for e in selected:
+                target_set = recent if e < self.memory.raw_turns else older
+                target_set.update(content_words(self._visible_english(batch["mem_texts"][i][e])))
+            eligible = older - recent
+            if not eligible:
+                continue
+            offsets = enc.offset_mapping[i]
+            for w, start, end, _ in words(batch["texts"][i]):
+                if len(w) > 2 and w.lower() not in STOP and lemma(w) in eligible:
+                    mask[i] |= (offsets[:, 0] < end) & (offsets[:, 1] > start)
+        return mask.to(self.device) & r["idmask"] & (r["ids"] != tok.eos_token_id)
 
     def forward(self, batch, label_smoothing=0.0):
         """Training loss per reference token. label_smoothing e: (1 - e) * NLL + e * mean over the vocabulary of
@@ -410,6 +442,14 @@ class Translator(nn.Module):
         n = r["ntok"].sum().clamp(min=1)
         nll = -r["logp"].sum() / n
         loss = nll if not label_smoothing else (1 - label_smoothing) * nll - label_smoothing * r["logp_mean"].sum() / n
+        weight = self.cfg.get("older_word_weight", 1.0)
+        if self.training and weight != 1.0:
+            if self.decoder.kind != "qwen" or self.memory is None or not self.memory.entry_text:
+                raise ValueError("older_word_weight requires Qwen video-text retrieval")
+            matches = self._older_matches(batch, r)
+            weights = r["idmask"].float() + (weight - 1) * matches.float()
+            token_loss = -(1 - label_smoothing) * r["tok_logp"] - label_smoothing * r["tok_mean"]
+            loss = (weights * token_loss).sum() / weights.sum().clamp_min(1)
         # hf_nll: Hugging Face's own loss for the same batch (T5 / ByT5; mean over target tokens, no smoothing):
         # must equal nll up to rounding; logged next to it as a check
         out = dict(loss=loss, nll=nll, hf_nll=r["hf_loss"], logp=r["logp"], ntok=r["ntok"])
