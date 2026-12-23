@@ -1,5 +1,7 @@
 """Lists for the slot pretraining (ICAE-style step 2, user 2026-12-23): OpenASL + dyadic clips with their English, no
-memory. Train = OpenASL train + dyadic train; valid = OpenASL valid + dyadic valid (selection only). No test list.
+memory. Each clip also gets next_text: the English of the next unit of the same video (by start time; OpenASL: the
+signer's next sentence, dyadic: the next unit, often the partner's), the target of the "continue" task (user 17:59);
+the last unit of a video has none. Train = OpenASL train + dyadic train; valid = OpenASL valid + dyadic valid (selection only). No test list.
 The two stream indexes are merged into one streams.csv with absolute paths.
 
     python data/build_slot_lists.py
@@ -19,7 +21,7 @@ sys.path.insert(0, ROOT)
 from model.config import load_config  # noqa: E402
 from model.data import read_index  # noqa: E402
 
-KEEP = ("id", "video", "text", "start", "end", "parts")
+KEEP = ("id", "video", "text", "start", "end", "parts", "next_text")
 
 
 def read_list(path):
@@ -31,6 +33,19 @@ def strip(r):
     return {k: r[k] for k in KEEP if k in r}
 
 
+def next_texts(units_csv):
+    """units.csv -> {unit id: English of the next unit of the same video (by start time)}"""
+    by = {}
+    for r in csv.DictReader(open(units_csv, encoding="utf-8")):
+        by.setdefault(r["video"], []).append((float(r["start"]), float(r["end"]), r["id"], r["text"]))
+    out = {}
+    for us in by.values():
+        us.sort()
+        for a, b in zip(us, us[1:]):
+            out[a[2]] = b[3]
+    return out
+
+
 def build(openasl, dyadic, out):
     o, d = load_config(openasl)["data"], load_config(dyadic)["data"]
     idx_o, idx_d = read_index(o["features"]), read_index(d["features"])
@@ -38,6 +53,12 @@ def build(openasl, dyadic, out):
     if both:
         raise SystemExit(f"{len(both)} ids are in both stream indexes, e.g. {sorted(both)[:3]}")
     lists = {s: {"openasl": read_list(o[s]), "dyadic": read_list(d[s])} for s in ("train", "valid")}
+    nxt = {"openasl": next_texts(o["units"]), "dyadic": next_texts(d["units"])}
+    for s in lists:
+        for c, rows in lists[s].items():
+            for r in rows:
+                if nxt[c].get(r["id"]):
+                    r["next_text"] = nxt[c][r["id"]]
     held_out_videos = {r["video"] for s in ("valid", "test") for r in read_list(d[s])}
     held_out_ids = {r["id"] for s in ("valid", "test") for r in read_list(o[s])}
     train = [strip(r) for c in ("openasl", "dyadic") for r in lists["train"][c]]
@@ -62,6 +83,9 @@ def build(openasl, dyadic, out):
     print(f"train: {len(train)} clips (OpenASL {counts['train']['openasl']}, dyadic {counts['train']['dyadic']}); "
           f"valid: {len(valid)} (OpenASL {counts['valid']['openasl']}, dyadic {counts['valid']['dyadic']}); "
           f"streams index: {len(rows)} clips -> {out}", flush=True)
+    for name, rows in (("train", train), ("valid", valid)):
+        print(f"{name}: {sum(1 for r in rows if r.get('next_text'))} of {len(rows)} clips have a next unit "
+              f"(continue task)", flush=True)
     print(f"leakage check: no dyadic valid/test video ({len(held_out_videos)} videos) and no OpenASL valid/test clip "
           f"in train", flush=True)
     return counts

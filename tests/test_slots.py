@@ -200,6 +200,9 @@ def test_slot_lists_join_both_corpora_and_refuse_leakage(tmp_path):
         d = tmp_path / name
         d.mkdir()
         streams = make_streams(d, lengths)
+        ids = [i for s in ids_by_split.values() for i in s]
+        (d / "units.csv").write_text("id,video,start,end,text\n" + "".join(
+            f"{i},{videos[i]},{n},{n + 1},said {i}\n" for n, i in enumerate(ids)))
         paths = {}
         for s, ids in ids_by_split.items():
             p = d / f"{s}.jsonl"
@@ -207,7 +210,8 @@ def test_slot_lists_join_both_corpora_and_refuse_leakage(tmp_path):
                                                  history=[H(["x"], "self", 1)])) + "\n" for i in ids))
             paths[s] = str(p)
         cfg = d / "data.yaml"
-        cfg.write_text("data:\n" + "".join(f"  {s}: {p}\n" for s, p in paths.items()) + f"  features: {streams}\n")
+        cfg.write_text("data:\n" + "".join(f"  {s}: {p}\n" for s, p in paths.items()) + f"  features: {streams}\n"
+                       + f"  units: {d / 'units.csv'}\n")
         return str(cfg)
     o = corpus("o", {"train": ["o1", "o2"], "valid": ["o3"], "test": ["o4"]},
                {"o1": "O", "o2": "O", "o3": "O", "o4": "O"})
@@ -216,6 +220,8 @@ def test_slot_lists_join_both_corpora_and_refuse_leakage(tmp_path):
     assert counts["train"] == {"openasl": 2, "dyadic": 1}
     rows = [json.loads(l) for l in open(tmp_path / "out" / "train.jsonl")]
     assert [r["id"] for r in rows] == ["o1", "o2", "A__1"] and all("history" not in r for r in rows)
+    # next unit of the same video by start time: o1 -> o2, o2 -> o3 (valid, same video); A__1 is last in video A
+    assert [r.get("next_text") for r in rows] == ["said o2", "said o3", None]
     ds = DyadDataset(str(tmp_path / "out" / "valid.jsonl"), str(tmp_path / "out" / "streams.csv"), mode="streams",
                      memory=False)
     assert len(ds) == 2 and ds[1]["face"].shape[0] == 4                 # stream files found through the merged index
@@ -228,6 +234,7 @@ def test_slot_configs():
     from model.config import load_config
     c = load_config(os.path.join(HERE, "..", "configs", "slots_pretrain_openasl_dyadic_from2a_qwen.yaml"))
     assert c["model"]["slot_pretrain"] is True and c["model"]["slot_tokens"] == 8 and c["model"].get("memory") is None
+    assert c["model"]["slot_next_weight"] == 1.0
     assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s{seed}/best" and c["train"]["epochs"] == 2
     assert c["data"]["train"] == "data-bin/slots/train.jsonl" and c["model"]["decoder"] == "qwen"
     s = load_config(os.path.join(HERE, "..", "configs", "dyadic_slots_raw2_from2a_frozenshubert_qwen.yaml"))
@@ -250,3 +257,62 @@ def test_fake_slots_are_refused_unless_allowed(tmp_path, monkeypatch):
     m.memory._slot_bank = None
     with torch.no_grad():
         assert int(m.prefix(collate([ds[0]]))[3]["entry_mask"][0].sum()) == 5
+
+
+def next_ds(tmp_path):
+    items = [dict(id=u, video=u.split("__")[0], text="hello world", start=0, end=0,
+                  **({"next_text": "my name alex"} if u != "C__3" else {})) for u in ("C__1", "C__2", "C__3")]
+    return DyadDataset(None, make_streams(tmp_path, LENGTHS), mode="streams", items=items, memory=False)
+
+
+def test_continue_task_adds_the_next_units_nll_from_the_same_slots(tmp_path):
+    ds = next_ds(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config("qwen", video_mode="streams", slot_pretrain=True, slot_tokens=K, slot_next_weight=1.0),
+                   tokenizer("qwen"), streams_module=FakeStreams()).eval()
+    b = collate([ds[0], ds[1], ds[2]])
+    assert b["next_texts"] == ["my name alex", "my name alex", ""]
+    with torch.no_grad():
+        out = m(b)
+        s = m.encode_slots(b)
+        ones = torch.ones(3, K, dtype=torch.bool)
+        lp1, n1, _ = m._text_logp(s, ones, b["texts"])
+        lp2, n2, _ = m._text_logp(s[:2], ones[:2], ["my name alex"] * 2)       # C__3 has no next unit
+    assert torch.allclose(out["nll"], -lp1.sum() / n1.sum(), atol=1e-5)
+    assert torch.allclose(out["next_nll"], -lp2.sum() / n2.sum(), atol=1e-5)
+    assert torch.allclose(out["loss"], out["nll"] + out["next_nll"], atol=1e-5)
+    m.cfg["slot_next_weight"] = 0.0
+    with torch.no_grad():
+        assert "next_nll" not in m(b)
+    m.train()
+    m.cfg["slot_next_weight"] = 1.0
+    m.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        o = m(b, label_smoothing=0.2)
+    o["loss"].backward()
+    assert torch.isfinite(o["loss"]) and m.slot_enc.tokens.grad.abs().sum() > 0
+
+
+def test_step2_evaluation_kinds(tmp_path):
+    ds = next_ds(tmp_path)
+    torch.manual_seed(0)
+    m = Translator(config("qwen", video_mode="streams", slot_pretrain=True, slot_tokens=K, slot_next_weight=1.0),
+                   tokenizer("qwen"), streams_module=FakeStreams()).eval()
+    b = collate([ds[0], ds[1], ds[2]])
+    r = m.slot_eval(b)
+    assert set(r) == {"rebuild", "frames", "empty", "next", "next_empty"}
+    with torch.no_grad():
+        lp = m.score(b)["logp"]
+        assert abs(r["rebuild"][0] - float(lp.sum())) < 1e-3                     # rebuild = the trained score
+        # frames = the clip's frames as the plain prefix (as 2a translates)
+        enc, m.slot_enc = m.slot_enc, None                                    # the normal (memory-free) prefix
+        try:
+            lpf = m.score(b)["logp"]
+        finally:
+            m.slot_enc = enc
+    assert abs(r["frames"][0] - float(lpf.sum())) < 1e-3
+    assert r["next"][1] == r["next_empty"][1] and r["next"][1] > 0 and r["empty"][1] == r["rebuild"][1]
+    from train import slot_report
+    loader = torch.utils.data.DataLoader(ds, batch_size=2, collate_fn=collate)
+    rep = slot_report(m, loader, dict(bf16=False), torch.device("cpu"))
+    assert set(rep) == {"frames_nll", "empty_nll", "next_nll", "next_empty_nll"}

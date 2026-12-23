@@ -2,7 +2,10 @@
 # Encoder = its own copy of Qwen3-1.7B (base frozen) + its own LoRA (starts as 2a's LoRA) + 8 learned memory tokens:
 # [clip's video tokens][8 memory tokens] -> the last hidden states at the 8 memory tokens = the clip's 8 slots.
 # The decoder = stage 2a, FROZEN (as ICAE's fixed decoder; also SHuBERT, layer mix and adapter): it reads ONLY the
-# 8 slots and must write the clip's English. Only the encoder LoRA and the memory tokens train.
+# 8 slots and must write the clip's English (rebuild). From the same slots it also writes the NEXT unit's English
+# (continue, ICAE's 2nd task; user 17:59); loss = rebuild + continue. Only the encoder LoRA and memory tokens train.
+# Validation (train.py): valid_nll = rebuild (selection); frames_nll (2a from the frames: best possible) and
+# empty_nll (no input: worst) on the same English; next_nll vs next_empty_nll for the continue task.
 # Data (user): OpenASL train + dyadic train (no YouTube-ASL: too slow); valid = OpenASL valid + dyadic valid
 # (data/build_slot_lists.py). No memory. valid_nll = NLL of the English from the slots alone.
 base: [base_qwen.yaml, recipe_stage2.yaml]
@@ -16,6 +19,7 @@ data:
 model:
   slot_pretrain: true
   slot_tokens: 8
+  slot_next_weight: 1.0
 train:
   init_from: runs/stage2a_openasl_qwen_s{seed}/best
   total_steps: null

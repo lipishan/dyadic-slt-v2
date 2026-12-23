@@ -219,6 +219,8 @@ DEFAULTS = dict(
     slot_pretrain=False,              # ICAE-style slots, step 2 (user 2026-12-23, model/slots.py): the frozen decoder
     slot_tokens=8,                    # reads ONLY a clip's slot_tokens memory slots and writes its English; only the
                                       # slot encoder (its own LoRA + memory tokens) trains
+    slot_next_weight=0.0,             # ICAE's 2nd task ("continue", user 2026-12-23 17:59): from the same slots, also
+                                      # write the NEXT unit's English (batch next_texts); loss = rebuild + w * continue
     beams=5, max_new_tokens=200, no_repeat_ngram=3,
     encoder_fp32=False,               # T5 / ByT5: run the T5 encoder in fp32 even when training uses bf16
 )
@@ -448,6 +450,65 @@ class Translator(nn.Module):
         m = torch.ones(B, k, dtype=torch.bool, device=s.device)
         return s, m, torch.full((B, k), VIDEO, dtype=torch.long, device=s.device), {}
 
+    def _text_logp(self, prefix, pmask, texts):
+        """-> per-sample summed log-prob, token count, summed mean log-prob over the vocabulary (label smoothing)"""
+        ids, idmask = self.decoder.labels(texts, self.cfg["max_target_tokens"])
+        ids, idmask = ids.to(self.device), idmask.to(self.device)
+        lp, _, lp_mean, _ = self.decoder.token_logp(prefix, pmask, ids, idmask)
+        return lp.sum(1), idmask.sum(1), lp_mean.sum(1)
+
+    def slot_forward(self, batch, label_smoothing=0.0):
+        """slot_pretrain training loss: rebuild (the clip's English from its slots) + slot_next_weight x continue (the
+        next unit's English from the same slots; clips without a next unit only rebuild). Both per reference token."""
+        s = self.encode_slots(batch)
+        B, k = s.shape[:2]
+        m = torch.ones(B, k, dtype=torch.bool, device=s.device)
+
+        def loss(lp, nt, lpm):
+            n = nt.sum().clamp(min=1)
+            nll = -lp.sum() / n
+            return (nll if not label_smoothing else (1 - label_smoothing) * nll - label_smoothing * lpm.sum() / n), nll
+        lp, nt, lpm = self._text_logp(s, m, batch["texts"])
+        total, nll = loss(lp, nt, lpm)
+        out = dict(loss=total, nll=nll, hf_nll=None, logp=lp, ntok=nt)
+        nxt = batch.get("next_texts") or [""] * B
+        sel = [i for i, t in enumerate(nxt) if t]
+        if self.cfg["slot_next_weight"] and sel:
+            idx = torch.tensor(sel, device=s.device)
+            l2, n2 = loss(*self._text_logp(s[idx], m[idx], [nxt[i] for i in sel]))
+            out["loss"] = total + self.cfg["slot_next_weight"] * l2
+            out["next_nll"] = n2
+        return out
+
+    @torch.no_grad()
+    def slot_eval(self, batch):
+        """Step-2 evaluation, per kind -> (summed log-prob, tokens) over the batch:
+        rebuild       the clip's English from its slots alone (what step 2 trains)
+        frames        the same English from the clip's frames (the frozen 2a model as it is: the best the slots can do)
+        empty         the same English with no input at all (the language prior: the worst)
+        next          the next unit's English from the clip's slots (the "continue" task)
+        next_empty    the next unit's English with no input"""
+        s = self.encode_slots(batch)
+        B, k = s.shape[:2]
+        dev = s.device
+        m = torch.ones(B, k, dtype=torch.bool, device=dev)
+        none, nm = s.new_zeros(B, 0, s.shape[-1]), torch.zeros(B, 0, dtype=torch.bool, device=dev)
+        v, vm = self._video(batch)
+        out = {}
+        for kind, (p, pm) in dict(rebuild=(s, m), frames=(v, vm), empty=(none, nm)).items():
+            lp, nt, _ = self._text_logp(p, pm, batch["texts"])
+            out[kind] = (float(lp.sum()), float(nt.sum()))
+        nxt = batch.get("next_texts") or [""] * B
+        sel = [i for i, t in enumerate(nxt) if t]
+        for kind, (p, pm) in dict(next=(s, m), next_empty=(none, nm)).items():
+            if sel:
+                idx = torch.tensor(sel, device=dev)
+                lp, nt, _ = self._text_logp(p[idx], pm[idx], [nxt[i] for i in sel])
+                out[kind] = (float(lp.sum()), float(nt.sum()))
+            else:
+                out[kind] = (0.0, 0.0)
+        return out
+
     # ------------------------------------------------------------------ calls
     def score(self, batch, attentions=False, video=None):
         prefix, pmask, layout, info = self.slot_prefix(batch) if self.slot_enc is not None else self.prefix(batch, video)
@@ -460,6 +521,8 @@ class Translator(nn.Module):
     def forward(self, batch, label_smoothing=0.0):
         """Training loss per reference token. label_smoothing e: (1 - e) * NLL + e * mean over the vocabulary of
         -log p (as torch's CrossEntropyLoss(label_smoothing=e)). logp / ntok stay the plain likelihood."""
+        if self.slot_enc is not None:
+            return self.slot_forward(batch, label_smoothing)
         r = self.score(batch)
         n = r["ntok"].sum().clamp(min=1)
         nll = -r["logp"].sum() / n

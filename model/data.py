@@ -170,6 +170,8 @@ class DyadDataset(torch.utils.data.Dataset):
         r = self.items[i]
         ex = dict(id=r["id"], video=r["video"], text=r["text"], memory=[],
                   **self._target(r["parts"], r.get("hide_streams", ())))
+        if r.get("next_text"):                       # slot pretraining, "continue" task: the next unit's English
+            ex["next_text"] = r["next_text"]
         if self.memory and (self.mode == "streams" or self.memory_dir):
             for h in self.history(i):
                 if self.mode == "streams":
@@ -209,6 +211,8 @@ def collate(batch):
     both: mem_mask (B, E) + rel / dist / same_turn (B, E);
     mem_texts (B lists of E strings, when present); texts, ids, videos. E = 0 when there is no memory."""
     out = dict(ids=[b["id"] for b in batch], videos=[b["video"] for b in batch], texts=[b["text"] for b in batch])
+    if any("next_text" in b for b in batch):
+        out["next_texts"] = [b.get("next_text", "") for b in batch]
     if "target" in batch[0]:
         out["target"], out["target_mask"] = _pad_time([b["target"] for b in batch])
     else:

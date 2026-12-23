@@ -6,7 +6,8 @@ Output: runs/<config name>_s<seed>/
   config.yaml   the full config used (after inheritance)
   log.jsonl     one line per validation: epoch, step, train loss (with label smoothing) and train NLL (plain),
                 valid NLL/token (plain), video gap, memory gap
-Step lines show the last log_every steps: loss (what is minimised), nll (plain, comparable with valid_nll), lr.
+Step lines show the last log_every steps: loss (what is minimised), nll (plain, comparable with valid_nll), lr;
+  slot pretraining: next = NLL of the next unit's English from the slots (continue task).
   memory_log.jsonl  memory models only (2026-12-20): every log_every steps the gradient size per memory part
                 (compressor / markers / persistent / other; mean over the window) and the total; at every validation
                 how far each part has moved from its starting weights (||w - w0|| / ||w0||). A part with ~0 gradient
@@ -18,6 +19,9 @@ At every validation (valid targets up to data.valid_max_seconds):
   valid_nll   reference NLL per token (selection criterion)
   video_gap   NLL with another conversation's video minus own (gate: real video must beat shuffled video)
   memory_gap  NLL with another conversation's memory minus own (memory models only; > 0 = memory content is used)
+  slot pretraining (step 2): valid_nll = the clip's English from its 8 slots alone (rebuild); frames_nll = the same
+  English from the clip's frames (2a, fixed: the best possible); empty_nll = with no input (the worst); next_nll /
+  next_empty_nll = the next unit's English from the slots / with no input (continue task)
   (both gaps: the same fixed set of valid targets, train.gap_batches batches (null = all of valid), scored each way)
   hybrid (ECHO) memory only, on the gap-set targets that have OLDER (compressed) turns (data/older_memory.py):
   older_gap       NLL with only the raw recent turns minus full memory (> 0 = the older turns help)
@@ -157,8 +161,27 @@ def gap_report(model, cfg, loaders, t, device):
     return out
 
 
+@torch.no_grad()
+def slot_report(model, loader, t, device):
+    """Slot pretraining (step 2): NLL per token on valid for each kind of model.slot_eval (rebuild / frames / empty /
+    next / next_empty). rebuild between empty (no input) and frames (2a from the frames) shows how much of the clip
+    the 8 slots keep; next below next_empty shows that the slots help predict the next unit."""
+    model.eval()
+    tot = {}
+    for b in loader:
+        with autocast(t, device):
+            r = model.slot_eval(b)
+        for k, (lp, n) in r.items():
+            a = tot.setdefault(k, [0.0, 0.0])
+            a[0], a[1] = a[0] + lp, a[1] + n
+    names = dict(frames="frames_nll", empty="empty_nll", next="next_nll", next_empty="next_empty_nll")
+    return {names[k]: -lp / max(n, 1) for k, (lp, n) in tot.items() if k in names}
+
+
 def validate(model, cfg, loaders, t, device):
     out = dict(valid_nll=mean_nll(model, loaders["valid"], t, device))
+    if getattr(model, "slot_enc", None) is not None:          # valid_nll = rebuild NLL (the clip's English from slots)
+        out.update(slot_report(model, loaders["valid"], t, device))
     out.update({k: v for k, v in gap_report(model, cfg, loaders, t, device).items() if k != "gap_set_nll"})
     return out
 
@@ -357,6 +380,7 @@ def main(argv=None):
         win_loss, win_nll, win_hf, win_n = 0.0, 0.0, 0.0, 0      # last log_every steps (step lines)
         run_rec, win_rec, n_rec, wn_rec = 0.0, 0.0, 0, 0         # reconstruction NLL (model.recon_weight > 0)
         run_rk, win_rk, n_rk, wn_rk = 0.0, 0.0, 0, 0             # ranking loss (model.rank_weight > 0)
+        run_nx, win_nx, n_nx, wn_nx = 0.0, 0.0, 0, 0             # slot pretraining, continue task (next unit's NLL)
         has_hf = False
         for k, b in enumerate(loaders["train"]):
             with autocast(t, device):
@@ -371,6 +395,9 @@ def main(argv=None):
             if o.get("recon_nll") is not None:
                 run_rec, win_rec = run_rec + float(o["recon_nll"]), win_rec + float(o["recon_nll"])
                 n_rec, wn_rec = n_rec + 1, wn_rec + 1
+            if o.get("next_nll") is not None:
+                run_nx, win_nx = run_nx + float(o["next_nll"]), win_nx + float(o["next_nll"])
+                n_nx, wn_nx = n_nx + 1, wn_nx + 1
             if o.get("rank_loss") is not None:
                 run_rk, win_rk = run_rk + float(o["rank_loss"]), win_rk + float(o["rank_loss"])
                 n_rk, wn_rk = n_rk + 1, wn_rk + 1
@@ -399,6 +426,8 @@ def main(argv=None):
                 win_rec, wn_rec = 0.0, 0
                 hf += f", rank {win_rk / wn_rk:.4f}" if wn_rk else ""
                 win_rk, wn_rk = 0.0, 0
+                hf += f", next {win_nx / wn_nx:.3f}" if wn_nx else ""
+                win_nx, wn_nx = 0.0, 0
                 print(f"epoch {epoch + 1}/{t['epochs']} step {state['step']}/{total} loss {win_loss / win_n:.3f} "
                       f"(nll {win_nll / win_n:.3f}{hf}) lr {lr:.2e} | {el / 60:.1f} min so far, about "
                       f"{left / 60:.0f} min left", flush=True)
@@ -430,6 +459,8 @@ def main(argv=None):
                 rec["train_recon_nll"] = run_rec / n_rec
             if n_rk:
                 rec["train_rank_loss"] = run_rk / n_rk
+            if n_nx:
+                rec["train_next_nll"] = run_nx / n_nx
             with open(os.path.join(out, "log.jsonl"), "a") as f:
                 f.write(json.dumps(rec) + "\n")
             if mlog is not None and mlog.params:

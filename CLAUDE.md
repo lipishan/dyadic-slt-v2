@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **ICAE's 2nd task added + clear checks for each step (user, 17:59):** step 2 also trains "continue": from
+  a clip's 8 slots, write the NEXT unit's English (next unit of the same video by start time; `next_text` in the
+  step-2 lists; last unit of a video: rebuild only); loss = rebuild + 1.0 x continue (`model.slot_next_weight`).
+  Step-2 validation logs valid_nll (rebuild, selection), frames_nll (2a from the clip's frames: best possible),
+  empty_nll (no input: worst), next_nll and next_empty_nll; step lines show `next`. Step 3: the usual gaps, compared
+  with the 1.959 run. Replaces "rebuild objective only" in the next entry.
 - 2026-12-23 **ICAE-style memory slots approved and built (user, 17:43: "let's try this one"; results by the morning):**
   data = OpenASL + dyadic train (valid = OpenASL valid + dyadic valid); encoder frozen in step 3; ALL older turns as
   slots + the 2 nearest turns raw (Claude's suggestions of 17:40, approved). Step 2 `slots_pretrain_openasl_dyadic_from2a_qwen`
