@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Slots overnight run started (user, 18:12):** both GPU memory checks fit (step 2 and step 3 with placeholder
+  slots); chain started: step 2 `slots_pretrain_openasl_dyadic_from2a_qwen` -> `make_slots.py` -> step 3
+  `dyadic_slots_raw2_from2a_frozenshubert_qwen`. "Works" = step-3 valid NLL < 1.959 and older_gap clearly > +0.010.
 - 2026-12-23 **ICAE's 2nd task added + clear checks for each step (user, 17:59):** step 2 also trains "continue": from
   a clip's 8 slots, write the NEXT unit's English (next unit of the same video by start time; `next_text` in the
   step-2 lists; last unit of a video: rebuild only); loss = rebuild + 1.0 x continue (`model.slot_next_weight`).
