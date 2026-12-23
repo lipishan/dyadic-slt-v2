@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-22 **Result `dyadic_retrieval_raw2_k2_from2a_frozenshubert_videotext_qwen` (run 15:23-16:50, found 23:45; 982 steps
+  per epoch; 2a's pred.csv as memory English; stopped after epoch 3, patience was still 5):** epoch 1 (best): train nll
+  2.060, valid_nll 1.973, video_gap 1.513, memory_gap 0.194, older_gap +0.018, older_swap_gap 0.044, far_gap +0.021,
+  far_swap_gap 0.052. Epoch 2: valid 2.005, older_gap +0.015, far_gap +0.019. Epoch 3: valid 2.075, memory_gap 0.219,
+  older_gap -0.000, far_gap +0.004. Vs the 1.959 run (video only, epoch 1): valid 1.973 vs 1.959, older_gap +0.018 vs
+  +0.010, far_gap +0.021 vs +0.011 (older turns help ~2x more, overall NLL slightly worse). The folder's config.yaml was
+  rewritten at 23:43 by the memory check (now shows patience 3 and the new pred.csv path, not the run's own settings).
 - 2026-12-22 **2a's predicted English is at `runs/stage2a_openasl_qwen_s1/pred.csv` (user moved it, 23:41):** the video-text
   config reads it from there (was `data-bin/dyadasl/pred/stage2a_openasl_qwen_s1/pred.csv`).
 - 2026-12-22 **Patience 3 for the new stage-3 runs (user, 21:32):** `..._frozenadapter_qwen`, `..._videotext_qwen` and
