@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Result `dyadic_nomem_from2a_frozenshubert_qwen` (dyadic no-memory baseline, 12:34; 138 steps per epoch):** best
+  epoch 2: train nll 2.048, valid_nll 2.076, video_gap 1.738 (epoch 1: 2.093). Epochs 3-7: valid 2.080, 2.125, 2.201,
+  2.265, 2.343; stopped after epoch 7 (patience 5). Memory run (1.959) vs no memory (2.076): 0.117 lower valid NLL per
+  token with memory. Next (user): evaluation metrics of both runs.
 - 2026-12-23 **Dyadic no-memory baseline now, matched to the 1.959 run (user, 12:19):** main memory run =
   `dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen` (valid 1.959). Baseline `dyadic_nomem_from2a_frozenshubert_qwen` =
   the same settings with memory off: from 2a, SHuBERT frozen, layer mix + adapter + LoRA train, lr 1e-4, same data, and
