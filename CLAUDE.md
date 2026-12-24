@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Result `dyadic_slots_raw2_from2a_frozenshubert_qwen` (step 3, 20:54):** best valid NLL 1.985 (1.959 run:
+  1.959) -> fails the agreed rule. Stopped after epoch 6 (patience 5): train nll 0.809, valid 2.348, memory_gap 0.218,
+  older_gap -0.009, older_swap_gap 0.043, far_gap -0.010, far_swap_gap 0.051. Best epoch's gaps and step 2's numbers
+  (rebuild vs frames / empty) still to be pasted, to tell which step failed.
 - 2026-12-23 **Slots overnight run started (user, 18:12):** both GPU memory checks fit (step 2 and step 3 with placeholder
   slots); chain started: step 2 `slots_pretrain_openasl_dyadic_from2a_qwen` -> `make_slots.py` -> step 3
   `dyadic_slots_raw2_from2a_frozenshubert_qwen`. "Works" = step-3 valid NLL < 1.959 and older_gap clearly > +0.010.
