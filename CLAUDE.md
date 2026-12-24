@@ -53,6 +53,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Result: older turns help the words that need them, TEST (21:21; `eval/older_words.py`, 1.959 run).** 553
+  targets with older turns, 361 with needed words (1,773 of 20,544 tokens = 8.6%), 28 conversations. Needed words:
+  older_gap +0.121 [+0.078, +0.165], swap_gap +0.156 [+0.111, +0.204], memory_gap +0.152 [+0.098, +0.201], nearest
+  turns alone +0.031 [+0.003, +0.060]. Other words: older_gap +0.005 [-0.001, +0.013], swap +0.026 [+0.018, +0.036],
+  memory_gap +0.042 [+0.032, +0.052], nearest turns alone +0.037 [+0.028, +0.046]. All words: older_gap +0.015
+  [+0.006, +0.024], swap +0.038, memory_gap +0.051, nearest +0.036. Other words of the needed-word targets: older_gap
+  +0.004 [-0.003, +0.011]. -> Valid result repeats on test (needed-word older_gap +0.116 valid, +0.121 test); on
+  needed words ~80% of the memory gain comes from the older turns, on other words ~90% from the nearest turns.
 - 2026-12-23 **Do not say "BLEU barely moved" (user, 21:14):** memory raised BLEU (test BLEU-4 15.86 -> 16.15, +0.30;
   valid 18.46 -> 19.10, +0.64) and every other metric. Describe it as an improvement; give the numbers and intervals
   as they are, without wording that makes the gain sound like none.
