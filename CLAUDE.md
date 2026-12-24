@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **k 8 run: patience 3 (user, 18:41):** every run overfits, so k 8 stops after 3 validations without
+  improvement instead of 5 (saves ~2 epochs). k 0, 2 and 5 ran with 5. Same `best` unless the valid NLL improves again
+  4-5 epochs after its lowest point, which no stage-3 run has done.
 - 2026-12-24 **4.4 time window decided and built (user, 17:34-17:38):** `abl_time_pieces_qwen` (on the main model, from
   2a's best). All earlier video of a target (its earlier units in time order) is joined into one stream and cut from the
   most recent end into pieces of the median turn length in training (`data.time_pieces: median`, resolved to frames when

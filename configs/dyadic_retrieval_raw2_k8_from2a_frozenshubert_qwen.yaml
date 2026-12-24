@@ -7,3 +7,6 @@ model:
     retrieve_k: 8
   gradient_checkpointing: true   # user 2026-12-24 11:57 (option A): one training clip costs 32,613 with 8 older turns
                                  # (alone in its batch, out of memory); same data and results, ~25-30% slower per step
+train:
+  patience: 3              # user 2026-12-24 18:41: every run overfits, so stop after 3 validations without improvement
+                           # (k 0, 2, 5 ran with 5; every stage-3 run so far was best at epoch 1 or 2)

@@ -532,7 +532,10 @@ def test_older_turn_count_configs_change_only_retrieve_k(k):
     assert c["model"]["memory"]["retrieve_k"] == k and r["model"]["memory"]["retrieve_k"] == 2
     cm = {a: b for a, b in c["model"]["memory"].items() if a != "retrieve_k"}
     rm = {a: b for a, b in r["model"]["memory"].items() if a != "retrieve_k"}
-    assert cm == rm and c["train"] == r["train"] and c["data"] == r["data"]
+    ct = {a: b for a, b in c["train"].items() if a != "patience"}
+    rt = {a: b for a, b in r["train"].items() if a != "patience"}
+    assert cm == rm and ct == rt and c["data"] == r["data"]
+    assert c["train"]["patience"] == (3 if k == 8 else r["train"]["patience"])   # k 8: patience 3 (user 2026-12-24 18:41)
     skip = ("memory", "gradient_checkpointing")
     assert {a: b for a, b in c["model"].items() if a not in skip} == {a: b for a, b in r["model"].items() if a not in skip}
     assert bool(c["model"].get("gradient_checkpointing")) == (k in (5, 8))    # k 5 and 8 (user 2026-12-24, option A)
