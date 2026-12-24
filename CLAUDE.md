@@ -54,8 +54,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-24 **Own vs partner memory is a key ablation (user, 11:33):** memory on/off for own (self) turns vs partner
-  turns, to show the partner's turns matter in dyadic translation. Open: test-time only (`evaluate.py --memory_from`,
-  built) and/or trained self-only / partner-only runs. Every ablation must give evidence for the RQs (why memory,
+  turns, to show the partner's turns matter in dyadic translation. BOTH (user, 11:36): test-time (`evaluate.py
+  --memory_from`, built) AND trained self-only / partner-only runs (not built; from 2a's best, as the main model). Every ablation must give evidence for the RQs (why memory,
   why dyadic). All 17 abl_*.yaml are built on the old hybrid design: to be moved onto the main model (best k, from
   2a's best, one change each).
 - 2026-12-24 **Older-turn count ablation, best k = main model (user, 11:14-11:21):** k (retrieved older turns) in
