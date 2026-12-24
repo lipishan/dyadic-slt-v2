@@ -1,0 +1,8 @@
+# Ablation 4.5 (user 2026-12-24): the 4 latest turns raw and no retrieved older turns, i.e. the same number of turns
+# as the main model's 2 nearest + 2 retrieved (if the best k is not 2, use nearest 2 + k). Everything else as the main
+# model. Question: why search for older turns instead of taking the latest ones? Run --check_memory first.
+base: main_model_qwen.yaml
+model:
+  memory:
+    raw_turns: 4
+    retrieve_k: 0

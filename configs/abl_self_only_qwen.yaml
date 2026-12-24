@@ -1,0 +1,6 @@
+# Ablation 4.1 (user 2026-12-24: own vs partner memory, trained version): memory holds ONLY the target signer's own
+# earlier turns, in training and at test (data.memory_from self). Everything else as the main model.
+# Question: do the partner's turns matter?
+base: main_model_qwen.yaml
+data:
+  memory_from: self

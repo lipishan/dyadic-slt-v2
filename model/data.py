@@ -22,6 +22,9 @@ Options
                 OpenASL videos can have hundreds of earlier sentences, so cap there (e.g. 64). The bank cap itself is
                 applied in model/memory.py
   memory        False -> no memory at all (the no-memory baseline)
+  memory_from   "all" (default), "self" or "partner" (user 2026-12-24, ablations 4.1 / 4.2): keep only the
+                earlier turns of the target's own signer, or only the partner's, in training AND at test.
+                Applied before max_history; each kept turn keeps its true distance
   mem_texts     {unit id: English} -> each entry also carries its English (joined over its units): gold (oracle) or the
                 predictions of a no-memory model (eval/translate.py --all_units). Needed for content video+text / text
   swap_memory   each target gets the memory of a target from ANOTHER conversation (test-time shuffled-memory check)
@@ -85,8 +88,11 @@ def other_conversation_pick(items, key, rng):
 class DyadDataset(torch.utils.data.Dataset):
     def __init__(self, list_path, features_csv, memory_dir=None, mode="features", max_seconds=None, max_history=None,
                  memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None,
-                 gold_texts=None, gold_share=0.0):
+                 gold_texts=None, gold_share=0.0, memory_from="all"):
         self.mode = mode
+        if memory_from not in ("all", "self", "partner"):
+            raise ValueError(f"memory_from must be all, self or partner, not {memory_from!r}")
+        self.memory_from = memory_from
         self.index = read_index(features_csv)
         self.memory_dir, self.max_history, self.memory, self.mem_texts = memory_dir, max_history, memory, mem_texts
         # video-text memory (user 2026-12-22): in TRAINING each memory entry's English is the gold text with probability
@@ -101,6 +107,8 @@ class DyadDataset(torch.utils.data.Dataset):
             r = dict(r)
             r.setdefault("parts", [r["id"]])
             r.setdefault("history", [])
+            if memory_from != "all":                     # own-only / partner-only memory (ablations 4.1 / 4.2)
+                r["history"] = [h for h in r["history"] if h["rel"] == memory_from]
             if not all(p in self.index for p in r["parts"]):
                 self.skipped["no features"] += 1
             elif max_seconds and float(r["end"]) - float(r["start"]) > max_seconds:

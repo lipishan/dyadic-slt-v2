@@ -13,7 +13,7 @@ from model.translator import Translator, build_tokenizer
 # memory + video + target tokens + fixed tokens, since Qwen reads them as one sequence (max undercounted by up to ~11%).
 DATA_DEFAULTS = dict(train=None, valid=None, test=None, features=None, memory_dir=None, mode="features",
                      max_seconds=None, valid_max_seconds=None, max_history=None, mem_texts=None,
-                     mem_texts_column=None, mem_texts_gold_share=0.0, recon_texts=None, batch_size=16, max_tokens=None, batch_mem_frames=None, num_workers=4)
+                     mem_texts_column=None, mem_texts_gold_share=0.0, recon_texts=None, memory_from="all", batch_size=16, max_tokens=None, batch_mem_frames=None, num_workers=4)
 
 
 def data_cfg(cfg, saved_run=False):
@@ -69,7 +69,7 @@ def make_dataset(cfg, list_path, max_seconds=None, train=False, **kw):
             raise ValueError("set mem_texts or recon_texts, not both")
         mem_texts = read_texts(d["recon_texts"], "text")
     opts = dict(mode=d["mode"], max_seconds=max_seconds, max_history=d["max_history"], memory=uses_memory(cfg),
-                mem_texts=mem_texts)
+                mem_texts=mem_texts, memory_from=d["memory_from"])
     opts.update(kw)                                        # e.g. memory=False, swap_memory=True, items=[...]
     return DyadDataset(list_path, d["features"], d["memory_dir"], **opts)
 

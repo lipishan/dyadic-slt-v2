@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Step-4 ablations 4.1, 4.2, 4.3, 4.5 built (user, 12:09 "implement"):** `configs/main_model_qwen.yaml` =
+  the main model (base = best k config; k 2 until the k runs finish; not trained itself). On it, one change each, from
+  2a's best: `abl_self_only_qwen` (`data.memory_from: self`: memory keeps only the target signer's own earlier turns,
+  train and test, true distances kept, filtered before max_history), `abl_partner_only_qwen` (`partner`),
+  `abl_no_markers_qwen` (`memory.rel_marker: false`: self/partner marker left out of the memory input; retrieval
+  still uses who signed), `abl_nearest4_k0_qwen` (raw_turns 4, retrieve_k 0: same number of turns as 2 + 2; if best
+  k != 2 it becomes nearest 2 + k). 4.4 (time window) not built: details to decide with the user.
 - 2026-12-24 **k runs started (user, 12:00):** all memory checks fit (k 8 with gradient checkpointing); chain k 0 -> k 5
   -> k 8 running.
 - 2026-12-24 **k 8: gradient checkpointing ON for Qwen (user, 11:57, option A):** memory check without it: one training

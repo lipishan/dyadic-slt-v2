@@ -1,0 +1,5 @@
+# The MAIN dyadic model (user 2026-12-24): not trained under this name. Every ablation from step 4 of the experiment
+# tracker builds on this file and changes ONE thing, so all of them start from runs/stage2a_openasl_qwen_s1/best with
+# the main model's settings. Until the k runs finish this points to k 2 (the 1.959 run); when the best k on valid NLL
+# is known, change the base line below to that k's config (option B, decision 2026-12-24).
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml

@@ -1,0 +1,7 @@
+# Ablation 4.3 (user 2026-12-21, tracker 19f): the memory is unchanged, but the model is not told who signed each turn
+# (no self/partner marker; memory.rel_marker false). Retrieval still picks the same way. Everything else as the main model.
+# Question: does knowing who signed matter?
+base: main_model_qwen.yaml
+model:
+  memory:
+    rel_marker: false

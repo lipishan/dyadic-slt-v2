@@ -1,0 +1,6 @@
+# Ablation 4.2 (user 2026-12-24: own vs partner memory, trained version): memory holds ONLY the partner's earlier
+# turns, in training and at test (data.memory_from partner). Everything else as the main model.
+# Question: does the partner's history help on its own?
+base: main_model_qwen.yaml
+data:
+  memory_from: partner

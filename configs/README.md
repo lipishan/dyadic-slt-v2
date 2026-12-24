@@ -38,6 +38,11 @@ The twin exists only so that the two dyadic models differ in memory alone.
 (k 2) with 0 / 5 / 8 retrieved older turns; the best k on valid NLL becomes the main model. GPU memory check
 (`--check_memory`) first for each; k 0 = only the 2 nearest turns (short-window baseline).
 
+**Step-4 ablations (user 2026-12-24; experiment tracker):** all build on `main_model_qwen.yaml` (= the best k; now k 2)
+and change one thing, from 2a's best: `abl_self_only_qwen` (memory = own turns only), `abl_partner_only_qwen` (partner's
+turns only), `abl_no_markers_qwen` (who signed hidden), `abl_nearest4_k0_qwen` (4 latest turns, no retrieval). After
+the k runs: set the base of `main_model_qwen.yaml` to the best k config. GPU memory check first for each.
+
 **Batching (user 2026-12-15):** fairseq-style. Each clip costs max(video frames, target tokens); clips are sorted by
 cost, and neighbouring clips fill a batch while clips x largest cost <= `max_tokens` (padding included) and at most
 `batch_size` (16) clips: the SHuBERT paper's 16 clips per update. No clip is skipped for length in stages 1-2 (the
