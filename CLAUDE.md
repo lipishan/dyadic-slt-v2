@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **k 8: gradient checkpointing ON for Qwen (user, 11:57, option A):** memory check without it: one training
+  clip costs 32,613 (alone in its batch) -> out of memory; options B (lower max_seconds) and C (cap older-turn frames)
+  not taken because they change the data / method. Only `dyadic_retrieval_raw2_k8_...`; same results, ~25-30% slower.
 - 2026-12-24 **Run order = project doc `EXPERIMENTS_tracker.md` (rewritten 11:51, user):** step 1 k runs (k 0, 5, 8)
   -> step 2 main on test if best k != 2 -> step 3 move the 17 ablations + build missing code -> step 4 RQ training runs
   (own-only, partner-only, no markers, time window, nearest 4 + k 0, window5, trained on shuffled memory, text memory)

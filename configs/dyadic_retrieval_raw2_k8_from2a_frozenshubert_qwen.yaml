@@ -5,3 +5,5 @@ base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
 model:
   memory:
     retrieve_k: 8
+  gradient_checkpointing: true   # user 2026-12-24 11:57 (option A): one training clip costs 32,613 with 8 older turns
+                                 # (alone in its batch, out of memory); same data and results, ~25-30% slower per step
