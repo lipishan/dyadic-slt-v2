@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Own vs partner memory is a key ablation (user, 11:33):** memory on/off for own (self) turns vs partner
+  turns, to show the partner's turns matter in dyadic translation. Open: test-time only (`evaluate.py --memory_from`,
+  built) and/or trained self-only / partner-only runs. Every ablation must give evidence for the RQs (why memory,
+  why dyadic). All 17 abl_*.yaml are built on the old hybrid design: to be moved onto the main model (best k, from
+  2a's best, one change each).
 - 2026-12-24 **Older-turn count ablation, best k = main model (user, 11:14-11:21):** k (retrieved older turns) in
   {0, 2, 5, 8}; everything else as the 1.959 run (k 2). Configs `dyadic_retrieval_raw2_k{0,5,8}_from2a_frozenshubert_qwen`
   (k 0 = only the 2 nearest turns: RQ1's short-window baseline). Option B: the k with the lowest valid NLL becomes the
