@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Do not say "BLEU barely moved" (user, 21:14):** memory raised BLEU (test BLEU-4 15.86 -> 16.15, +0.30;
+  valid 18.46 -> 19.10, +0.64) and every other metric. Describe it as an improvement; give the numbers and intervals
+  as they are, without wording that makes the gain sound like none.
 - 2026-12-23 **Result: older turns help the words that need them (valid, 21:12; `eval/older_words.py`).** 223 targets with
   older turns, 148 with needed words (551 of 7,551 tokens = 7%), 12 conversations. 1.959 run: older_gap on needed words
   +0.116 [+0.064, +0.191] vs other words +0.002 [-0.017, +0.018] (all words +0.010); swap_gap needed +0.164 [+0.087,
