@@ -53,10 +53,17 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
-- 2026-12-24 **4.4 time window, first choices (user, 17:34):** the earlier video is cut by time instead of by turns, with no
-  who-signed marker. (i) pieces = the 2 latest pieces + retrieved older pieces, picked like the main model's turns (same
-  as the main model apart from the cutting). (iii) piece length = the median turn length in training. Open: (ii) amount
-  of video per target, (iv) distance label (how many pieces ago, or none). Not built yet.
+- 2026-12-24 **4.4 time window decided and built (user, 17:34-17:38):** `abl_time_pieces_qwen` (on the main model, from
+  2a's best). All earlier video of a target (its earlier units in time order) is joined into one stream and cut from the
+  most recent end into pieces of the median turn length in training (`data.time_pieces: median`, resolved to frames when
+  training starts and saved in the run's config.yaml; the oldest piece holds the remainder). (i) the 2 nearest pieces +
+  the k retrieved older pieces, picked as the main model picks turns; (ii) so the same number of pieces as turns, each
+  the median length: the same amount of video on average, not exactly per target; (iii) median turn length; (iv) NO
+  distance marker (`memory.dist_marker: false`) and no who-signed marker (`rel_marker: false`): the model is not told
+  that the memory is a conversation. Pieces are cut in the stream inputs BEFORE SHuBERT (as cutting the video).
+  Retrieval removes one mean over all earlier video (pieces have no single signer; the main model removes each signer's
+  mean). The logged older_gap / far_gap of this run drop older TURNS before cutting, so they are not comparable with
+  the main model's; valid NLL is. Check: today's code still gives the 1.959 code's loss, picks and gradients.
 - 2026-12-24 **k 5 out of GPU memory at ~step 100 (memory check had passed); gradient checkpointing ON for k 5 too (user,
   16:52, option A).** The chain stopped there, so k 8 has not run. Crashed folder to be kept as `..._k5_..._oom_s1`.
 - 2026-12-24 **Check of the 1.959 run's code (user, 16:52: "something missing or mismatch?"):** the run started after

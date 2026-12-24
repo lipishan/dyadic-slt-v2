@@ -142,3 +142,75 @@ def test_nearest4_k0_keeps_the_4_latest_turns(tmp_path):
     out["loss"].backward()
     assert torch.isfinite(out["loss"])
     assert info["retrieved"][0] == [0, 1, 2, 3] and info["retrieved"][1] == [0, 1]   # C__7: 5 turns, D__3: 2 turns
+
+
+def test_time_pieces_config_changes_only_the_memory_cutting():
+    c, m = load("abl_time_pieces_qwen.yaml"), load("main_model_qwen.yaml")
+    assert c["data"]["time_pieces"] == "median"
+    assert c["model"]["memory"]["rel_marker"] is False and c["model"]["memory"]["dist_marker"] is False
+    assert strip(c, "data.time_pieces", "model.memory.rel_marker", "model.memory.dist_marker") == strip(m)
+    assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s{seed}/best"
+
+
+def test_time_pieces_cut_the_joined_earlier_video_from_the_newest_end(tmp_path):
+    torch = pytest.importorskip("torch")
+    from test_memory_streams import make_streams
+    from model.data import DyadDataset
+    lengths = {"C__1": 5, "C__2": 4, "C__3": 6, "C__4": 3}        # earlier: 5 + 4 + 6 = 15 frames (C__4 = target)
+    item = dict(id="C__4", video="C", text="hello", start=9, end=10,
+                history=[H(["C__3"], "partner", 1), H(["C__1", "C__2"], "self", 2)])     # nearest first
+    streams = make_streams(tmp_path, lengths)
+    ds = DyadDataset(None, streams, mode="streams", items=[dict(item)], time_pieces=7)
+    ex = ds[0]
+    sizes = [e["units"][0]["face"].shape[0] for e in ex["memory"]]
+    assert sizes == [7, 7, 1] == ds.piece_sizes(0)                # newest end first; the oldest piece is the remainder
+    assert [e["dist"] for e in ex["memory"]] == [1, 2, 3] and all(e["rel"] == 0 for e in ex["memory"])
+    # the pieces are the units joined in time order (C__1, C__2, C__3), cut at fixed points, not at turn edges
+    plain = DyadDataset(None, streams, mode="streams", items=[dict(item)])[0]
+    order = [plain["memory"][1]["units"][0], plain["memory"][1]["units"][1], plain["memory"][0]["units"][0]]
+    joined = torch.cat([u["face"] for u in order], 0)
+    got = torch.cat([e["units"][0]["face"] for e in reversed(ex["memory"])], 0)
+    assert torch.equal(joined, got)
+    first_piece = ex["memory"][0]["units"][0]["face"]             # frames 8-14: the last frame of C__2 + all 6 of C__3
+    assert torch.equal(first_piece, joined[8:15])
+    with pytest.raises(ValueError):
+        DyadDataset(None, streams, mode="features", items=[dict(item)], time_pieces=7)
+
+
+def test_median_turn_frames_counts_each_turn_once(tmp_path):
+    pytest.importorskip("torch")
+    import json
+    from test_memory_streams import make_streams
+    from model.data import median_turn_frames
+    lengths = {"C__1": 5, "C__2": 4, "C__3": 6, "C__4": 3, "C__5": 2}
+    streams = make_streams(tmp_path, lengths)
+    rows = [dict(id="C__4", history=[H(["C__3"], "partner", 1), H(["C__1", "C__2"], "self", 2)]),
+            dict(id="C__5", history=[H(["C__4"], "self", 1), H(["C__3"], "partner", 2), H(["C__1", "C__2"], "self", 3)])]
+    lst = tmp_path / "train.jsonl"
+    lst.write_text("\n".join(json.dumps(r) for r in rows))
+    assert median_turn_frames(str(lst), streams) == 6               # turns 3, 6, 9 frames -> median 6
+
+
+def test_time_pieces_train_in_bf16_with_no_markers(tmp_path):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("peft")
+    from test_memory_retrieve import ITEMS, LENGTHS, model
+    from test_memory_streams import make_streams
+    from model.data import DyadDataset, collate
+    from model.build import memory_tokens
+    ds = DyadDataset(None, make_streams(tmp_path, LENGTHS), mode="streams", items=[dict(r) for r in ITEMS],
+                     time_pieces=4)
+    m = model("qwen", rel_marker=False, dist_marker=False).train()
+    m.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        info = m.prefix(collate([ds[0], ds[1]]))[3]
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"])
+    # C__7 has 33 earlier frames -> 9 pieces (8 x 4 + 1); 2 nearest + 2 retrieved kept; D__3: 10 frames -> 3 pieces
+    assert len(info["retrieved"][0]) == 4 and info["retrieved"][0][:2] == [0, 1] and len(info["retrieved"][1]) == 3
+    for p in (m.memory.merge_rel.weight, m.memory.merge_dist.weight):
+        assert p.grad is None or p.grad.abs().sum() == 0            # no who-signed and no distance marker
+    cfg = dict(model=dict(memory=dict(entry_mode="retrieve", raw_turns=2, retrieve_k=2)))
+    assert memory_tokens(cfg, ds) == [4 + 4 + 4 + 4, 4 + 4 + 2]     # batch budget counts pieces, not turns

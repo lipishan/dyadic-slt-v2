@@ -22,6 +22,10 @@ Options
                 OpenASL videos can have hundreds of earlier sentences, so cap there (e.g. 64). The bank cap itself is
                 applied in model/memory.py
   memory        False -> no memory at all (the no-memory baseline)
+  time_pieces   None (default) or L frames (user 2026-12-24, ablation 4.4, streams mode): the earlier video is cut by
+                TIME instead of by turns: all earlier units in time order are joined into one stream and cut from
+                the most recent end into pieces of L frames (the oldest piece can be shorter); each piece is one
+                memory entry (nearest first, dist = 1, 2, ... pieces ago, rel 0: a piece can hold both people)
   memory_from   "all" (default), "self" or "partner" (user 2026-12-24, ablations 4.1 / 4.2): keep only the
                 earlier turns of the target's own signer, or only the partner's, in training AND at test.
                 Applied before max_history; each kept turn keeps its true distance
@@ -88,8 +92,11 @@ def other_conversation_pick(items, key, rng):
 class DyadDataset(torch.utils.data.Dataset):
     def __init__(self, list_path, features_csv, memory_dir=None, mode="features", max_seconds=None, max_history=None,
                  memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None,
-                 gold_texts=None, gold_share=0.0, memory_from="all"):
+                 gold_texts=None, gold_share=0.0, memory_from="all", time_pieces=None):
         self.mode = mode
+        if time_pieces is not None and (mode != "streams" or int(time_pieces) < 1):
+            raise ValueError("time_pieces needs streams mode and a piece length of at least 1 frame")
+        self.time_pieces = int(time_pieces) if time_pieces is not None else None
         if memory_from not in ("all", "self", "partner"):
             raise ValueError(f"memory_from must be all, self or partner, not {memory_from!r}")
         self.memory_from = memory_from
@@ -136,6 +143,12 @@ class DyadDataset(torch.utils.data.Dataset):
         r = self.items[i]
         return r["history"][: self.max_history] if self.max_history else r["history"]
 
+    def piece_sizes(self, i):
+        """time_pieces: frames of each piece of target i, nearest first (the oldest piece holds the remainder)."""
+        F = sum(int(self.index[u]["frames"]) for h in self.history(i) for u in h["units"] if u in self.index)
+        L = self.time_pieces
+        return [L] * (F // L) + ([F % L] if F % L else [])
+
     def mem_frames(self, i):
         """Frames of all memory units of target i (streams mode; for the memory budget per batch)."""
         if not (self.memory and self.mode == "streams"):
@@ -176,12 +189,32 @@ class DyadDataset(torch.utils.data.Dataset):
                 out.append({k: torch.from_numpy(a.astype(np.float16)) for k, a in read_streams(self.index[u]).items()})
         return out
 
+    def _time_pieces(self, i):
+        """Ablation 4.4: the earlier units' stream inputs joined in time order (oldest first) and cut from the most
+        recent end into pieces of time_pieces frames -> memory entries, nearest first."""
+        units = [u for h in reversed(self.history(i)) for u in h["units"] if u in self.index]   # oldest first
+        streams = [read_streams(self.index[u]) for u in units]
+        if not streams:
+            return []
+        joined = {k: torch.from_numpy(np.concatenate([s[k] for s in streams], 0).astype(np.float16)) for k in streams[0]}
+        F, L = joined["face"].shape[0], self.time_pieces
+        out, end, j = [], F, 1
+        while end > 0:
+            start = max(0, end - L)
+            out.append(dict(units=[{k: v[start:end] for k, v in joined.items()}], unit_ids=[None],
+                            rel=0, dist=j, same_turn=False))
+            end, j = start, j + 1
+        return out
+
     def __getitem__(self, i):
         r = self.items[i]
         ex = dict(id=r["id"], video=r["video"], text=r["text"], memory=[],
                   **self._target(r["parts"], r.get("hide_streams", ())))
         if r.get("next_text"):                       # slot pretraining, "continue" task: the next unit's English
             ex["next_text"] = r["next_text"]
+        if self.memory and self.time_pieces:
+            ex["memory"] = self._time_pieces(i)
+            return ex
         if self.memory and (self.mode == "streams" or self.memory_dir):
             for h in self.history(i):
                 if self.mode == "streams":
@@ -327,3 +360,21 @@ class LengthBatches(torch.utils.data.Sampler):
 
     def __len__(self):
         return len(self.batches)
+
+
+def median_turn_frames(list_path, features_csv):
+    """Median length in frames of the earlier turns in a training list (each distinct turn counted once): the piece
+    length of ablation 4.4 (user 2026-12-24)."""
+    index = read_index(features_csv)
+    seen = {}
+    for line in open(list_path, encoding="utf-8"):
+        if not line.strip():
+            continue
+        for h in json.loads(line).get("history", []):
+            key = tuple(h["units"])
+            if key not in seen:
+                seen[key] = sum(int(index[u]["frames"]) for u in h["units"] if u in index)
+    sizes = sorted(v for v in seen.values() if v > 0)
+    if not sizes:
+        raise ValueError(f"no earlier turns with stream files in {list_path}")
+    return int(sizes[len(sizes) // 2])

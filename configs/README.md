@@ -42,6 +42,8 @@ The twin exists only so that the two dyadic models differ in memory alone.
 and change one thing, from 2a's best: `abl_self_only_qwen` (memory = own turns only), `abl_partner_only_qwen` (partner's
 turns only), `abl_no_markers_qwen` (who signed hidden), `abl_nearest4_k0_qwen` (4 latest turns, no retrieval). After
 the k runs: set the base of `main_model_qwen.yaml` to the best k config. GPU memory check first for each.
+`abl_time_pieces_qwen` (4.4): memory cut every median-turn-length frames instead of at turns, no who-signed or
+distance marker.
 
 **Batching (user 2026-12-15):** fairseq-style. Each clip costs max(video frames, target tokens); clips are sorted by
 cost, and neighbouring clips fill a batch while clips x largest cost <= `max_tokens` (padding included) and at most

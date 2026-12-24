@@ -1,0 +1,14 @@
+# Ablation 4.4 (user 2026-12-24 17:31-17:38): memory cut by TIME instead of by turns. All earlier video (in time order)
+# is joined into one stream and cut from the most recent end into pieces of the median turn length in training
+# (resolved to a number of frames when training starts and saved in the run's config.yaml). The model then gets the 2
+# nearest pieces + the k retrieved older pieces, picked as the main model picks turns (same count and same amount of
+# video on average). No who-signed marker (a piece can hold both people) and no distance marker: the model is not told
+# that the memory is a conversation. Retrieval removes one mean over all earlier video (pieces have no single signer).
+# Everything else as the main model, from 2a's best.
+base: main_model_qwen.yaml
+data:
+  time_pieces: median
+model:
+  memory:
+    rel_marker: false
+    dist_marker: false

@@ -321,6 +321,11 @@ def main(argv=None):
     if os.path.exists(os.path.join(out, "log.jsonl")) and not (a.resume or a.check_memory):
         raise SystemExit(f"{out} already holds a run (log.jsonl): rename that folder first, or continue it with "
                          f"--resume. Nothing was changed.")
+    if d.get("time_pieces") == "median":                 # ablation 4.4: piece length = median turn length in training
+        from model.data import median_turn_frames
+        d["time_pieces"] = median_turn_frames(d["train"], d["features"])
+        cfg.setdefault("data", {})["time_pieces"] = d["time_pieces"]   # saved as a number: evaluation uses the same
+        print(f"time pieces: {d['time_pieces']} frames each (median turn length in training)", flush=True)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "config.yaml"), "w") as f:
         yaml.safe_dump(dict(cfg, seed=a.seed), f, sort_keys=False)

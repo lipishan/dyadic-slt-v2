@@ -200,7 +200,8 @@ class Memory(nn.Module):
                  mem_chunk_frames=32000, n_queries=1, entry_mode="pool", merge_tokens=None, raw_turns=2,
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
                  compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, entry_text=False,
-                 entry_text_max_tokens=128, slots_file=None, slot_tokens=8, rel_marker=True, **core_kw):
+                 entry_text_max_tokens=128, slots_file=None, slot_tokens=8, rel_marker=True,
+                 dist_marker=True, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -283,6 +284,8 @@ class Memory(nn.Module):
         # rel_marker False (user 2026-12-24, ablation 4.3): the self/partner marker is left out of the memory input, so
         # the model is not told who signed each turn; retrieval still uses who signed (each signer's mean removed)
         self.rel_marker = rel_marker
+        # dist_marker False (user 2026-12-24, ablation 4.4 time pieces): no 'how many turns / pieces ago' marker either
+        self.dist_marker = dist_marker
         self.norm = nn.LayerNorm(d_model)
         self.core = None if state == "none" else make_core(state, d_model, **core_kw)
         self.persistent = nn.Parameter(torch.randn(n_persistent, d_model) * 0.02) if n_persistent else None
@@ -356,7 +359,7 @@ class Memory(nn.Module):
         B, E = mem_mask.shape
         dev, d, M = mem_mask.device, self.d_model, self.compress_tokens
         R = min(self.raw_turns, E)
-        marker = self._rel_mark(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
+        marker = self._rel_mark(rel) + self._dist_mark(dist)      # (B, E, d)
         if units:
             layers = self.unit_layers(units)
             X = torch.cat(layers, dim=1).float()
@@ -408,6 +411,11 @@ class Memory(nn.Module):
         sizes = [w] * (n - 1) + [x.shape[0] - w * (n - 1)]
         m = torch.stack([c.mean(0) for c in torch.split(x, sizes)])
         return m / (m.norm(dim=-1, keepdim=True) + 1e-8)
+
+    def _dist_mark(self, dist):
+        """Distance marker per entry (B, E, d); zeros when dist_marker is off (ablation 4.4)."""
+        m = self.merge_dist(dist.clamp(max=self.max_dist - 1))
+        return m if self.dist_marker else torch.zeros_like(m)
 
     def _rel_mark(self, rel):
         """Self/partner marker per entry (B, E, d); zeros when rel_marker is off (ablation 4.3)."""
@@ -469,7 +477,7 @@ class Memory(nn.Module):
                 self._layer_cache = layers
         if drop_raw is not None:                         # raw_drop: these targets keep only their retrieved older turns
             picks = [[e for e in p if e >= self.raw_turns] if d else p for p, d in zip(picks, drop_raw.tolist())]
-        marker = self._rel_mark(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
+        marker = self._rel_mark(rel) + self._dist_mark(dist)      # (B, E, d)
         S = max([len(p) for p in picks] + [1])
         chosen = [(b, e) for b in range(B) for e in picks[b]]
         frames = [torch.cat([l for l, s in zip(layers, ent) if s == b * E + e], dim=1) for b, e in chosen]
@@ -532,7 +540,7 @@ class Memory(nn.Module):
         B, E = mem_mask.shape
         dev, d = mem_mask.device, self.d_model
         R = min(self.raw_turns, E)
-        marker = self._rel_mark(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))      # (B, E, d)
+        marker = self._rel_mark(rel) + self._dist_mark(dist)      # (B, E, d)
         ent = unit_entry.tolist()
         real = mem_mask.tolist()
         raw_i = [i for i, slot in enumerate(ent) if slot % E < R and real[slot // E][slot % E]]
@@ -587,7 +595,7 @@ class Memory(nn.Module):
             tok, tm = self.frame_entries(units, unit_entry.to(mem_mask.device), B * E)
             L = tok.shape[1]
             tok, tm = tok.reshape(B, E, L, -1), tm.reshape(B, E, L) & mem_mask.unsqueeze(-1)
-            tok = tok + (self._rel_mark(rel) + self.merge_dist(dist.clamp(max=self.max_dist - 1))).unsqueeze(2)
+            tok = tok + (self._rel_mark(rel) + self._dist_mark(dist)).unsqueeze(2)
             return tok * tm.unsqueeze(-1), tm, None
         K = self.n_queries
         v = torch.zeros(B, E, K, self.d_model, device=mem_mask.device)    # K vectors per entry (K = 1: one)
