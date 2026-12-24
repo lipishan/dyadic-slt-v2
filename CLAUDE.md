@@ -53,6 +53,15 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **k 5 out of GPU memory at ~step 100 (memory check had passed); gradient checkpointing ON for k 5 too (user,
+  16:52, option A).** The chain stopped there, so k 8 has not run. Crashed folder to be kept as `..._k5_..._oom_s1`.
+- 2026-12-24 **Check of the 1.959 run's code (user, 16:52: "something missing or mismatch?"):** the run started after
+  commit 623088e (12-21 17:57). No config it reads has changed since (base_qwen, data_dyadic, recipe_stage3,
+  memory_main, dyadic_retrieval_qwen, the k2 config). Code changes since (ranking loss, video-text, slots, frozen
+  adapter, raw_drop, memory_from, rel_marker) are all behind flags that are off for it. Numerical check: the code of
+  623088e and today's code on the same tiny model and batch give the same loss (3.01016), the same picks and the same
+  gradients on all 28 trained parts (largest difference 0.0). The "~140 steps per epoch" in the 12-21 19:25 entry was
+  copied from the recipe comment, not measured; the run with the same settings + raw_drop had 892.
 - 2026-12-24 **Step-4 ablations 4.1, 4.2, 4.3, 4.5 built (user, 12:09 "implement"):** `configs/main_model_qwen.yaml` =
   the main model (base = best k config; k 2 until the k runs finish; not trained itself). On it, one change each, from
   2a's best: `abl_self_only_qwen` (`data.memory_from: self`: memory keeps only the target signer's own earlier turns,

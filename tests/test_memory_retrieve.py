@@ -535,7 +535,7 @@ def test_older_turn_count_configs_change_only_retrieve_k(k):
     assert cm == rm and c["train"] == r["train"] and c["data"] == r["data"]
     skip = ("memory", "gradient_checkpointing")
     assert {a: b for a, b in c["model"].items() if a not in skip} == {a: b for a, b in r["model"].items() if a not in skip}
-    assert bool(c["model"].get("gradient_checkpointing")) == (k == 8)    # k 8 only (user 2026-12-24, option A)
+    assert bool(c["model"].get("gradient_checkpointing")) == (k in (5, 8))    # k 5 and 8 (user 2026-12-24, option A)
     assert c["name"] == f"dyadic_retrieval_raw2_k{k}_from2a_frozenshubert_qwen"
 
 

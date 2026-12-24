@@ -5,3 +5,5 @@ base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
 model:
   memory:
     retrieve_k: 5
+  gradient_checkpointing: true   # user 2026-12-24 16:52 (option A): the run ran out of GPU memory at ~step 100 although
+                                 # its memory check passed; same data and results, ~25-30% slower per step
