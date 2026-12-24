@@ -268,8 +268,9 @@ def check_memory(model, opt, t, device, ds, loader):
     from model.data import collate
     total = torch.cuda.get_device_properties(device).total_memory if device.type == "cuda" else None
     s = loader.batch_sampler
-    print(f"budget: max_tokens {s.budget}, batch_size {s.bs}; longest clip cost {max(s.lengths)} "
-          f"(T5: larger of frames + memory and target tokens; Qwen: memory + frames + target tokens + fixed)", flush=True)
+    rule = ("memory + frames + target tokens + fixed tokens" if getattr(s, "one_sequence", False)
+            else "larger of frames + memory and target tokens")          # only the rule of the decoder in use
+    print(f"budget: max_tokens {s.budget}, batch_size {s.bs}; longest clip cost {max(s.lengths)} ({rule})", flush=True)
     model.train()
     ok = True
     for name, idx in heaviest_batches(ds, loader):

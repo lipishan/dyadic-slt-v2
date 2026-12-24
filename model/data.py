@@ -280,6 +280,7 @@ class LengthBatches(torch.utils.data.Sampler):
         if extra_lens is not None:          # memory tokens the decoder also reads (entry_mode merge): count them too
             frames = [f + e for f, e in zip(frames, extra_lens)]
         tgt = tgt_lens if tgt_lens is not None else [0] * len(ds)
+        self.one_sequence = one_sequence
         if one_sequence:
             self.lengths = [f + t + fixed_tokens for f, t in zip(frames, tgt)]
         else:
