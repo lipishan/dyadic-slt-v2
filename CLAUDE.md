@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Result: older turns help the words that need them (valid, 21:12; `eval/older_words.py`).** 223 targets with
+  older turns, 148 with needed words (551 of 7,551 tokens = 7%), 12 conversations. 1.959 run: older_gap on needed words
+  +0.116 [+0.064, +0.191] vs other words +0.002 [-0.017, +0.018] (all words +0.010); swap_gap needed +0.164 [+0.087,
+  +0.262] vs other +0.032; no-memory gap needed +0.264, other +0.088; nearest turns alone (no memory - older dropped)
+  on other words +0.086 [+0.047, +0.147] (the conversation's flow comes through the nearest turns). Slots run: older_gap
+  needed -0.019 [-0.075, +0.063] (not used), swap needed +0.060. -> The small average older_gap hides a large,
+  significant gain exactly on the words an older turn holds; raw retrieved turns give it, the 8 compressed slots do not.
 - 2026-12-23 **Where do older turns help? (user, 21:03 "sure, we can try"):** `eval/older_words.py`: a trained memory run
   scores the valid targets with older turns 4 ways (own memory / older turns dropped / older turns from another
   conversation / no memory) and reports each gap on the needed-word tokens (content words the 2 nearest turns lack but
