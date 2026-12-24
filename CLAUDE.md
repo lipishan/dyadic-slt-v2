@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-23 **Where do older turns help? (user, 21:03 "sure, we can try"):** `eval/older_words.py`: a trained memory run
+  scores the valid targets with older turns 4 ways (own memory / older turns dropped / older turns from another
+  conversation / no memory) and reports each gap on the needed-word tokens (content words the 2 nearest turns lack but
+  an older turn holds) vs the other tokens of the same targets, bootstrap over conversations. Run on the 1.959 run and
+  the slots run. Tells "older turns help the specific words that need them, diluted in the average" apart from "not used".
 - 2026-12-23 **Result `dyadic_slots_raw2_from2a_frozenshubert_qwen` (step 3, 20:54):** best valid NLL 1.985 (1.959 run:
   1.959) -> fails the agreed rule. Stopped after epoch 6 (patience 5): train nll 0.809, valid 2.348, memory_gap 0.218,
   older_gap -0.009, older_swap_gap 0.043, far_gap -0.010, far_swap_gap 0.051. Best = epoch 1 (422 steps per epoch):
