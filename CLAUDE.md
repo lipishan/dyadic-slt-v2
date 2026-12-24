@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Older-turn count ablation, best k = main model (user, 11:14-11:21):** k (retrieved older turns) in
+  {0, 2, 5, 8}; everything else as the 1.959 run (k 2). Configs `dyadic_retrieval_raw2_k{0,5,8}_from2a_frozenshubert_qwen`
+  (k 0 = only the 2 nearest turns: RQ1's short-window baseline). Option B: the k with the lowest valid NLL becomes the
+  main model; if it is not k 2, its test evaluation, the tag split and the needed-word analysis are run once for it.
+  The remaining ablations then run on that model. Dyadic is finished first; the OpenASL run (RQ2-D) during writing.
 - 2026-12-23 **Result: older turns help the words that need them, TEST (21:21; `eval/older_words.py`, 1.959 run).** 553
   targets with older turns, 361 with needed words (1,773 of 20,544 tokens = 8.6%), 28 conversations. Needed words:
   older_gap +0.121 [+0.078, +0.165], swap_gap +0.156 [+0.111, +0.204], memory_gap +0.152 [+0.098, +0.201], nearest

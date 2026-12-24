@@ -34,6 +34,10 @@ The twin exists only so that the two dyadic models differ in memory alone.
 4. `python train.py configs/dyadic_slots_raw2_from2a_frozenshubert_qwen.yaml` (step 3: the 1.959 run's settings,
    2 nearest turns raw + every older turn as its saved slots)
 
+**Older-turn count (user 2026-12-24):** `dyadic_retrieval_raw2_k{0,5,8}_from2a_frozenshubert_qwen` = the 1.959 run
+(k 2) with 0 / 5 / 8 retrieved older turns; the best k on valid NLL becomes the main model. GPU memory check
+(`--check_memory`) first for each; k 0 = only the 2 nearest turns (short-window baseline).
+
 **Batching (user 2026-12-15):** fairseq-style. Each clip costs max(video frames, target tokens); clips are sorted by
 cost, and neighbouring clips fill a batch while clips x largest cost <= `max_tokens` (padding included) and at most
 `batch_size` (16) clips: the SHuBERT paper's 16 clips per update. No clip is skipped for length in stages 1-2 (the

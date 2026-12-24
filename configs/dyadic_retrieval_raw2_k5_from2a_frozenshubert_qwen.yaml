@@ -1,0 +1,7 @@
+# Older-turn count (user, 2026-12-24 11:14-11:21: k in {0, 2, 5, 8}; the best k on valid NLL becomes the main model):
+# as dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen (the 1.959 run), with 5 retrieved older turns instead of 2.
+# Everything else unchanged (2 nearest turns raw, from 2a, SHuBERT frozen, same recipe and data).
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+model:
+  memory:
+    retrieve_k: 5

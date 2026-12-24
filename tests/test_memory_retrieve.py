@@ -521,3 +521,50 @@ def test_rank_loss_with_frozen_adapter_and_checkpointing_same_numbers(tmp_path):
         res.append((out["loss"].detach(), g))
     assert torch.allclose(res[0][0], res[1][0], atol=1e-5)
     assert all(torch.allclose(res[0][1][n], res[1][1][n], atol=1e-4) for n in res[0][1])
+
+
+@pytest.mark.parametrize("k", [0, 5, 8])
+def test_older_turn_count_configs_change_only_retrieve_k(k):
+    """User 2026-12-24: k in {0, 2, 5, 8} retrieved older turns, everything else as the 1.959 run."""
+    from model.config import load_config
+    c = load_config(os.path.join(HERE, "..", "configs", f"dyadic_retrieval_raw2_k{k}_from2a_frozenshubert_qwen.yaml"))
+    r = load_config(os.path.join(HERE, "..", "configs", "dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml"))
+    assert c["model"]["memory"]["retrieve_k"] == k and r["model"]["memory"]["retrieve_k"] == 2
+    cm = {a: b for a, b in c["model"]["memory"].items() if a != "retrieve_k"}
+    rm = {a: b for a, b in r["model"]["memory"].items() if a != "retrieve_k"}
+    assert cm == rm and c["train"] == r["train"] and c["data"] == r["data"]
+    assert {a: b for a, b in c["model"].items() if a != "memory"} == {a: b for a, b in r["model"].items() if a != "memory"}
+    assert c["name"] == f"dyadic_retrieval_raw2_k{k}_from2a_frozenshubert_qwen"
+
+
+@pytest.mark.parametrize("k", [0, 5])
+def test_picks_with_k_0_and_5(k):
+    """k 0 keeps only the 2 nearest turns; k 5 keeps the 2 nearest + 5 older (all older when fewer exist)."""
+    m = model(retrieve_k=k)
+    mem = m.memory
+    mem.retrieve_signer_mean = False
+    torch.manual_seed(1)
+    D = 6
+    q = torch.randn(8, D)
+    frames = [torch.randn(4, D) for _ in range(9)]
+    entry = torch.arange(9)
+    mask = torch.ones(1, 9, dtype=torch.bool)
+    rel = torch.tensor([[1, 0, 1, 0, 1, 0, 1, 0, 1]])
+    p = mem.retrieve_picks(mask, rel, frames, entry, [q])[0]
+    assert p[:2] == [0, 1] and len(p) == 2 + k and p == sorted(p)
+    short = torch.tensor([[True] * 5 + [False] * 4])
+    assert mem.retrieve_picks(short, rel, frames, entry, [q])[0] == ([0, 1] if k == 0 else [0, 1, 2, 3, 4])
+
+
+def test_k0_and_k5_train_in_bf16(tmp_path):
+    """The k 0 and k 5 paths run forward + backward in bf16; C__7 has 5 entries (2 nearest + 3 older), D__3 2."""
+    ds = dataset(tmp_path)
+    for k, kept in ((0, 2), (5, 5)):
+        m = model("qwen", retrieve_k=k).train()
+        m.video.streams.drop.p = 0.0
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            info = m.prefix(collate([ds[0], ds[1]]))[3]
+            out = m(collate([ds[0], ds[1]]))
+        out["loss"].backward()
+        assert torch.isfinite(out["loss"]) and len(info["retrieved"][0]) == kept and len(info["retrieved"][1]) == 2
+        assert m.memory.persistent.grad.abs().sum() > 0
