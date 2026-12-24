@@ -55,8 +55,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-23 **Result `dyadic_slots_raw2_from2a_frozenshubert_qwen` (step 3, 20:54):** best valid NLL 1.985 (1.959 run:
   1.959) -> fails the agreed rule. Stopped after epoch 6 (patience 5): train nll 0.809, valid 2.348, memory_gap 0.218,
-  older_gap -0.009, older_swap_gap 0.043, far_gap -0.010, far_swap_gap 0.051. Best epoch's gaps and step 2's numbers
-  (rebuild vs frames / empty) still to be pasted, to tell which step failed.
+  older_gap -0.009, older_swap_gap 0.043, far_gap -0.010, far_swap_gap 0.051. Best = epoch 1 (422 steps per epoch):
+  valid 1.985, memory_gap 0.175, older_gap +0.004, older_swap_gap 0.020, far_gap +0.003 (1.959 run: +0.010 / 0.036 /
+  +0.011). Step 2 (`slots_pretrain_openasl_dyadic_from2a_qwen`, 2 epochs, 5,992 steps each, ~32 min/epoch): epoch 1 / 2
+  valid_nll (English from the 8 slots) 2.493 / 2.445, frames_nll 1.988, empty_nll 4.100 -> the slots close 78% of the
+  gap from no input to the frames; next_nll 3.138 / 3.134 vs next_empty_nll 3.901 (slots help predict the next unit by
+  0.77). Still improving at epoch 2 (stopped by the 2-epoch limit). Verdict: step 2 works (slots keep most of the
+  content); step 3 is where it fails (the dyadic model uses the older slots less than the 2 retrieved raw turns).
 - 2026-12-23 **Slots overnight run started (user, 18:12):** both GPU memory checks fit (step 2 and step 3 with placeholder
   slots); chain started: step 2 `slots_pretrain_openasl_dyadic_from2a_qwen` -> `make_slots.py` -> step 3
   `dyadic_slots_raw2_from2a_frozenshubert_qwen`. "Works" = step-3 valid NLL < 1.959 and older_gap clearly > +0.010.
