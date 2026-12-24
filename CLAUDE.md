@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Run order = project doc `EXPERIMENTS_tracker.md` (rewritten 11:51, user):** step 1 k runs (k 0, 5, 8)
+  -> step 2 main on test if best k != 2 -> step 3 move the 17 ablations + build missing code -> step 4 RQ training runs
+  (own-only, partner-only, no markers, time window, nearest 4 + k 0, window5, trained on shuffled memory, text memory)
+  -> step 5 test-time checks -> step 6 RQ2 analyses -> step 7 design checks -> step 8 seeds 2-3 (if time) -> step 9
+  OpenASL run (during writing) -> step 10 lower priority.
 - 2026-12-24 **Own vs partner memory is a key ablation (user, 11:33):** memory on/off for own (self) turns vs partner
   turns, to show the partner's turns matter in dyadic translation. BOTH (user, 11:36): test-time (`evaluate.py
   --memory_from`, built) AND trained self-only / partner-only runs (not built; from 2a's best, as the main model). Every ablation must give evidence for the RQs (why memory,
