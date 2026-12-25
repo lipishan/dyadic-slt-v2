@@ -1,0 +1,20 @@
+# Ablation 4.8 (user 2026-12-25 10:57-11:01): text-only memory. The memory turns are picked EXACTLY as the main model
+# picks them (2 nearest + 2 retrieved, by video through SHuBERT: option i), but each kept turn is given only as words:
+#   [4 persistent] Partner, 14 turns ago: Signed: "..."  ...  You, earlier in this turn: Signed: "..."
+#   Now: [current clip frames]
+#   English: <translation>
+# (the video-text run's format without the memory frames; the learned self/partner and distance markers are not used,
+# the labels say it). Memory English: TRAINING = gold or 2a's prediction, 50/50 per turn at every step (Jang et al.
+# 2025; Mino et al. 2020); validation = 2a's prediction only; TEST = the model's own translations, turn by turn
+# (evaluate.py does this automatically for entry_text). Everything else as the main model, from 2a's best.
+# Option ii (picking by text) only if time permits. Needs runs/stage2a_openasl_qwen_s1/pred.csv.
+base: main_model_qwen.yaml
+model:
+  memory:
+    entry_text: true
+    entry_frames: false
+    entry_text_max_tokens: 128
+data:
+  mem_texts: runs/stage2a_openasl_qwen_s1/pred.csv
+  mem_texts_column: hyp
+  mem_texts_gold_share: 0.5

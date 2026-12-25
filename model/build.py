@@ -93,6 +93,8 @@ def memory_tokens(cfg, ds):
                   [sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index) for h in ds.history(i)])
             R = mem.get("raw_turns", 2)                              # k older turns (the most a batch can need)
             n = sum(fs[:R]) + sum(sorted(fs[R:], reverse=True)[:mem.get("retrieve_k", 2)])
+            if mem.get("entry_frames", True) is False:                 # text-only memory: no frames, words only
+                n = 0
             if mem.get("entry_text"):    # video-text memory: label + English words per kept turn (at most their cap)
                 kept = min(len(fs), R + mem.get("retrieve_k", 2))
                 n += kept * (mem.get("entry_text_max_tokens", 128) + 16) + 8  # + 'Now:' / 'English:' around the clip

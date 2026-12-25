@@ -1,0 +1,6 @@
+# Ablation 7.2, BACKUP (user 2026-12-25 10:57: not run now): retrieval may only search the last 16 earlier turns
+# (data.max_history 16: only the 16 nearest earlier turns are loaded; the 2 nearest stay raw, the 2 retrieved come
+# from turns 3-16). The main model searches the whole conversation. Everything else as the main model, from 2a's best.
+base: main_model_qwen.yaml
+data:
+  max_history: 16

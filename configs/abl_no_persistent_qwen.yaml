@@ -1,0 +1,6 @@
+# Ablation 7.5 (moved onto the main model 2026-12-25): the 4 learned memory tokens (persistent tokens) removed.
+# Everything else as the main model, from 2a's best.
+base: main_model_qwen.yaml
+model:
+  memory:
+    n_persistent: 0

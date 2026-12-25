@@ -1,0 +1,7 @@
+# Ablation 7.6 (user 2026-12-25 11:01: memory dropout AFTER picking): in TRAINING each kept memory turn (the 2 nearest
+# and the 2 retrieved) is hidden with probability 0.2 after the picks are made with all turns, so the picks never
+# change, only fewer of them reach the model. Valid / test: no drop. Everything else as the main model, from 2a's best.
+base: main_model_qwen.yaml
+model:
+  memory:
+    pick_drop: 0.2

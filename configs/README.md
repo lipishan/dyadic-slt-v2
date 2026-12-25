@@ -84,3 +84,10 @@ ROUGE-L / BLEURT and **NLL per word** (NLL per token depends on the tokenizer).
 `python eval/analyses.py {cxmi,pcxmi,attention,surprise} --eval runs/dyadic_mem_qwen_s*/eval_test`.
 Text-memory ablations first need `python eval/evaluate.py --run runs/dyadic_nomem_qwen_s1 --all_units`.
 Model selection on valid only (`--split valid`); test is scored once per final system.
+
+## Next ablations (built 2026-12-25; user 10:42-11:01), each one change from `main_model_qwen.yaml`, from 2a's best
+Group 1 (RQ evidence): `abl_nearest5_k0_qwen` (4.6), `abl_trained_shuffled_memory_qwen` (4.7), `abl_text_only_qwen`
+(4.8: picked by video, given as words; training text 50/50 gold / 2a, test = own translations).
+Group 2 (design checks): `abl_summary_{mamba,mts,gru,titans}_qwen` (7.3/7.4: one summary token over ALL earlier
+turns), `abl_no_persistent_qwen` (7.5), `abl_pick_dropout_qwen` (7.6: 0.2, after picking).
+Backup (not run now): `abl_search{8,16,32}_qwen` (7.2). Gradient checkpointing: decided after the memory checks.

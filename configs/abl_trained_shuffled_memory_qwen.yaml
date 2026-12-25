@@ -1,0 +1,7 @@
+# Ablation 4.7 (moved onto the main model 2026-12-25): during TRAINING every target gets the earlier turns of another
+# conversation (swapped once when the training data is built; train.shuffled_memory_training); retrieval then picks
+# among those turns. Validation and test use the target's own memory. Everything else as the main model, from 2a's best.
+# Question: is the gain from what the memory holds, or only from having more video in the input?
+base: main_model_qwen.yaml
+train:
+  shuffled_memory_training: true

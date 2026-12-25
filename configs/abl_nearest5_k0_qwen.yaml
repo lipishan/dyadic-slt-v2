@@ -1,0 +1,9 @@
+# Ablation 4.6 (user 2026-12-19 abl_window5, moved onto the main model 2026-12-25): the 5 latest turns raw and no
+# retrieved older turns (a longer plain window). Everything else as the main model, from 2a's best (4 persistent
+# tokens, markers). Compare with k 0 (2 latest only, 1.971), nearest 4 + k 0 and the main model (1.959).
+# (The old abl_window5.yaml is the Dec 19 design: no persistent tokens, from the OpenASL rawmem2 run.)
+base: main_model_qwen.yaml
+model:
+  memory:
+    raw_turns: 5
+    retrieve_k: 0

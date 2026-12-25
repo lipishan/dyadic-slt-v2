@@ -201,7 +201,7 @@ class Memory(nn.Module):
                  compress_tokens=8, compressor_dim=256, compressor_layers=1, compressor_impl="torch",
                  compressor_input="adapter", retrieve_k=2, retrieve_window=60, retrieve_signer_mean=True, raw_drop=0.0, entry_text=False,
                  entry_text_max_tokens=128, slots_file=None, slot_tokens=8, rel_marker=True,
-                 dist_marker=True, **core_kw):
+                 dist_marker=True, entry_frames=True, pick_drop=0.0, **core_kw):
         super().__init__()
         if not use_bank and state == "none":
             raise ValueError("bank and state both off: use memory 'none' instead")
@@ -259,6 +259,18 @@ class Memory(nn.Module):
             raise ValueError("entry_text is built for entry_mode 'retrieve' and needs the decoder's word embedding")
         if raw_drop and entry_mode != "retrieve":
             raise ValueError("raw_drop is only built for entry_mode 'retrieve'")
+        # entry_frames False (user 2026-12-25, ablation 4.8 text-only memory, option i): the memory turns are picked
+        # exactly as the main model picks them (by video, through SHuBERT), but each kept turn is given only as its
+        # label + English words ('Partner, 14 turns ago: Signed: "..."'), without its frames. Needs entry_text.
+        self.entry_frames = entry_frames
+        if not entry_frames and not entry_text:
+            raise ValueError("entry_frames False (text-only memory) needs entry_text (the label and English words)")
+        # pick_drop (user 2026-12-25, ablation 7.6, 'after picking'): in TRAINING, each kept turn (nearest or retrieved)
+        # is hidden with probability pick_drop AFTER the picks are made with all turns, so the picks never change; only
+        # fewer of them reach the model. Valid/test: no drop.
+        self.pick_drop = pick_drop
+        if pick_drop and entry_mode != "retrieve":
+            raise ValueError("pick_drop is only built for entry_mode 'retrieve'")
         if entry_mode == "retrieve" and bank_cap:
             raise ValueError("entry_mode 'retrieve' keeps raw_turns + retrieve_k entries; bank_cap is not used")
         if entry_mode == "hybrid":
@@ -477,22 +489,37 @@ class Memory(nn.Module):
                 self._layer_cache = layers
         if drop_raw is not None:                         # raw_drop: these targets keep only their retrieved older turns
             picks = [[e for e in p if e >= self.raw_turns] if d else p for p, d in zip(picks, drop_raw.tolist())]
+        if self.training and self.pick_drop > 0 and force is None:   # pick_drop: hide kept turns AFTER picking
+            picks = [[e for e in p if float(torch.rand(())) >= self.pick_drop] for p in picks]
         marker = self._rel_mark(rel) + self._dist_mark(dist)      # (B, E, d)
         S = max([len(p) for p in picks] + [1])
         chosen = [(b, e) for b in range(B) for e in picks[b]]
-        frames = [torch.cat([l for l, s in zip(layers, ent) if s == b * E + e], dim=1) for b, e in chosen]
+        # the summary core (state) reads one vector per EARLIER TURN, all of them, not only the kept ones
+        others = []
+        if self.core is not None:
+            real = mem_mask.tolist()
+            kept = set(chosen)
+            others = [(b, e) for b in range(B) for e in range(E) if real[b][e] and (b, e) not in kept
+                      and any(s == b * E + e for s in ent)]
+        need = (chosen if self.entry_frames else []) + others
+        frames = [torch.cat([l for l, s in zip(layers, ent) if s == b * E + e], dim=1) for b, e in need]
         parts = []
         if frames:
             X = torch.cat(frames, dim=1).float()                                   # (L, F, D)
             parts = list(torch.split(self.adapter(self.mix(X.unsqueeze(0)))[0], [f.shape[1] for f in frames]))
+        other_parts = parts[len(need) - len(others):]
+        parts = parts[:len(need) - len(others)]
         seqs, kinds = [], []                                 # kind per position: 1 frame, 0 word (video-text memory)
         if self.entry_text:
             pre_e, post_e = self.text_embed(pre[0]).float(), self.text_embed(post[0]).float()   # (B, E, L, d)
         i = 0
         for b in range(B):
             for e in picks[b]:
-                x, k = parts[i], [1] * len(parts[i])
-                i += 1
+                if self.entry_frames:
+                    x, k = parts[i], [1] * len(parts[i])
+                    i += 1
+                else:                                        # text-only memory: no frames, only the words below
+                    x, k = torch.zeros(0, d, device=dev), []
                 if self.entry_text:
                     a, z = pre_e[b, e][pre[1][b, e]], post_e[b, e][post[1][b, e]]
                     x = torch.cat([a, x, z])
@@ -520,8 +547,14 @@ class Memory(nn.Module):
         bank = raw.flip(1).reshape(B, -1, d)                 # farthest kept entry first, nearest next to the video
         bmask = rmask.flip(1).reshape(B, -1)
         codes = [j for j in range(S - 1, -1, -1) for _ in range(Lr)]
-        return dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[True] * (S * Lr), entry_vectors=vec,
-                    entry_mask=keep, picks=picks, bank_kind=rkind.flip(1).reshape(B, -1))
+        out = dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[True] * (S * Lr), entry_vectors=vec,
+                   entry_mask=keep, picks=picks, bank_kind=rkind.flip(1).reshape(B, -1))
+        if self.core is not None:                            # every earlier turn: mean of its frames + its markers
+            allv = vec.clone()
+            for (b, e), x in zip(others, other_parts):
+                allv[b, e] = (x + marker[b, e]).mean(0)
+            out["all_vectors"] = allv
+        return out
 
     def slot_bank(self):
         """{unit id: (slot_tokens, d) slots}, read once from slots_file."""
@@ -655,6 +688,7 @@ class Memory(nn.Module):
                 v = hy["entry_vectors"]
                 info.update(piece_attn=None, entry_vectors=v, entry_mask=hy["entry_mask"], bank_codes=hy["codes"],
                             bank_is_frame=hy["is_frame"], retrieved=hy["picks"], bank_kind=hy["bank_kind"])
+                v = hy.get("all_vectors", v)               # the summary core reads every earlier turn
             elif self.entry_mode == "slots":
                 if mem_units is None or mem_unit_ids is None:
                     raise ValueError("entry_mode 'slots' needs the stream files and the memory unit ids")

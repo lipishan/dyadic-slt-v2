@@ -53,6 +53,16 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Next ablations decided and built (user, 11:01 'implement everything and keep ready'):** text-only
+  memory (4.8) = option i (turns picked by video as the main model, given only as label + English words, no frames:
+  `memory.entry_frames: false`); option ii (pick by text) only if time permits. Training text 50/50 gold / 2a
+  prediction (as the video-text run, Jang et al. 2025); test = own translations. Memory dropout (7.6) AFTER picking
+  (`memory.pick_drop` 0.2: picks made with all turns, then each kept turn hidden in training). Built on the main model:
+  `abl_nearest5_k0_qwen`, `abl_trained_shuffled_memory_qwen`, `abl_text_only_qwen`, `abl_summary_{mamba,mts,gru,
+  titans}_qwen` (fix: in retrieval mode the summary core now reads EVERY earlier turn, each = mean of its adapter
+  frames + markers; before, the unpicked turns reached it as zeros), `abl_no_persistent_qwen`, `abl_pick_dropout_qwen`;
+  backup `abl_search{8,16,32}_qwen` (max_history). Old abl_*.yaml left unchanged. Check: today's code gives the
+  623088e (1.959) code's loss, picks and gradients exactly (max gradient difference 0.0).
 - 2026-12-25 **Next ablations, partial decisions (user, 10:57):** text-only memory (4.8) at TEST = the model's own
   translations, turn by turn (as the video-text run). Search range (7.2) = backup, not run now. Gradient checkpointing
   for the next runs decided after their memory checks. Still open: 4.8 how turns are picked (by video vs by text) and

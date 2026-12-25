@@ -1,0 +1,8 @@
+# Ablation 7.3/7.4 (moved onto the main model 2026-12-25): the main memory + ONE summary token over ALL earlier turns
+# of the conversation (state core: mamba), oldest first; every earlier turn enters the summary as the mean of its
+# frames (layer mix + adapter) + its self/partner and distance markers. Everything else as the main model, from 2a's
+# best. Question: does a summary of the whole conversation add anything beyond the 4 picked turns?
+base: main_model_qwen.yaml
+model:
+  memory:
+    state: mamba
