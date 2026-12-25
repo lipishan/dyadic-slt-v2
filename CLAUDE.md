@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Nearest-turn count picks the main model, same rule as k (user, 23:29):** if nearest 5 or 8 (+ 2
+  retrieved) gets a lower best valid NLL than 1.959, it becomes the main model: its test evaluation, tag split and
+  needed-word analysis run once, and the step-4 ablations move onto it. Both memory checks fit; both runs started.
 - 2026-12-24 **Nearest 5 and 8 run FIRST, before the step-4 ablations (user, 23:26):** new configs
   `abl_nearest5_k2_qwen` / `abl_nearest8_k2_qwen` = the main model with raw_turns 5 / 8 (+ the 2 retrieved older turns),
   from 2a's best, gradient checkpointing on (as the step-4 runs). The old `abl_raw5` / `abl_raw8` (compressor design)
