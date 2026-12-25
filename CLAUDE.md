@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Why nearest 2 wins: three checks added as later ANALYSES (user, 10:42), run after all decided ablations:**
+  A train vs valid NLL per epoch for every run (logs only; longer memory overfits faster?); B `eval/retrieval_check.py
+  --k 2/3/6` (do the 2 retrieved turns hold needed words more often than turns 3-5 / 3-8?); C (code not built) nearest
+  2 / 5 / 8 scored on the SAME valid targets and the SAME needed words (defined against the 2 nearest turns), with
+  intervals over conversations (older_words.py defines needed words per run's own nearest count, so it cannot compare
+  them). Order: finish and line up all decided ablations first, then these.
 - 2026-12-25 **Result: nearest-turn count (10:22), best valid NLL (all best at epoch 1), + 2 retrieved older turns:**
   **nearest 2 1.959** (older_gap +0.010, older_swap_gap 0.036), nearest 5 1.997 (-0.011, 0.024), nearest 8 1.978
   (+0.004, 0.030); all stopped after epoch 6. -> By the agreed rule the main model stays **nearest 2 + k 2 = the 1.959
