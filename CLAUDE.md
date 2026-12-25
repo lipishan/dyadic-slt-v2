@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Nearest turns 5 and 8 with the best k; nearest 16 dropped (user, 23:14):** step 7.1 = nearest 5 + best k
+  and nearest 8 + best k (retrieval design, from 2a's best), moved onto the main model once the k runs are done. Nearest
+  16 is not run (`abl_raw16.yaml` kept, unused). The Dec 20 `abl_raw5` (old compressor design, valid 2.040) is not
+  comparable with the retrieval design.
 - 2026-12-24 **k 8 run: patience 3 (user, 18:41):** every run overfits, so k 8 stops after 3 validations without
   improvement instead of 5 (saves ~2 epochs). k 0, 2 and 5 ran with 5. Same `best` unless the valid NLL improves again
   4-5 epochs after its lowest point, which no stage-3 run has done.
