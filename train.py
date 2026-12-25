@@ -195,6 +195,14 @@ def heaviest_batches(ds, loader):
     out = [("largest padded batch", by_cost[0]), ("longest clip", next(b for b in s.batches if longest in b))]
     if s.mem_budget:
         out.append(("most memory frames", max(s.batches, key=lambda b: sum(s.mem[i] for i in b))))
+    # (2026-12-25) the batch whose targets have the most earlier video IN TOTAL (all earlier turns, not only the kept
+    # ones): retrieval reads every earlier turn through SHuBERT, and a summary core (memory.state) also sends every
+    # earlier turn through the layer mix + adapter with gradient. The batch budget counts only the kept turns, so this
+    # batch can be heavier than the three above without being among them.
+    if getattr(ds, "memory", False) and hasattr(ds, "mem_frames"):
+        tot = [ds.mem_frames(i) for i in range(len(ds))]
+        if any(tot):
+            out.append(("most earlier frames, all turns", max(s.batches, key=lambda b: sum(tot[i] for i in b))))
     return out
 
 
