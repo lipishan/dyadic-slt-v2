@@ -3,6 +3,8 @@
 # model. Question: why search for older turns instead of taking the latest ones? Run --check_memory first.
 base: main_model_qwen.yaml
 model:
+  gradient_checkpointing: true   # user 2026-12-24 23:21: on for the step-4 runs (k 5 ran out of GPU memory although its
+                                 # memory check passed); same results, ~25-30% slower per step
   memory:
     raw_turns: 4
     retrieve_k: 0

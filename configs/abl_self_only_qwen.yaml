@@ -4,3 +4,6 @@
 base: main_model_qwen.yaml
 data:
   memory_from: self
+model:
+  gradient_checkpointing: true   # user 2026-12-24 23:21: on for the step-4 runs (k 5 ran out of GPU memory although its
+                                 # memory check passed); same results, ~25-30% slower per step

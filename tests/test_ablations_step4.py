@@ -20,6 +20,7 @@ def strip(c, *keys):
     import copy
     c = copy.deepcopy(c)
     c.pop("name", None)
+    c.get("model", {}).pop("gradient_checkpointing", None)   # speed only (same results); on for the step-4 runs
     for k in keys:
         d = c
         *path, last = k.split(".")
@@ -58,6 +59,14 @@ def test_nearest4_k0_changes_only_the_turn_counts():
     assert m["model"]["memory"]["raw_turns"] + m["model"]["memory"]["retrieve_k"] == 4    # same number of turns
     assert strip(c, "model.memory.raw_turns", "model.memory.retrieve_k") == \
            strip(m, "model.memory.raw_turns", "model.memory.retrieve_k")
+
+
+@pytest.mark.parametrize("name", ["abl_self_only_qwen.yaml", "abl_partner_only_qwen.yaml", "abl_no_markers_qwen.yaml",
+                                  "abl_nearest4_k0_qwen.yaml", "abl_time_pieces_qwen.yaml"])
+def test_step4_runs_use_gradient_checkpointing(name):
+    """User 2026-12-24 23:21: gradient checkpointing on for every step-4 run; the main model ran without it."""
+    assert load(name)["model"]["gradient_checkpointing"] is True
+    assert not load("main_model_qwen.yaml")["model"].get("gradient_checkpointing")
 
 
 def H(units, rel, dist):

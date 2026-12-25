@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **k 8 stopped by the user (23:21); gradient checkpointing ON for the 5 step-4 runs (user, 23:21):**
+  `abl_self_only`, `abl_partner_only`, `abl_no_markers`, `abl_nearest4_k0`, `abl_time_pieces` (k 5 had run out of GPU
+  memory although its memory check passed). Speed only: same results, ~25-30% slower. The main model ran without it.
 - 2026-12-24 **Result: older-turn count k (23:19), best valid NLL (all best at epoch 1):** k 0 1.971 (memory_gap
   0.141), **k 2 1.959** (older_gap +0.010, older_swap_gap 0.036), k 5 1.982 (+0.013, 0.068), k 8 1.986 after 3 epochs
   (+0.008, 0.053; still running, patience 3). No-memory baseline 2.076. -> By the agreed rule (lowest valid NLL) the
