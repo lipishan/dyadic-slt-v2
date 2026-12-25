@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Result: older-turn count k (23:19), best valid NLL (all best at epoch 1):** k 0 1.971 (memory_gap
+  0.141), **k 2 1.959** (older_gap +0.010, older_swap_gap 0.036), k 5 1.982 (+0.013, 0.068), k 8 1.986 after 3 epochs
+  (+0.008, 0.053; still running, patience 3). No-memory baseline 2.076. -> By the agreed rule (lowest valid NLL) the
+  main model stays **k 2 = the 1.959 run**: no new test evaluation needed (step 2 skipped); `main_model_qwen.yaml` and
+  `abl_nearest4_k0_qwen` (nearest 4) stay as they are.
 - 2026-12-24 **Nearest turns 5 and 8 with the best k; nearest 16 dropped (user, 23:14):** step 7.1 = nearest 5 + best k
   and nearest 8 + best k (retrieval design, from 2a's best), moved onto the main model once the k runs are done. Nearest
   16 is not run (`abl_raw16.yaml` kept, unused). The Dec 20 `abl_raw5` (old compressor design, valid 2.040) is not
