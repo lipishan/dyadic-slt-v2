@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Result: nearest-turn count (10:22), best valid NLL (all best at epoch 1), + 2 retrieved older turns:**
+  **nearest 2 1.959** (older_gap +0.010, older_swap_gap 0.036), nearest 5 1.997 (-0.011, 0.024), nearest 8 1.978
+  (+0.004, 0.030); all stopped after epoch 6. -> By the agreed rule the main model stays **nearest 2 + k 2 = the 1.959
+  run**; the step-4 ablations run on it as built. (older_gap here = dropping the retrieved turns beyond the nearest N,
+  so it is not the same set of turns across N.)
 - 2026-12-24 **Nearest-turn count picks the main model, same rule as k (user, 23:29):** if nearest 5 or 8 (+ 2
   retrieved) gets a lower best valid NLL than 1.959, it becomes the main model: its test evaluation, tag split and
   needed-word analysis run once, and the step-4 ablations move onto it. Both memory checks fit; both runs started.
