@@ -69,6 +69,17 @@ def test_step4_runs_use_gradient_checkpointing(name):
     assert not load("main_model_qwen.yaml")["model"].get("gradient_checkpointing")
 
 
+@pytest.mark.parametrize("n", [5, 8])
+def test_nearest_n_k2_changes_only_the_nearest_count(n):
+    """User 2026-12-24 23:14 / 23:26: nearest 5 and 8 + the best k (2), from 2a's best, before the step-4 runs."""
+    c, m = load(f"abl_nearest{n}_k2_qwen.yaml"), load("main_model_qwen.yaml")
+    assert c["model"]["memory"]["raw_turns"] == n and c["model"]["memory"]["retrieve_k"] == m["model"]["memory"]["retrieve_k"] == 2
+    assert strip(c, "model.memory.raw_turns") == strip(m, "model.memory.raw_turns")
+    assert c["model"]["gradient_checkpointing"] is True
+    assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s{seed}/best"
+    assert c["name"] == f"abl_nearest{n}_k2_qwen"
+
+
 def H(units, rel, dist):
     return dict(units=units, rel=rel, dist=dist, same_turn=False)
 
@@ -223,3 +234,33 @@ def test_time_pieces_train_in_bf16_with_no_markers(tmp_path):
         assert p.grad is None or p.grad.abs().sum() == 0            # no who-signed and no distance marker
     cfg = dict(model=dict(memory=dict(entry_mode="retrieve", raw_turns=2, retrieve_k=2)))
     assert memory_tokens(cfg, ds) == [4 + 4 + 4 + 4, 4 + 4 + 2]     # batch budget counts pieces, not turns
+
+
+@pytest.mark.parametrize("R", [3, 5])
+def test_nearest_n_keeps_n_latest_plus_retrieved_and_trains_in_bf16(tmp_path, R):
+    """raw_turns R + retrieve_k 2: the R latest turns always kept, the 2 retrieved come only from the older ones."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("peft")
+    from test_memory_retrieve import dataset, model
+    from model.data import collate
+    ds = dataset(tmp_path)
+    m = model("qwen", raw_turns=R, retrieve_k=2).train()
+    m.video.streams.drop.p = 0.0
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        info = m.prefix(collate([ds[0], ds[1]]))[3]
+        out = m(collate([ds[0], ds[1]]))
+    out["loss"].backward()
+    assert torch.isfinite(out["loss"])
+    p0 = info["retrieved"][0]                                   # C__7 has 5 earlier turns
+    assert p0[:R] == list(range(R)) and len(p0) == min(5, R + 2) and all(e >= R for e in p0[R:])
+    assert info["retrieved"][1] == [0, 1]                       # D__3 has 2 turns: all nearest
+
+
+def test_nearest_n_batch_budget(tmp_path):
+    from model.build import memory_tokens
+    from test_memory_retrieve import dataset
+    ds = dataset(tmp_path)
+    fs = [sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index) for h in ds.history(0)]
+    cfg = dict(model=dict(memory=dict(entry_mode="retrieve", raw_turns=3, retrieve_k=2)))
+    assert memory_tokens(cfg, ds)[0] == sum(fs[:3]) + sum(sorted(fs[3:], reverse=True)[:2])

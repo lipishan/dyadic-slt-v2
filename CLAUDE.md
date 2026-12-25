@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-24 **Nearest 5 and 8 run FIRST, before the step-4 ablations (user, 23:26):** new configs
+  `abl_nearest5_k2_qwen` / `abl_nearest8_k2_qwen` = the main model with raw_turns 5 / 8 (+ the 2 retrieved older turns),
+  from 2a's best, gradient checkpointing on (as the step-4 runs). The old `abl_raw5` / `abl_raw8` (compressor design)
+  stay as they are (abl_raw5_s1 is the Dec 20 run). Memory checks first.
 - 2026-12-24 **k 8 stopped by the user (23:21); gradient checkpointing ON for the 5 step-4 runs (user, 23:21):**
   `abl_self_only`, `abl_partner_only`, `abl_no_markers`, `abl_nearest4_k0`, `abl_time_pieces` (k 5 had run out of GPU
   memory although its memory check passed). Speed only: same results, ~25-30% slower. The main model ran without it.

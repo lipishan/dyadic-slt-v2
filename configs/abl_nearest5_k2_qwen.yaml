@@ -1,0 +1,10 @@
+# Design check 7.1 (user 2026-12-24 23:14 + 23:26: nearest 5 and 8 with the best k, run BEFORE the step-4 ablations):
+# the 5 nearest turns raw + the 2 retrieved older turns (best k = 2), instead of 2 nearest + 2 retrieved. Everything
+# else as the main model, from 2a's best. Question: do more nearest turns help on top of retrieval?
+# (The old abl_raw5.yaml is the Dec 20 compressor design and stays as it is, for that run.)
+base: main_model_qwen.yaml
+model:
+  gradient_checkpointing: true   # user 2026-12-24 23:21 (k 5 ran out of GPU memory although its memory check passed);
+                                 # same results, ~25-30% slower per step
+  memory:
+    raw_turns: 5
