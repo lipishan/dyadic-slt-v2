@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Next ablations, partial decisions (user, 10:57):** text-only memory (4.8) at TEST = the model's own
+  translations, turn by turn (as the video-text run). Search range (7.2) = backup, not run now. Gradient checkpointing
+  for the next runs decided after their memory checks. Still open: 4.8 how turns are picked (by video vs by text) and
+  the training text (literature: Jang et al. 2025 50/50 gold/predicted; Mino et al. COLING 2020 mix beats gold-only);
+  memory dropout (7.6) before vs after picking.
 - 2026-12-25 **Why nearest 2 wins: three checks added as later ANALYSES (user, 10:42), run after all decided ablations:**
   A train vs valid NLL per epoch for every run (logs only; longer memory overfits faster?); B `eval/retrieval_check.py
   --k 2/3/6` (do the 2 retrieved turns hold needed words more often than turns 3-5 / 3-8?); C (code not built) nearest
