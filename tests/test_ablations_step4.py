@@ -21,6 +21,7 @@ def strip(c, *keys):
     c = copy.deepcopy(c)
     c.pop("name", None)
     c.get("model", {}).pop("gradient_checkpointing", None)   # speed only (same results); on for the step-4 runs
+    c.get("train", {}).pop("patience", None)                 # patience 3 for every ablation (user 2026-12-25)
     for k in keys:
         d = c
         *path, last = k.split(".")
@@ -66,6 +67,7 @@ def test_nearest4_k0_changes_only_the_turn_counts():
 def test_step4_runs_use_gradient_checkpointing(name):
     """User 2026-12-24 23:21: gradient checkpointing on for every step-4 run; the main model ran without it."""
     assert load(name)["model"]["gradient_checkpointing"] is True
+    assert load(name)["train"]["patience"] == 3                     # user 2026-12-25 11:34
     assert not load("main_model_qwen.yaml")["model"].get("gradient_checkpointing")
 
 

@@ -14,3 +14,5 @@ model:
   memory:
     rel_marker: false
     dist_marker: false
+train:
+  patience: 3              # user 2026-12-25 11:34: every ablation, these five included

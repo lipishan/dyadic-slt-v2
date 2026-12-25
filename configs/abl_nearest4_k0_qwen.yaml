@@ -8,3 +8,5 @@ model:
   memory:
     raw_turns: 4
     retrieve_k: 0
+train:
+  patience: 3              # user 2026-12-25 11:34: every ablation, these five included

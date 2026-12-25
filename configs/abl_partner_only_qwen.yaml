@@ -7,3 +7,5 @@ data:
 model:
   gradient_checkpointing: true   # user 2026-12-24 23:21: on for the step-4 runs (k 5 ran out of GPU memory although its
                                  # memory check passed); same results, ~25-30% slower per step
+train:
+  patience: 3              # user 2026-12-25 11:34: every ablation, these five included

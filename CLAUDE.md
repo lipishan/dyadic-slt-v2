@@ -53,9 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
-- 2026-12-25 **Patience 3 for every ablation (user, 11:31):** set in all ablation configs not yet run (group 1, group 2,
-  backup search range). The five step-4 runs already running (self-only, partner-only, no markers, time pieces,
-  nearest 4) read patience 5 when they started; their configs are left as they ran (the run folders record 5).
+- 2026-12-25 **Patience 3 for EVERY ablation, the five step-4 runs included (user, 11:31 + 11:34):** set in all ablation
+  configs (group 1, group 2, backup, and self-only / partner-only / no markers / time pieces / nearest 4). Runs of the
+  chain not started yet read 3 when they start (after git pull); the run already going read 5 at its start, so the
+  user stops it by hand after 3 validations without improvement (its `best` is the same as with patience 3).
 - 2026-12-25 **OpenASL run (step 9) BEFORE Dec 30 (user, 11:30; replaces 'during writing' of 2026-12-24):** after the
   dyadic ablations. Config not built yet (start point and settings to decide).
 - 2026-12-25 **Next ablations decided and built (user, 11:01 'implement everything and keep ready'):** text-only
