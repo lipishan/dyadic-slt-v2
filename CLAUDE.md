@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **OpenASL run (step 9) BEFORE Dec 30 (user, 11:30; replaces 'during writing' of 2026-12-24):** after the
+  dyadic ablations. Config not built yet (start point and settings to decide).
 - 2026-12-25 **Next ablations decided and built (user, 11:01 'implement everything and keep ready'):** text-only
   memory (4.8) = option i (turns picked by video as the main model, given only as label + English words, no frames:
   `memory.entry_frames: false`); option ii (pick by text) only if time permits. Training text 50/50 gold / 2a
