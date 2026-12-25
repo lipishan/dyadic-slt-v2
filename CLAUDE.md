@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Step-4 runs restarted as a new chain (user, 12:00):** partner only -> no markers -> time pieces -> nearest 4,
+  all patience 3 (the memory-check folders held only config.yaml, no log.jsonl). Own turns only (`abl_self_only_qwen`):
+  best valid NLL 2.011 at epoch 1 after 3 epochs (main model 1.959, nearest 2 only 1.971, no memory 2.076).
 - 2026-12-25 **Patience 3 for EVERY ablation, the five step-4 runs included (user, 11:31 + 11:34):** set in all ablation
   configs (group 1, group 2, backup, and self-only / partner-only / no markers / time pieces / nearest 4). Runs of the
   chain not started yet read 3 when they start (after git pull); the run already going read 5 at its start, so the
