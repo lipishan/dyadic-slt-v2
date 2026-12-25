@@ -7,3 +7,5 @@ base: main_model_qwen.yaml
 model:
   memory:
     state: titans
+train:
+  patience: 3              # user 2026-12-25 11:31: every ablation stops after 3 validations without improvement

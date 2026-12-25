@@ -57,7 +57,8 @@ def test_each_next_ablation_changes_only_its_settings(name, changes):
         for p in key.split("."):
             d = d[p]
         assert d == value, key
-    assert strip(c, *changes) == strip(m, *changes)
+    assert strip(c, *changes, "train.patience") == strip(m, *changes, "train.patience")
+    assert c["train"]["patience"] == 3                       # user 2026-12-25 11:31: patience 3 for every ablation
     assert c["train"]["init_from"] == "runs/stage2a_openasl_qwen_s{seed}/best"
     assert not c["model"].get("gradient_checkpointing")      # decided after the memory checks (user 2026-12-25)
     assert c["name"] == name[:-5]

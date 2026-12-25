@@ -4,4 +4,5 @@
 # Question: is the gain from what the memory holds, or only from having more video in the input?
 base: main_model_qwen.yaml
 train:
+  patience: 3              # user 2026-12-25 11:31: every ablation stops after 3 validations without improvement
   shuffled_memory_training: true

@@ -5,3 +5,5 @@ base: main_model_qwen.yaml
 model:
   memory:
     pick_drop: 0.2
+train:
+  patience: 3              # user 2026-12-25 11:31: every ablation stops after 3 validations without improvement

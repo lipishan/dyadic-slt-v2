@@ -18,3 +18,5 @@ data:
   mem_texts: runs/stage2a_openasl_qwen_s1/pred.csv
   mem_texts_column: hyp
   mem_texts_gold_share: 0.5
+train:
+  patience: 3              # user 2026-12-25 11:31: every ablation stops after 3 validations without improvement

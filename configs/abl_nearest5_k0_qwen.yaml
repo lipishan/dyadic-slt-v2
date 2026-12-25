@@ -7,3 +7,5 @@ model:
   memory:
     raw_turns: 5
     retrieve_k: 0
+train:
+  patience: 3              # user 2026-12-25 11:31: every ablation stops after 3 validations without improvement
