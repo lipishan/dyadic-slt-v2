@@ -1,0 +1,7 @@
+# OpenASL: nearest 4 earlier sentences, nothing picked (user 2026-12-26 18:53, second OpenASL run; as the dyadic
+# abl_nearest4_k0_qwen): does picking older sentences help in monologue? One change from openasl_main_qwen.
+base: openasl_main_qwen.yaml
+model:
+  memory:
+    raw_turns: 4
+    retrieve_k: 0

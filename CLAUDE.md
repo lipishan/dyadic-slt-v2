@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **OpenASL run (step 9), rest decided (user, 18:53):** (3) option A: single OpenASL sentences (2a's lists,
+  memory = earlier sentences of the same video); (5) two runs: main = the dyadic main design (2 nearest + 2 picked,
+  picks from the 64 nearest earlier sentences) and nearest 4 + nothing picked; experiment list approved (tracker 9.1-9.8).
+  Built: `openasl_main_qwen` (as main_model_qwen + data_openasl, recipe_stage2, patience 3, rel_marker false,
+  max_history 64, batch_mem_frames 150,000), `openasl_nomem_qwen` (same, memory off), `openasl_nearest4_k0_qwen`.
+  Differences from the dyadic main model besides the user's choices: no 60 s length limit (as 2a; OpenASL sentences
+  are short) and the gap checks use 20 valid batches (recipe_stage2 default; dyadic used all of valid).
 - 2026-12-26 **OpenASL run (step 9), first decisions (user, 18:49):** (1) same memory design as the dyadic main model,
   but no who-signed label in the memory input (monologue: one signer); (2) SHuBERT frozen, as the dyadic main model, so
   both OpenASL runs (memory and its no-memory partner) start from 2a's best; (4) OpenASL recipe (recipe_stage2: 50K

@@ -1,0 +1,8 @@
+# Matching no-memory OpenASL run for openasl_main_qwen (RQ2-D; user 2026-12-26): same start (2a's best), SHuBERT frozen,
+# same single-sentence data, OpenASL recipe, patience 3; memory off.
+base: [base_qwen.yaml, data_openasl.yaml, recipe_stage2.yaml]
+model:
+  freeze_shubert: true
+train:
+  init_from: runs/stage2a_openasl_qwen_s{seed}/best
+  patience: 3

@@ -1,0 +1,26 @@
+# OpenASL run with the dyadic main model's memory (tracker step 9, RQ2-D monologue vs dialogue; user 2026-12-26
+# 18:49-18:53). Same memory as main_model_qwen (2 nearest earlier sentences raw + 2 older sentences picked by 2 s window
+# cosine of the frozen SHuBERT features, signer mean removed, 4 persistent tokens, distance markers), except:
+#   - no who-signed marker (rel_marker: false): one signer, so it would always say "self" (user, point 1)
+#   - training data = single OpenASL sentences (data_openasl.yaml; user, point 3 option A); memory = the earlier sentences
+#     of the same video that ended before it; picks only from the 64 nearest (max_history 64, as the old OpenASL setting)
+#   - OpenASL recipe (recipe_stage2: 50K steps, 5K warmup, lr 1e-4) with patience 3 (user, point 4)
+# From 2a's best with SHuBERT frozen, as the dyadic main model (user, point 2).
+base: [base_qwen.yaml, data_openasl.yaml, recipe_stage2.yaml, memory_main.yaml]
+data:
+  max_history: 64
+  batch_mem_frames: 150000  # as data_dyadic / data_openasl_spans; checked with --check_memory before the run
+model:
+  freeze_shubert: true
+  memory:
+    entry_mode: retrieve
+    raw_turns: 2
+    retrieve_k: 2
+    retrieve_window: 60       # frames (2 s), as the dyadic main model
+    retrieve_signer_mean: true
+    state: none
+    n_persistent: 4
+    rel_marker: false
+train:
+  init_from: runs/stage2a_openasl_qwen_s{seed}/best
+  patience: 3
