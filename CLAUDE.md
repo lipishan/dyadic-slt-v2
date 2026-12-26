@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Persistent-token analysis waits (user, 10:44):** not run now, the CPU part included; it goes with the
+  rest of the planned experiments (tracker 6.11), which continue once the current group-2 runs are done.
 - 2026-12-26 **Persistent-token analysis = (a) + (b) + (c) + (d) (user, 10:36; (b) scrapped if it shows nothing):**
   built `eval/persistent_tokens.py`. `weights` (CPU, checkpoint only): (a) change from the start (memory_init.pt) and
   the per-epoch weight_change of memory_log.jsonl; (b) size vs Qwen word vectors, cosine between the tokens, closest Qwen
