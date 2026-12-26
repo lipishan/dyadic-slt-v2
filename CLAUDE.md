@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Result: group-1 ablations (23:50), best valid NLL (epoch), patience 3:** nearest 5 + k 0 1.983 (ep 1;
+  memory_gap 0.165; no older turns, so older gaps 0); trained on another conversation's memory 2.004 (ep 1; memory_gap
+  0.099, older_gap -0.001, older_swap_gap 0.013; valid uses the real memory); text-only memory 1.998 (ep 2; memory_gap
+  0.124, older_gap +0.020, older_swap_gap 0.030, far_gap +0.024; valid memory English = 2a's translations). Compare:
+  main model 1.959, nearest 4 + k 0 1.965, nearest 2 + k 0 1.971, video + English memory 1.973, no memory 2.076.
+  Next: group-2 memory checks.
 - 2026-12-25 **Result: step-4 ablations (19:17), best valid NLL (epoch), patience 3:** own turns only 2.011 (ep 1;
   memory_gap 0.144, older_gap -0.003, older_swap_gap 0.042), partner turns only 2.069 (ep 1; 0.069, -0.017, 0.013),
   no who-signed markers 1.964 (ep 1; 0.190, +0.009, 0.033), time pieces 1.966 (ep 2; 0.173, +0.010, 0.025), nearest 4 +
