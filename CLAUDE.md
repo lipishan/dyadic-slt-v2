@@ -53,6 +53,18 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Scripts for 1 test-time checks, 2 RQ2 analyses, 3 'why nearest 2' made ready (user, 11:50):** one driver
+  `eval/run_steps.py --group 1 2 3` (each step's output also saved in runs/after_ablations/<step>.txt; finished steps
+  skipped on a rerun). 5.3 shuffled order = BOTH (user, 12:0x): `evaluate.py --shuffle_order order` (each kept turn keeps
+  its own markers) and `order_markers` (markers stay with the positions = wrong distances); test only, never the true
+  order, seed fixed. New: `--hyps_from DIR` (reuse translations to add --tokens/--attention), retrieval-aware attention
+  (layout code = rank of the kept turn -> mapped back to the history entry; first-mention analysis only on kept turns,
+  plus how often that turn was kept), `eval/unit_labels.py` (confirmed, history_clean = no suspicious unit in history,
+  length group), `eval/subset_difference.py` (5.10: memory gain with tag minus without, bootstrap over conversations),
+  `eval/train_valid_curves.py` (check A), `eval/nearest_compare.py` (check C: nearest 2/5/8, same valid targets, needed
+  words against the 2 nearest). Waiting for the user: 5.7 length buckets and 5.5 retrieval-variant version (options
+  explained 12:0x). Runs choices set by Claude (to confirm): own/partner-only memory at test translated (BLEU etc.);
+  shuffled order and hidden streams NLL only.
 - 2026-12-26 **Persistent-token analysis waits (user, 10:44):** not run now, the CPU part included; it goes with the
   rest of the planned experiments (tracker 6.11), which continue once the current group-2 runs are done.
 - 2026-12-26 **Persistent-token analysis = (a) + (b) + (c) + (d) (user, 10:36; (b) scrapped if it shows nothing):**

@@ -12,6 +12,8 @@ Writes RUN/eval_<split>/ (or --out):
   memory.jsonl     per target: its memory entries (units, rel, dist) with surprise (titans core) and novelty
   bank_curve.csv   NLL/token at each bank size (--bank_curve 1 2 4 8 16 32 all)
   summary.json
+Test-time checks: --memory_from self|partner (5.1), --hide_streams (RQ2-E), --shuffle_order order|order_markers (5.3,
+retrieval memory: kept turns in a random order); --hyps_from DIR reuses DIR's translations (e.g. to add --tokens).
 Translation: units up to --window_seconds (30) in one go; longer units are cut at pauses (eval/windows.py) into
 pieces of <= 30 s, translated in order with the earlier pieces added to the same-turn memory entry, and joined.
 Likelihoods (CXMI etc.) are computed on whole units up to --nll_max_seconds (60); longer units get no NLL (reported).
@@ -99,12 +101,21 @@ def token_offsets(dec, text, max_len):
     return t["input_ids"], [list(o) for o in t["offset_mapping"]]
 
 
-def attention_shares(att_row, layout_row, n_entries):
-    """att_row (S,) for one target token, layout_row (S,) codes -> dict of attention shares."""
+def attention_shares(att_row, layout_row, n_entries, picks=None):
+    """att_row (S,) for one target token, layout_row (S,) codes -> dict of attention shares. bank[j] = share on
+    history entry j (nearest first). In retrieval mode the layout code of a memory position is its RANK among the kept
+    entries (memory.retrieve_entries), so code j is mapped back to history entry picks[j]; entries not kept get 0."""
     a = att_row.float()
     out = dict(video=float(a[layout_row == VIDEO].sum()), persistent=float(a[layout_row == PERSISTENT].sum()),
                state=float(a[layout_row == STATE].sum()))
-    out["bank"] = [float(a[layout_row == j].sum()) for j in range(n_entries)]
+    if picks is None:
+        out["bank"] = [float(a[layout_row == j].sum()) for j in range(n_entries)]
+    else:
+        bank = [0.0] * n_entries
+        for j, e in enumerate(picks):
+            if e < n_entries:
+                bank[e] = float(a[layout_row == j].sum())
+        out["bank"] = bank
     return out
 
 
@@ -138,8 +149,12 @@ def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_at
                 rec["tok_lp"] = r["tok_logp"][k, :n_tok].float().cpu().tolist()
                 rec["ids"] = r["ids"][k, :n_tok].cpu().tolist()
             n_e = int(b["mem_mask"][k].sum())
+            picks = (r.get("info") or {}).get("retrieved")
+            if picks is not None:                             # retrieval: the entries (history positions) it kept
+                rec["picks"] = [int(e) for e in picks[k]]
             if want_attn and r["attn"] is not None:
-                rec["attn"] = [attention_shares(r["attn"][k, t], r["layout"][k], n_e) for t in range(n_tok)]
+                rec["attn"] = [attention_shares(r["attn"][k, t], r["layout"][k], n_e, rec.get("picks"))
+                               for t in range(n_tok)]
             if want_info and r["info"].get("entry_vectors") is not None and n_e:
                 rec["novelty"] = novelty(r["info"]["entry_vectors"][k, :n_e])
                 if "surprise" in r["info"]:
@@ -308,8 +323,19 @@ def main(argv=None):
     ap.add_argument("--memory_from", choices=["all", "self", "partner"], default="all",
                     help="RQ2-D / 19b: keep only memory entries signed by the same signer (self) or by the partner; "
                          "output folder gets a _mem-... suffix")
+    ap.add_argument("--shuffle_order", choices=["order", "order_markers"], default=None,
+                    help="5.3 (retrieval memory only): the kept memory turns in a random order; 'order' = each keeps "
+                         "its own markers, 'order_markers' = markers stay with the positions (wrong distances). Output "
+                         "folder gets a _shuffle-... suffix")
+    ap.add_argument("--hyps_from", default=None,
+                    help="reuse the translations of this earlier eval dir (its units.csv: same targets, same model "
+                         "and memory) instead of translating again, e.g. to add --tokens / --attention")
     a = ap.parse_args(argv)
     cfg, model = load_run(a.run, a.ckpt)
+    if a.shuffle_order:
+        if model.memory is None or model.memory.entry_mode != "retrieve":
+            raise SystemExit("--shuffle_order is built for the retrieval memory (entry_mode retrieve)")
+        model.memory.shuffle_order = a.shuffle_order
     if a.data_config:
         if not a.all_units:
             raise SystemExit("--data_config is only for --all_units")
@@ -354,7 +380,8 @@ def main(argv=None):
         items = [r for r in items if all(p in index for p in r.get("parts", [r["id"]]))]
         print(f"{len(no_feat)} targets without a feature file left out (e.g. {no_feat[:3]})", flush=True)
     suffix = (f"_hide-{'-'.join(a.hide_streams)}" if a.hide_streams else "") + \
-        (f"_mem-{a.memory_from}" if a.memory_from != "all" else "")
+        (f"_mem-{a.memory_from}" if a.memory_from != "all" else "") + \
+        (f"_shuffle-{a.shuffle_order.replace('_', '-')}" if a.shuffle_order else "")
     if a.hide_streams:                                        # read by the dataset for every pass (RQ2-E)
         if d["mode"] != "streams":
             raise SystemExit("--hide_streams needs a run that reads the stream files (data mode: streams)")
@@ -366,6 +393,11 @@ def main(argv=None):
         kept = sum(len(r["history"]) for r in items)
         print(f"memory: only {a.memory_from} entries kept ({kept} in all)", flush=True)
     out = a.out or os.path.join(a.run, f"eval_{a.split}{suffix}")
+    if a.hyps_from and os.path.abspath(a.hyps_from) == os.path.abspath(out):
+        raise SystemExit("--hyps_from is the output folder: give --out a new folder (e.g. RUN/eval_test_tokens)")
+    if not os.path.basename(os.path.normpath(out)).startswith(f"eval_{a.split}"):
+        print(f"note: eval/analyses.py finds the split from the folder name (eval_{a.split}...); {out} does not "
+              f"start with it, so give it --list there", flush=True)
     os.makedirs(out, exist_ok=True)
     mem = uses_memory(cfg)
     nll_items = [r for r in items if float(r["end"]) - float(r["start"]) <= a.nll_max_seconds]
@@ -398,7 +430,17 @@ def main(argv=None):
                            batch=sb)
         swapmem = score_pass(model, cfg, nll_items, device, "NLL swapped memory", want_tokens=a.tokens,
                              swap_memory=True, batch=sb, **tx)
-    if text_mem:
+    if a.hyps_from:
+        if a.no_translate or text_mem:
+            raise SystemExit("--hyps_from replaces the translation step: not with --no_translate or video-text memory")
+        prev = {r["id"]: r for r in csv.DictReader(open(os.path.join(a.hyps_from, "units.csv"), encoding="utf-8"))}
+        miss = [r["id"] for r in items if r["id"] not in prev]
+        if miss:
+            raise SystemExit(f"{len(miss)} targets have no translation in {a.hyps_from}, e.g. {miss[:3]}")
+        tr = {u: dict(hyp=prev[u]["hyp"], pieces=int(prev[u]["pieces"] or 1), forced=int(prev[u]["forced_cuts"] or 0))
+              for u in (r["id"] for r in items)}
+        print(f"translations reused from {a.hyps_from}/units.csv ({len(tr)} targets)", flush=True)
+    elif text_mem:
         tr = {r["id"]: own[r["id"]] for r in items}
     else:
         tr = {} if a.no_translate else translate_all(model, cfg, items, device, a.window_seconds, a.body_dir, a.k,
@@ -441,12 +483,20 @@ def main(argv=None):
                     e["novelty"] = nov[j]
                     if sur is not None:
                         e["surprise"] = sur[j]
-                f.write(json.dumps(dict(id=u, video=r["video"], entries=ents)) + "\n")
+                rec = dict(id=u, video=r["video"], entries=ents)
+                if "picks" in real[u]:                        # retrieval: which history entries it kept
+                    rec["picks"] = real[u]["picks"]
+                    for j, e in enumerate(ents):
+                        e["picked"] = j in set(real[u]["picks"])
+                f.write(json.dumps(rec) + "\n")
     if a.attention and mem:
         att = score_pass(model, cfg, nll_items, device, "attention", want_attn=True, batch=sb)
         with open(os.path.join(out, "attn.jsonl"), "w", encoding="utf-8") as f:
             for r in nll_items:
-                f.write(json.dumps(dict(id=r["id"], attn=att[r["id"]].get("attn", []))) + "\n")
+                rec = dict(id=r["id"], attn=att[r["id"]].get("attn", []))
+                if "picks" in att[r["id"]]:                   # retrieval: bank[j] is history entry j; these were kept
+                    rec["picks"] = att[r["id"]]["picks"]
+                f.write(json.dumps(rec) + "\n")
     if a.bank_curve and mem and model.memory.use_bank:
         old = model.memory.bank_cap
         with open(os.path.join(out, "bank_curve.csv"), "w", newline="") as f:
@@ -460,7 +510,8 @@ def main(argv=None):
     tot = lambda dct: -sum(x["logp"] for x in dct.values()) / max(sum(x["ntok"] for x in dct.values()), 1)
     summ = dict(run=a.run, split=a.split, targets=len(items), no_features_left_out=len(no_feat),
                 memory_text="own translations, turn by turn" if text_mem else None,
-                hide_streams=list(a.hide_streams), memory_from=a.memory_from,
+                hide_streams=list(a.hide_streams), memory_from=a.memory_from, shuffle_order=a.shuffle_order,
+                hyps_from=a.hyps_from,
                 nll_targets=len(nll_items), nll=tot(real),
                 nll_swapvid=tot(swapvid), video_gap=tot(swapvid) - tot(real))
     if mem:

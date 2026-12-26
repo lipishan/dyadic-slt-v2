@@ -269,6 +269,12 @@ class Memory(nn.Module):
         # is hidden with probability pick_drop AFTER the picks are made with all turns, so the picks never change; only
         # fewer of them reach the model. Valid/test: no drop.
         self.pick_drop = pick_drop
+        # shuffle_order (user 2026-12-26, test-time check 5.3; never in training, set by eval/evaluate.py
+        # --shuffle_order): the kept turns are put in a random order (never the true one when there are >= 2).
+        #   'order'          each turn keeps its OWN true self/partner and distance markers (only its position moves)
+        #   'order_markers'  the markers stay with the positions, so a moved turn is told the wrong distance
+        self.shuffle_order = None
+        self._shuffle_gen = None
         if pick_drop and entry_mode != "retrieve":
             raise ValueError("pick_drop is only built for entry_mode 'retrieve'")
         if entry_mode == "retrieve" and bank_cap:
@@ -470,6 +476,30 @@ class Memory(nn.Module):
             out.append(sorted(near + older))
         return out
 
+    def _shuffled(self, picks):
+        """-> (placed, mark_of): per target the kept entries in position order (position 0 = next to the clip) and,
+        per position, the entry whose self/partner + distance markers it gets. Without shuffle_order (training and
+        normal evaluation) both are the picks (nearest first). With it (eval only): a random order that differs from
+        the true one whenever there are >= 2 turns; markers stay with each turn ('order') or with each position
+        ('order_markers'). Seeded once, so a run is repeatable."""
+        if not self.shuffle_order:
+            return picks, picks
+        if self.training:
+            raise RuntimeError("shuffle_order is a test-time check only")
+        if self.shuffle_order not in ("order", "order_markers"):
+            raise ValueError(f"shuffle_order must be 'order' or 'order_markers', not {self.shuffle_order!r}")
+        if self.entry_text:
+            raise ValueError("shuffle_order is not built for video-text memory (its labels hold the distance)")
+        if self._shuffle_gen is None:
+            self._shuffle_gen = torch.Generator().manual_seed(0)
+        placed = []
+        for p in picks:
+            q = list(p)
+            while len(p) > 1 and q == list(p):
+                q = [p[i] for i in torch.randperm(len(p), generator=self._shuffle_gen).tolist()]
+            placed.append(q)
+        return placed, (placed if self.shuffle_order == "order" else picks)
+
     def retrieve_entries(self, mem_mask, rel, dist, units, unit_entry, query_units, drop_raw=None, pre=None, post=None):
         """entry_mode retrieve -> dict as hybrid_entries: bank (B, N, d) farthest -> nearest, the kept entries' frames
         each (raw, + their own self/partner and distance markers); codes = rank of the kept entry (0 = nearest kept);
@@ -493,6 +523,7 @@ class Memory(nn.Module):
             picks = [[e for e in p if float(torch.rand(())) >= self.pick_drop] for p in picks]
         marker = self._rel_mark(rel) + self._dist_mark(dist)      # (B, E, d)
         S = max([len(p) for p in picks] + [1])
+        placed, mark_of = self._shuffled(picks)               # position order and whose markers each position gets
         chosen = [(b, e) for b in range(B) for e in picks[b]]
         # the summary core (state) reads one vector per EARLIER TURN, all of them, not only the kept ones
         others = []
@@ -501,6 +532,7 @@ class Memory(nn.Module):
             kept = set(chosen)
             others = [(b, e) for b in range(B) for e in range(E) if real[b][e] and (b, e) not in kept
                       and any(s == b * E + e for s in ent)]
+        chosen = [(b, e) for b in range(B) for e in placed[b]]      # frames in position order (= picks unless shuffled)
         need = (chosen if self.entry_frames else []) + others
         frames = [torch.cat([l for l, s in zip(layers, ent) if s == b * E + e], dim=1) for b, e in need]
         parts = []
@@ -514,7 +546,7 @@ class Memory(nn.Module):
             pre_e, post_e = self.text_embed(pre[0]).float(), self.text_embed(post[0]).float()   # (B, E, L, d)
         i = 0
         for b in range(B):
-            for e in picks[b]:
+            for j, e in enumerate(placed[b]):
                 if self.entry_frames:
                     x, k = parts[i], [1] * len(parts[i])
                     i += 1
@@ -525,7 +557,7 @@ class Memory(nn.Module):
                     x = torch.cat([a, x, z])
                     k = [0] * len(a) + k + [0] * len(z)
                 else:
-                    x = x + marker[b, e]
+                    x = x + marker[b, mark_of[b][j]]
                 seqs.append(x)
                 kinds.append(k)
         Lr = max([len(x) for x in seqs] + [1])
@@ -536,7 +568,7 @@ class Memory(nn.Module):
         vec = torch.zeros(B, E, d, device=dev)
         i = 0
         for b in range(B):
-            for j, e in enumerate(picks[b]):
+            for j, e in enumerate(placed[b]):
                 x = seqs[i]
                 raw[b, j, :len(x)] = x
                 rmask[b, j, :len(x)] = True
@@ -548,7 +580,7 @@ class Memory(nn.Module):
         bmask = rmask.flip(1).reshape(B, -1)
         codes = [j for j in range(S - 1, -1, -1) for _ in range(Lr)]
         out = dict(bank=bank, bank_mask=bmask, codes=codes, is_frame=[True] * (S * Lr), entry_vectors=vec,
-                   entry_mask=keep, picks=picks, bank_kind=rkind.flip(1).reshape(B, -1))
+                   entry_mask=keep, picks=placed, bank_kind=rkind.flip(1).reshape(B, -1))
         if self.core is not None:                            # every earlier turn: mean of its frames + its markers
             allv = vec.clone()
             for (b, e), x in zip(others, other_parts):

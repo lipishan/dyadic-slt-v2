@@ -565,15 +565,25 @@ def cmd_kinematics(a):
 
 # ---------------------------------------------------------------------------------------------------------- attention
 def cmd_attention(a):
+    """Retrieval memory (attn.jsonl has 'picks'): only the kept entries are in memory, so chance = 1 / kept entries,
+    and a repeated word whose first-mention turn was NOT kept cannot look at it: those words are counted (how often
+    the first-mention turn was in memory) and left out of the share."""
     rows = defaultdict(lambda: defaultdict(list))
+    kept_first = defaultdict(lambda: defaultdict(list))
     for d in a.eval:
         units, items = context(d, a.units, a.list)
-        att = {json.loads(l)["id"]: json.loads(l)["attn"] for l in open(os.path.join(d, "attn.jsonl"))}
+        att, picks_of = {}, {}
+        for l in open(os.path.join(d, "attn.jsonl")):
+            r = json.loads(l)
+            att[r["id"]] = r["attn"]
+            if "picks" in r:
+                picks_of[r["id"]] = set(r["picks"])
         for line in open(os.path.join(d, "tokens.jsonl"), encoding="utf-8"):
             rec = json.loads(line)
             A = att.get(rec["id"])
             if not A:
                 continue
+            picks = picks_of.get(rec["id"])
             ment = earlier_mentions(items[rec["id"]], units)
             ws = words(rec["text"])
             for ti, (s, e) in enumerate(rec["offsets"]):
@@ -585,12 +595,23 @@ def cmd_attention(a):
                 _, j, rel, dist = ment[w.lower()]
                 bank = A[ti]["bank"]
                 total = sum(bank)
+                groups = ("all repeated-word tokens", f"first said by {rel}", f"distance {dist_bucket(dist)}")
+                if picks is not None:
+                    for grp in groups:
+                        kept_first[grp][rec["video"]].append(float(j in picks))
+                    if j not in picks:
+                        continue
                 if j >= len(bank) or total <= 0:
                     continue
-                share, chance = bank[j] / total, 1.0 / len(bank)
-                for grp in ("all repeated-word tokens", f"first said by {rel}", f"distance {dist_bucket(dist)}"):
+                n_kept = len(picks) if picks is not None else len(bank)
+                share, chance = bank[j] / total, 1.0 / max(n_kept, 1)
+                for grp in groups:
                     rows[grp][rec["video"]].append(share - chance)
-    show("Bank attention on the first-mention turn minus chance (1/entries); > 0 = looks back at the first mention",
+    if kept_first:
+        show("Retrieval memory: share of repeated-word tokens whose first-mention turn was in memory (kept)",
+             [(k, sum(len(v) for v in kept_first[k].values()), boot(kept_first[k])) for k in sorted(kept_first)])
+    show("Bank attention on the first-mention turn minus chance (1/entries in memory); > 0 = looks back at the first "
+         "mention" + (" (only tokens whose first-mention turn was kept)" if kept_first else ""),
          [(k, sum(len(v) for v in rows[k].values()), boot(rows[k])) for k in sorted(rows)])
 
 
