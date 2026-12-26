@@ -53,6 +53,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Persistent-token analysis = (a) + (b) + (c) + (d) (user, 10:36; (b) scrapped if it shows nothing):**
+  built `eval/persistent_tokens.py`. `weights` (CPU, checkpoint only): (a) change from the start (memory_init.pt) and
+  the per-epoch weight_change of memory_log.jsonl; (b) size vs Qwen word vectors, cosine between the tokens, closest Qwen
+  words with a random-vector baseline (words count only if above random's 99%). `attention` (GPU, batch 1): (c) share of
+  attention per Qwen layer from the target words to persistent / memory / clip / start / earlier target words, and on
+  position 0; run on the main model AND on `abl_no_persistent_qwen`. (d) = the `abl_no_persistent_qwen` run already in
+  group 2 (the user's "best model without persistent tokens"): its valid NLL vs 1.959. Titans' three reasons for
+  persistent tokens (task knowledge, feed-forward view, attention on the first positions) checked against the paper.
 - 2026-12-26 **Order after the group-2 runs (user, 10:30):** first the test-time checks on the main model (tracker step
   5), the RQ2 analyses (step 6.1-6.7) and the "why nearest 2 wins" checks (6.8-6.10); THEN the OpenASL run (step 9), so
   the user writes while it trains. Also wanted (user): one small analysis of the learned persistent tokens (options
