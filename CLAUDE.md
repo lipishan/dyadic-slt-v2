@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Group-2 memory checks all fit (user, 23:52):** summary mamba / mts / gru / titans, no persistent tokens,
+  memory dropout 0.2 (4 batches each, incl. "most earlier frames, all turns"); all six train without gradient
+  checkpointing, as one chain in that order, patience 3.
 - 2026-12-25 **Result: group-1 ablations (23:50), best valid NLL (epoch), patience 3:** nearest 5 + k 0 1.983 (ep 1;
   memory_gap 0.165; no older turns, so older gaps 0); trained on another conversation's memory 2.004 (ep 1; memory_gap
   0.099, older_gap -0.001, older_swap_gap 0.013; valid uses the real memory); text-only memory 1.998 (ep 2; memory_gap
