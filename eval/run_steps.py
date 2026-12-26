@@ -10,9 +10,8 @@ also saved in runs/after_ablations/<step>.txt. A finished step is skipped next t
     python eval/run_steps.py --group 1 2 3                # all, in order
     python eval/run_steps.py --only 1.self 1.partner      # some steps only
 
-Two checks wait for a decision and are left out until it is given:
-  5.7 length groups      --length_by words|seconds --length_cuts A B ...
-  5.5 retrieval variants (not built yet)
+Length groups (5.7, user 2026-12-26 option B): 1-5 / 6-15 / 16-30 / 31+ reference words (--length_cuts 5 15 30).
+Retrieval variants (5.5, user 2026-12-26 option A): the 4 as-built variants + the main model's own picks.
 Runs used (change with --main / --nomem / ...): see --list.
 """
 import argparse
@@ -64,6 +63,10 @@ def steps(a):
               f"shuffled_markers={E}_shuffle-order-markers"])
     add(1, "1.cxmi", "5.4 + 5.6 video gap (swapped video) and memory gain by number of earlier turns",
         an + ["cxmi", "--eval", E])
+    add(1, "1.retrieval_eval", "5.5 same targets, only the 2 older turns change: none / next 2 most recent / 2 random / "
+        "2 picked with the original SHuBERT (same markers) / the model's own picks (true markers)",
+        [PY, "eval/retrieval_eval.py", "--run", M, "--split", "test", "--out",
+         os.path.join(a.results, "retrieval_eval_test.json")], done=os.path.join(a.results, "retrieval_eval_test.json"))
     lab = [PY, "eval/unit_labels.py", "--split", "test", "--out", labels]
     if a.length_by:
         lab += ["--by", a.length_by, "--cuts"] + [str(c) for c in a.length_cuts]
@@ -162,8 +165,8 @@ def main(argv=None):
     ap.add_argument("--tags", default="data-bin/dyadasl/tags/tags.csv")
     ap.add_argument("--kin", default="data-bin/dyadasl/kinematics.csv")
     ap.add_argument("--labels", default="data-bin/dyadasl/lists/labels_test.csv")
-    ap.add_argument("--length_by", choices=["words", "seconds"], default=None)
-    ap.add_argument("--length_cuts", type=float, nargs="*", default=[])
+    ap.add_argument("--length_by", choices=["words", "seconds"], default="words")
+    ap.add_argument("--length_cuts", type=float, nargs="*", default=[5, 15, 30])
     a = ap.parse_args(argv)
     if a.length_by and not a.length_cuts:
         raise SystemExit("--length_by needs --length_cuts")
@@ -172,8 +175,6 @@ def main(argv=None):
     if a.list:
         for st in plan:
             print(f"[{'done' if is_done(st, a.results) else '    '}] {st['id']:30s} {st['what']}")
-        if not a.length_by:
-            print("(5.7 length groups: waiting for the bucket decision; 5.5 retrieval variants: waiting, not built)")
         return
     if not a.group and not a.only:
         raise SystemExit("choose --group 1 2 3 and/or --only STEP (see --list)")

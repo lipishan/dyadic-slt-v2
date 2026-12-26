@@ -19,6 +19,10 @@ of the conversation). The words are chosen once per target from the English, the
 other tokens of a turn (which memory cannot help) no longer dilute the difference.
 
     python eval/retrieval_eval.py --run runs/abl_raw5_s1 --split valid
+Retrieval runs (entry_mode retrieve, e.g. the main model; user 2026-12-26, option A): the 4 variants as above (the run
+keeps every turn it is given, since it gets exactly --k older turns), plus a 5th, own: all older turns with their true
+markers, so the run picks its own 2 with its own SHuBERT, exactly as at test. own_minus_* = NLL(own) - NLL(other).
+    python eval/retrieval_eval.py --run runs/dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen_s1 --split test
 """
 import argparse
 import json
@@ -47,10 +51,14 @@ def with_older(item, older, chosen, raw, k):
     return dict(item, history=item["history"][:raw] + picked)
 
 
-def variants(items, feats, smean, raw, k, method, window, seed=0):
-    """-> {variant: [items]} on the targets with more than k usable older turns (the same targets in every variant)."""
+def variants(items, feats, smean, raw, k, method, window, seed=0, own=False):
+    """-> {variant: [items]} on the targets with more than k usable older turns (the same targets in every variant).
+    own (retrieval runs, user 2026-12-26 option A): a 5th variant with ALL its older turns and their TRUE markers, so
+    the run makes its own picks exactly as at test (the 4 others keep the same markers for every variant)."""
     rng = random.Random(seed)
     out = {"nearest": [], "recency": [], "retrieved": [], "random": []}
+    if own:
+        out["own"] = []
     for it in items:
         older = usable_older(it, feats, raw)
         if len(older) <= k or not all(p in feats for p in it["parts"]):
@@ -60,6 +68,8 @@ def variants(items, feats, smean, raw, k, method, window, seed=0):
         out["recency"].append(with_older(it, older, list(range(k)), raw, k))
         out["retrieved"].append(with_older(it, older, pick(it, older, feats, smean, method, k, window), raw, k))
         out["random"].append(with_older(it, older, rng.sample(range(len(older)), k), raw, k))
+        if own:
+            out["own"].append(it)                                    # the run's own retrieval, true markers
     return out
 
 
@@ -142,9 +152,15 @@ def main(argv=None):
     items = [r for r in items if all(p in index for p in r["parts"])
              and float(r["end"]) - float(r["start"]) <= a.nll_max_seconds]
     smean = signer_means(feats, signer_of)
-    var = variants(items, feats, smean, a.raw, a.k, a.method, a.window, a.seed)
+    own = mem.get("entry_mode") == "retrieve"
+    if own and (mem.get("raw_turns", 2) != a.raw or mem.get("retrieve_k", 2) < a.k):
+        raise SystemExit(f"this retrieval run keeps {mem.get('raw_turns')} nearest + {mem.get('retrieve_k')} retrieved "
+                         f"turns; use --raw {mem.get('raw_turns')} and --k <= {mem.get('retrieve_k')} so every variant's "
+                         f"turns are all kept")
+    var = variants(items, feats, smean, a.raw, a.k, a.method, a.window, a.seed, own=own)
     ids = [r["id"] for r in var["nearest"]]
-    print(f"{len(ids)} targets with more than {a.k} older turns are scored 4 ways ({a.method})", flush=True)
+    print(f"{len(ids)} targets with more than {a.k} older turns are scored {len(var)} ways ({a.method}"
+          f"{'; + own: the run picks its own older turns, true markers' if own else ''})", flush=True)
     batch = dict(max_tokens=a.max_tokens or data_cfg(cfg, saved_run=True)["max_tokens"])
     device = model.device
     scores = {name: score_pass(model, cfg, its, device, name, want_tokens=True, batch=batch)
@@ -185,13 +201,19 @@ def main(argv=None):
             nll={v: nll(ts[v], sub) for v in var} if sub else {},
             retrieved_minus_recency=diff_ci(ts["retrieved"], ts["recency"], sub, videos, seed=a.seed),
             retrieved_minus_random=diff_ci(ts["retrieved"], ts["random"], sub, videos, seed=a.seed),
-            recency_minus_nearest=diff_ci(ts["recency"], ts["nearest"], sub, videos, seed=a.seed))
+            recency_minus_nearest=diff_ci(ts["recency"], ts["nearest"], sub, videos, seed=a.seed),
+            **(dict(own_minus_retrieved=diff_ci(ts["own"], ts["retrieved"], sub, videos, seed=a.seed),
+                    own_minus_recency=diff_ci(ts["own"], ts["recency"], sub, videos, seed=a.seed),
+                    own_minus_random=diff_ci(ts["own"], ts["random"], sub, videos, seed=a.seed)) if own else {}))
     for name, sub in subsets.items():
         res[name] = dict(targets=len(sub),
                          nll={v: nll(scores[v], sub) for v in var} if sub else {},
                          retrieved_minus_recency=diff_ci(scores["retrieved"], scores["recency"], sub, videos, seed=a.seed),
                          retrieved_minus_random=diff_ci(scores["retrieved"], scores["random"], sub, videos, seed=a.seed),
-                         recency_minus_nearest=diff_ci(scores["recency"], scores["nearest"], sub, videos, seed=a.seed))
+                         recency_minus_nearest=diff_ci(scores["recency"], scores["nearest"], sub, videos, seed=a.seed),
+                         **(dict(own_minus_retrieved=diff_ci(scores["own"], scores["retrieved"], sub, videos, seed=a.seed),
+                                own_minus_recency=diff_ci(scores["own"], scores["recency"], sub, videos, seed=a.seed),
+                                own_minus_random=diff_ci(scores["own"], scores["random"], sub, videos, seed=a.seed)) if own else {}))
     print(json.dumps(res, indent=1))
     out = a.out or os.path.join(a.run, f"retrieval_eval_{a.split}.json")
     json.dump(res, open(out, "w"), indent=1)

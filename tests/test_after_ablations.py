@@ -236,9 +236,11 @@ def test_run_steps_plan_resume_and_failures(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     ids = [l.split("] ", 1)[1].split()[0] for l in out.splitlines() if l.startswith("[")]
     assert ids[0] == "1.tokens" and "1.self" in ids and "2.mentions" in ids and "3.nearest_compare" in ids
-    assert not any(i.startswith("1.length_") for i in ids) and "waiting for the bucket decision" in out
+    assert {"1.length_0", "1.length_1", "1.length_2", "1.length_3", "1.retrieval_eval"} <= set(ids)   # 5.7 B, 5.5 A
+    assert "1.length_4" not in ids
     run_steps.main(["--list", "--results", str(res), "--length_by", "words", "--length_cuts", "13", "40"])
-    assert {"1.length_0", "1.length_1", "1.length_2"} <= set(capsys.readouterr().out.split())
+    out = capsys.readouterr().out.split()
+    assert "1.length_2" in out and "1.length_3" not in out
     py = sys.executable
     fake = [dict(group=1, id="1.a", what="prints", cmd=[py, "-c", "print('hello step')"], done=None, env=None),
             dict(group=1, id="1.b", what="fails", cmd=[py, "-c", "import sys; sys.exit(3)"], done=None, env=None),

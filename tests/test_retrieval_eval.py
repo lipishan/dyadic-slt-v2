@@ -66,3 +66,19 @@ def test_needed_word_tokens_are_found_and_scored():
     assert token_positions(offs, spans) == [2, 3, 5]                       # a word over 2 tokens counts both
     sc = token_scores({"T": dict(tok_lp=[-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -0.1])}, {"T": [2, 3, 5]})
     assert sc == {"T": dict(logp=-13.0, ntok=3)}
+
+
+def test_own_variant_gives_the_retrieval_run_all_older_turns_with_true_markers():
+    """option A (user 2026-12-26): for a retrieval run, a 5th variant = all older turns with their true markers, so
+    the run makes its own picks exactly as at test; the 4 others are unchanged."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    feats = {u: rng.normal(size=(10, 4)) for u in ("T1", "n1", "n2", "o1", "o2", "o3")}
+    hist = [dict(units=[u], dist=i + 1, rel="self") for i, u in enumerate(("n1", "n2", "o1", "o2", "o3"))]
+    items = [dict(id="T1", video="V", text="x", parts=["T1"], history=hist)]
+    v4 = variants(items, feats, {}, raw=2, k=2, method="retrieve-window", window=5)
+    v5 = variants(items, feats, {}, raw=2, k=2, method="retrieve-window", window=5, own=True)
+    assert set(v4) == {"nearest", "recency", "retrieved", "random"} and set(v5) == set(v4) | {"own"}
+    assert all(v4[n] == v5[n] for n in v4)                                   # the as-built variants do not change
+    own = v5["own"][0]["history"]
+    assert [h["units"][0] for h in own] == ["n1", "n2", "o1", "o2", "o3"] and [h["dist"] for h in own] == [1, 2, 3, 4, 5]
