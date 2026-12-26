@@ -158,6 +158,19 @@ class QwenDecoder(nn.Module):
         if attentions:
             cfg._attn_implementation = "eager"
         L = ids.shape[1]
+        P = prefix.shape[1]
+        # attention: each layer's weights (B, heads, S, S) are cut to the rows and columns we keep as soon as the layer
+        # has run, and only a 1 x 1 piece is handed on. Before, all 28 layers' full weights were kept at once and a
+        # long test target (memory + clip ~12K positions) ran out of GPU memory (2026-12-26). Same numbers.
+        acc, hooks = [], []
+        if attentions:
+            def keep(mod, inp, o):
+                w = o[1] if isinstance(o, tuple) and len(o) > 1 else None
+                if w is None or w.shape[-2] < P + L or w.shape[-1] < P:      # already cut by another tool's hook
+                    return o
+                acc.append(w[:, :, P:P + L, :P].float().mean(1))
+                return (o[0], w[..., :1, :1]) + tuple(o[2:])
+            hooks = [m.register_forward_hook(keep) for n, m in self.model.named_modules() if n.endswith("self_attn")]
         try:
             # word predictions only for the last L+1 positions (start vector + targets), not for the ~thousands of
             # video positions: same numbers, much less work over Qwen's 152K-word vocabulary (2026-12-15)
@@ -165,15 +178,15 @@ class QwenDecoder(nn.Module):
                              output_attentions=attentions, logits_to_keep=L + 1)
         finally:
             cfg._attn_implementation = old
-        P = prefix.shape[1]
+            for h in hooks:
+                h.remove()
         logits = out.logits[:, :L].float()                       # kept positions P..P+L; P (start) predicts token 0
         logp = torch.log_softmax(logits, -1)
         lp = logp.gather(-1, ids.unsqueeze(-1)).squeeze(-1) * idmask
         lp_mean = logp.mean(-1) * idmask                         # for label smoothing
         att = None
-        if attentions:                                           # from each target-predicting position to the prefix
-            a = torch.stack([t.float().mean(1) for t in out.attentions]).mean(0)    # (B, S, S)
-            att = a[:, P:P + ids.shape[1], :P]
+        if attentions and acc:                                   # from each target-predicting position to the prefix:
+            att = torch.stack(acc).mean(0)                       # mean over layers and heads, (B, L, P)
         return lp, att, lp_mean, None                            # Qwen: no Hugging Face loss (no labels passed)
 
     gen_split_len = 4096    # longer padded batches are translated one clip at a time (2026-12-23, see generate)

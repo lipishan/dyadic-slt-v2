@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Fix: step 1.tokens ran out of GPU memory in the attention pass (18:34):** at target 607 of 676 the
+  Qwen attention kept all 28 layers' full weights (positions x positions) at once (86 GiB). Now each layer's weights
+  are cut to the target rows and memory/clip columns right after that layer (`model/translator.py` token_logp); same
+  numbers (test vs the old way, fp32 and bf16). tokens.jsonl and memory.jsonl were written before the crash, so
+  2.mentions / 2.pcxmi ran on complete files; only 1.tokens and 2.attention are rerun. All other 42 steps finished.
 - 2026-12-26 **Result: group-2 ablations (13:02), best valid NLL (epoch), patience 3:** summary token over all earlier
   turns: Mamba 2.002 (ep 1; memory_gap 0.196, older_gap +0.007, older_swap_gap 0.033), MTS 2.004 (ep 2; 0.210, +0.011,
   0.042), GRU 2.001 (ep 2; 0.202, +0.007, 0.040), Titans 1.994 (ep 2; 0.210, +0.009, 0.040); no persistent tokens 1.987

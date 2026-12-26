@@ -262,3 +262,28 @@ def test_qwen_long_batches_are_translated_one_clip_at_a_time_with_the_same_resul
     assert len(calls) == 3 and calls[0][0] == 2 and calls[1][0] == calls[2][0] == 1
     assert calls[1][1] == int(pmask[0].sum()) + 1 and calls[2][1] == int(pmask[1].sum()) + 1   # real positions + start
     assert alone == together
+
+
+@pytest.mark.parametrize("bf16", [False, True])
+def test_qwen_attention_cut_per_layer_equals_the_full_weights(bf16):
+    """2026-12-26: attention is cut to the target rows / prefix columns inside each layer (the test run ran out of GPU
+    memory keeping all layers' full weights). Same numbers as the old way: all layers' weights, mean over layers and
+    heads, then cut; also inside a padded batch."""
+    m = make("qwen", MEM)
+    batch = fake_batch()
+    with torch.no_grad(), torch.autocast("cpu", dtype=torch.bfloat16, enabled=bf16):
+        r = m.score(batch, attentions=True)
+        prefix, pmask, _, _ = m.prefix(batch)
+        ids, idmask = m.decoder.labels(batch["texts"], m.cfg["max_target_tokens"])
+        x, mask, pos = m.decoder._inputs(prefix, pmask, ids, idmask)
+        cfg = m.decoder.model.config
+        old, cfg._attn_implementation = cfg._attn_implementation, "eager"
+        try:
+            out = m.decoder.model(inputs_embeds=x, attention_mask=mask.long(), position_ids=pos, output_attentions=True)
+        finally:
+            cfg._attn_implementation = old
+    P, L = prefix.shape[1], ids.shape[1]
+    ref = torch.stack([t.float().mean(1) for t in out.attentions]).mean(0)[:, P:P + L, :P]
+    assert r["attn"].shape == ref.shape
+    assert torch.allclose(r["attn"], ref, atol=1e-5)
+    assert not any(h for mod in m.decoder.model.modules() for h in mod._forward_hooks.values())   # hooks removed
