@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **OpenASL run (step 9), first decisions (user, 18:49):** (1) same memory design as the dyadic main model,
+  but no who-signed label in the memory input (monologue: one signer); (2) SHuBERT frozen, as the dyadic main model, so
+  both OpenASL runs (memory and its no-memory partner) start from 2a's best; (4) OpenASL recipe (recipe_stage2: 50K
+  steps, 5K warmup, lr 1e-4) with patience 3. Still open: (3) training data (single sentences vs + 2-4-sentence
+  stretches), (5) picking older sentences in monologue, and the list of OpenASL experiments (recommendations asked).
 - 2026-12-26 **Fix: step 1.tokens ran out of GPU memory in the attention pass (18:34):** at target 607 of 676 the
   Qwen attention kept all 28 layers' full weights (positions x positions) at once (86 GiB). Now each layer's weights
   are cut to the target rows and memory/clip columns right after that layer (`model/translator.py` token_logp); same
