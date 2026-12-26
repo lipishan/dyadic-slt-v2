@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Order after the group-2 runs (user, 10:30):** first the test-time checks on the main model (tracker step
+  5), the RQ2 analyses (step 6.1-6.7) and the "why nearest 2 wins" checks (6.8-6.10); THEN the OpenASL run (step 9), so
+  the user writes while it trains. Also wanted (user): one small analysis of the learned persistent tokens (options
+  given 10:30, not chosen yet).
 - 2026-12-25 **Group-2 memory checks all fit (user, 23:52):** summary mamba / mts / gru / titans, no persistent tokens,
   memory dropout 0.2 (4 batches each, incl. "most earlier frames, all turns"); all six train without gradient
   checkpointing, as one chain in that order, patience 3.
