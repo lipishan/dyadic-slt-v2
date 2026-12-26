@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Result: group-2 ablations (13:02), best valid NLL (epoch), patience 3:** summary token over all earlier
+  turns: Mamba 2.002 (ep 1; memory_gap 0.196, older_gap +0.007, older_swap_gap 0.033), MTS 2.004 (ep 2; 0.210, +0.011,
+  0.042), GRU 2.001 (ep 2; 0.202, +0.007, 0.040), Titans 1.994 (ep 2; 0.210, +0.009, 0.040); no persistent tokens 1.987
+  (ep 1; 0.190, +0.003, 0.034); memory dropout 0.2 after picking 1.975 (ep 1; 0.188, +0.002, 0.032). Compare: main
+  model 1.959, no memory 2.076. None beats the main model. The user started `eval/run_steps.py --group 1 2 3` (13:02).
 - 2026-12-26 **5.7 = option B, 5.5 = option A (user, 12:24); commands held until the user asks:** 5.7 length groups by
   reference words 1-5 / 6-15 / 16-30 / 31+ (`run_steps.py` default `--length_by words --length_cuts 5 15 30`; test
   99 / 203 / 155 / 283 targets). 5.5 `eval/retrieval_eval.py` on the main model, test split: the 4 variants as built
