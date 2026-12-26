@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-25 **Result: step-4 ablations (19:17), best valid NLL (epoch), patience 3:** own turns only 2.011 (ep 1;
+  memory_gap 0.144, older_gap -0.003, older_swap_gap 0.042), partner turns only 2.069 (ep 1; 0.069, -0.017, 0.013),
+  no who-signed markers 1.964 (ep 1; 0.190, +0.009, 0.033), time pieces 1.966 (ep 2; 0.173, +0.010, 0.025), nearest 4 +
+  k 0 1.965 (ep 1; memory_gap 0.161; no older turns, so older gaps 0). Compare: main model 1.959, nearest 2 + k 0 1.971,
+  no memory 2.076. All stopped 3 validations after their best. Group-1 memory checks (nearest5_k0, trained_shuffled,
+  text_only) all fit without gradient checkpointing (user, 19:17); group 1 runs next.
 - 2026-12-25 **Step-4 runs restarted as a new chain (user, 12:00):** partner only -> no markers -> time pieces -> nearest 4,
   all patience 3 (the memory-check folders held only config.yaml, no log.jsonl). Own turns only (`abl_self_only_qwen`):
   best valid NLL 2.011 at epoch 1 after 3 epochs (main model 1.959, nearest 2 only 1.971, no memory 2.076).
