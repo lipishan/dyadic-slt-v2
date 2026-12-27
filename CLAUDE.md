@@ -53,6 +53,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **OpenASL pre-flight passed (user, 19:21):** leakage: none of the 126 dyadic videos in the YouTube-ASL /
+  OpenASL lists; GPU memory check fits for `openasl_main_qwen`, `openasl_nomem_qwen`, `openasl_nearest4_k0_qwen`
+  (no gradient checkpointing). Chain: main -> no memory -> nearest 4.
 - 2026-12-26 **Fix 2: 1.tokens ran out of GPU memory again (18:58):** the per-layer cut handed on `w[..., :1, :1]`, a
   VIEW of the full weights, which kept every layer's full weights alive (90 GiB). Now a copy (`.clone()`) is handed on
   (`model/translator.py`; same bug fixed in `eval/persistent_tokens.py` LayerTap, whose attention steps skip a target on
