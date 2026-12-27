@@ -53,6 +53,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-26 **Fix 2: 1.tokens ran out of GPU memory again (18:58):** the per-layer cut handed on `w[..., :1, :1]`, a
+  VIEW of the full weights, which kept every layer's full weights alive (90 GiB). Now a copy (`.clone()`) is handed on
+  (`model/translator.py`; same bug fixed in `eval/persistent_tokens.py` LayerTap, whose attention steps skip a target on
+  out of GPU memory: check their outputs for 'skipped'). Test: what each layer hands on owns only its 1 x 1 piece
+  (fails without the fix). Same numbers as before.
 - 2026-12-26 **OpenASL run (step 9), rest decided (user, 18:53):** (3) option A: single OpenASL sentences (2a's lists,
   memory = earlier sentences of the same video); (5) two runs: main = the dyadic main design (2 nearest + 2 picked,
   picks from the 64 nearest earlier sentences) and nearest 4 + nothing picked; experiment list approved (tracker 9.1-9.8).

@@ -190,7 +190,7 @@ class LayerTap:
                 return out
             rows = w[0, :, self.P:self.P + self.L, :].float().mean(0)      # only the target rows: (L, S)
             self.got[i] = shares_one_layer(rows, self.part)
-            return (o, w[..., :1, :1]) + tuple(out[2:])
+            return (o, w[..., :1, :1].clone()) + tuple(out[2:])   # clone: a view would keep the full weights alive
         return f
 
     def remove(self):

@@ -169,7 +169,7 @@ class QwenDecoder(nn.Module):
                 if w is None or w.shape[-2] < P + L or w.shape[-1] < P:      # already cut by another tool's hook
                     return o
                 acc.append(w[:, :, P:P + L, :P].float().mean(1))
-                return (o[0], w[..., :1, :1]) + tuple(o[2:])
+                return (o[0], w[..., :1, :1].clone()) + tuple(o[2:])   # clone: a view would keep the full weights alive
             hooks = [m.register_forward_hook(keep) for n, m in self.model.named_modules() if n.endswith("self_attn")]
         try:
             # word predictions only for the last L+1 positions (start vector + targets), not for the ~thousands of

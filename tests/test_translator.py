@@ -287,3 +287,26 @@ def test_qwen_attention_cut_per_layer_equals_the_full_weights(bf16):
     assert r["attn"].shape == ref.shape
     assert torch.allclose(r["attn"], ref, atol=1e-5)
     assert not any(h for mod in m.decoder.model.modules() for h in mod._forward_hooks.values())   # hooks removed
+
+
+def test_qwen_attention_pass_keeps_no_full_weights():
+    """2026-12-26 (second OOM on the test run): what each layer hands on must be a small copy, not a view of the full
+    (B, heads, S, S) weights; a view keeps every layer's full weights alive until the forward pass ends."""
+    m = make("qwen", MEM)
+    batch = fake_batch()
+    seen = {}
+    real = m.decoder.model.forward
+
+    def spy(*a, **kw):
+        out = real(*a, **kw)
+        seen["att"] = out.attentions
+        return out
+    m.decoder.model.forward = spy
+    try:
+        with torch.no_grad():
+            r = m.score(batch, attentions=True)
+    finally:
+        del m.decoder.model.forward
+    assert r["attn"] is not None and seen["att"]
+    for t in seen["att"]:
+        assert t.untyped_storage().nbytes() <= t.numel() * t.element_size()     # owns only its own 1 x 1 piece
