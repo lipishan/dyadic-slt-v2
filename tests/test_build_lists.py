@@ -35,8 +35,38 @@ def test_no_memory_turn_ends_after_the_current_turn_starts():
     for split in bl.build(ROWS).values():
         for e in split:
             cur_start = min(float(r["start"]) for r in ROWS if r["turn_id"] == e["turn_id"])
-            assert all(h["end"] < cur_start for h in e["history"] if not h["same_turn"])
+            assert all(h["end"] <= cur_start for h in e["history"] if not h["same_turn"])
             assert all(h["end"] <= e["start"] and h["rel"] == "self" for h in e["history"] if h["same_turn"])
+
+
+def test_turn_that_ends_exactly_when_the_current_one_starts_is_in_memory():
+    """2026-12-28: turns placed end to end (tool annotations) lost the partner's previous turn (end < start)."""
+    rows = [U("1", "1", "Alex", 0, 468.583), U("2", "2", "Bo", 468.583, 475), U("3", "2", "Bo", 475, 480)]
+    ex = {e["lines"]: e for e in bl.build(rows)["test"]}
+    assert [(h["turn_id"], h["rel"], h["dist"]) for h in ex["2"]["history"]] == [("1", "partner", 1)]
+    assert [(h["turn_id"], h["rel"], h["dist"]) for h in ex["3"]["history"]] == [("2", "self", 0), ("1", "partner", 1)]
+    rows[0]["end"] = "468.584"                                       # still signing when Bo starts: stays out
+    ex = {e["lines"]: e for e in bl.build(rows)["test"]}
+    assert ex["2"]["history"] == []
+
+
+def test_every_finished_turn_is_in_memory():
+    """The other direction of the causality test, on the real dataset: no turn that had ended is missing."""
+    import csv
+    rows = list(csv.DictReader(open(os.path.join(os.path.dirname(__file__), "..", "dataset", "dyadasl_v1.1.csv"),
+                                    encoding="utf-8")))
+    span = {}
+    for r in rows:
+        a, b = span.get((r["video"], r["turn_id"]), (1e9, -1.0))
+        span[(r["video"], r["turn_id"])] = (min(a, float(r["start"])), max(b, float(r["end"])))
+    by_video = {}
+    for (v, t), se in span.items():
+        by_video.setdefault(v, []).append((t, *se))
+    for split in bl.build(rows).values():
+        for e in split:
+            start = span[(e["video"], e["turn_id"])][0]
+            want = {t for t, _, end in by_video[e["video"]] if t != e["turn_id"] and end <= start}
+            assert {h["turn_id"] for h in e["history"] if not h["same_turn"]} == want
 
 
 def test_partner_back_channel_inside_the_turn_is_not_same_turn_memory():
@@ -57,7 +87,7 @@ def test_repo_dataset_builds():
         turn_start[k] = min(turn_start.get(k, 1e9), float(r["start"]))
     for split in out.values():
         for e in split:
-            assert all(h["end"] < turn_start[(e["video"], e["turn_id"])] for h in e["history"] if not h["same_turn"])
+            assert all(h["end"] <= turn_start[(e["video"], e["turn_id"])] for h in e["history"] if not h["same_turn"])
             assert all(h["end"] <= e["start"] for h in e["history"] if h["same_turn"])
 
 

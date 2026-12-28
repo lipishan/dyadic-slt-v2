@@ -53,6 +53,15 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Fix: the partner's previous turn was missing from the dyadic memory lists (approved by the user, 13:31).**
+  `data/build_lists.py` took an earlier turn only if end < start of the current turn; turns placed end to end by the
+  annotation (end == start) were left out. Now end <= start, as `build_corpus_lists.py` (OpenASL) already had. Counted on
+  dataset v1.1 without clips.csv: the memory changes for train 421 / 2,246, valid 11 / 317, test 174 / 736 targets,
+  always in the 2 nearest turns. No future leak before or after. EVERY dyadic memory run up to 2026-12-28 was trained and
+  tested with the old lists; not affected: no-memory baseline, stages 1 and 2a, the OpenASL runs. New tests: a turn that
+  ends exactly at the start is in memory; every finished turn is in memory (whole dataset). Keep the old lists: write the
+  new ones to `data-bin/dyadasl/lists_fixed/`. Open (user): retrain or not. Left as designed: turns that overlap the
+  current turn, and a partner's back-channel inside the turn, stay out.
 - 2026-12-26 **OpenASL pre-flight passed (user, 19:21):** leakage: none of the 126 dyadic videos in the YouTube-ASL /
   OpenASL lists; GPU memory check fits for `openasl_main_qwen`, `openasl_nomem_qwen`, `openasl_nearest4_k0_qwen`
   (no gradient checkpointing). Chain: main -> no memory -> nearest 4.

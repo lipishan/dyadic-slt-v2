@@ -1,8 +1,10 @@
 """Data lists with causal history, from the frozen dataset (plan §1, causality rule).
 
 For every translation target (target = yes) this writes one JSON line with the unit and the earlier
-turns it may remember. A turn enters memory only if it ENDED BEFORE THE CURRENT TURN STARTED, so a turn
-that overlaps the current one (e.g. a partner's back-channel during it) is never in memory.
+turns it may remember. A turn enters memory only if it had ENDED WHEN THE CURRENT TURN STARTED (end <= start), so a
+turn that overlaps the current one (e.g. a partner's back-channel during it) is never in memory. A turn that ends
+exactly when the current one starts IS finished and is in memory (fixed 2026-12-28; before, end < start left out the
+partner's previous turn wherever the annotation places turns end to end).
 Each memory entry: turn_id, signer, rel (self / partner), dist (1 = the turn just before), start, end,
 and the unit ids it consists of. Memory-only videos and non-target units appear only as memory.
 All earlier turns are listed; the model applies its own bank cap.
@@ -50,9 +52,10 @@ def history_for(unit, turns, units=()):
     """Memory of one target, nearest first (user, 2026-12-11):
     - dist 0: earlier units of the CURRENT turn by the same signer that ended before this unit starts
       (one entry, rel self, same_turn true); a partner's back-channel inside the turn is not used;
-    - dist 1..: earlier turns that ended before the current turn started (overlapping turns stay out)."""
+    - dist 1..: earlier turns that had ended when the current turn started: end <= start, as in build_corpus_lists.py
+      (overlapping turns stay out)."""
     cur = next(t for t in turns if t["turn_id"] == unit["turn_id"])
-    past = [t for t in turns if t["turn_id"] != cur["turn_id"] and t["end"] < cur["start"]]
+    past = [t for t in turns if t["turn_id"] != cur["turn_id"] and t["end"] <= cur["start"]]
     past.sort(key=lambda t: t["end"], reverse=True)
     out = [dict(turn_id=t["turn_id"], signer=t["signer"], rel="self" if t["signer"] == unit["signer"] else "partner",
                 dist=i + 1, start=t["start"], end=t["end"], units=t["units"], same_turn=False)
