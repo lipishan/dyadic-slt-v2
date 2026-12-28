@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Result: OpenASL memory vs no memory (user, 15:46), best valid NLL, all best at epoch 1, patience 3:**
+  `openasl_main_qwen` 1.745 (memory_gap 0.061, older_gap +0.005, older_swap_gap 0.009, far_gap +0.011, far_swap_gap
+  0.018); `openasl_nomem_qwen` 1.813; `openasl_nearest4_k0_qwen` 1.752; 2a (start) 1.775. Memory - no memory = -0.068
+  (dyadic -0.117); main vs nearest 4 = -0.007 (dyadic -0.006). The no-memory run is worse than its start (1.813 vs
+  1.775): further OpenASL training with SHuBERT frozen hurt it from epoch 1; memory run vs 2a = -0.030. Epochs 2-4:
+  main 1.763 / 1.823 / 1.895, no memory 1.839 / 1.867 / 1.931. OpenASL gaps use 20 valid batches (dyadic: all valid).
 - 2026-12-28 **Result `openasl_nearest4_k0_qwen` (OpenASL, nearest 4 sentences, nothing picked; user 15:40):** best valid
   NLL 1.752 (2a 1.775). Stopped after epoch 4 (patience 3): train nll 1.017, valid 1.886, video_gap 2.169, memory_gap
   0.051 (older/far gaps 0: no older sentences by design); ~254 min per epoch (1,017 min for 4 epochs). Persistent tokens
