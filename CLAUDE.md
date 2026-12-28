@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Result `openasl_nearest4_k0_qwen` (OpenASL, nearest 4 sentences, nothing picked; user 15:40):** best valid
+  NLL 1.752 (2a 1.775). Stopped after epoch 4 (patience 3): train nll 1.017, valid 1.886, video_gap 2.169, memory_gap
+  0.051 (older/far gaps 0: no older sentences by design); ~254 min per epoch (1,017 min for 4 epochs). Persistent tokens
+  moved 0.55 from their start, markers 0.007. Results of `openasl_main_qwen` / `openasl_nomem_qwen` not pasted yet.
 - 2026-12-28 **Paper introduction: first pass done (user, 15:27).** Paragraph 2 keeps the narrative comparison (it lays the
   groundwork). The focus is dialogue (user, 15:18), so RQ2 is now: which content benefits from conversational memory, and
   how does each signer's history contribute? OpenASL is one analysis later in the paper, not part of the RQs.
