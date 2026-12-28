@@ -1,0 +1,9 @@
+# The main model (the 1.959 run) trained again with the corrected memory lists (user 2026-12-28 14:13): a turn that ends
+# exactly when the current one starts is in memory (data/build_lists.py, fixed 2026-12-28). ONLY the lists change:
+# python data/build_lists.py --out_dir data-bin/dyadasl/lists_fixed
+base: dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml
+data:
+  train: data-bin/dyadasl/lists_fixed/dyadasl_v1.1_train.jsonl
+  valid: data-bin/dyadasl/lists_fixed/dyadasl_v1.1_valid.jsonl
+  test: data-bin/dyadasl/lists_fixed/dyadasl_v1.1_test.jsonl
+  units: data-bin/dyadasl/lists_fixed/dyadasl_v1.1_units.csv

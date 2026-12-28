@@ -266,3 +266,12 @@ def test_nearest_n_batch_budget(tmp_path):
     fs = [sum(int(ds.index[u]["frames"]) for u in h["units"] if u in ds.index) for h in ds.history(0)]
     cfg = dict(model=dict(memory=dict(entry_mode="retrieve", raw_turns=3, retrieve_k=2)))
     assert memory_tokens(cfg, ds)[0] == sum(fs[:3]) + sum(sorted(fs[3:], reverse=True)[:2])
+
+
+def test_main_model_with_fixed_lists_changes_only_the_lists():
+    """User 2026-12-28: the main model again, corrected memory lists, nothing else changed (patience 5 as that run)."""
+    new, old = load("main_model_fixedlists_qwen.yaml"), load("dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen.yaml")
+    assert new["model"] == old["model"] and new["train"] == old["train"]
+    changed = {k for k in new["data"] if new["data"][k] != old["data"].get(k)}
+    assert changed == {"train", "valid", "test", "units"} and set(new["data"]) == set(old["data"])
+    assert all(new["data"][k] == old["data"][k].replace("/lists/", "/lists_fixed/") for k in changed)

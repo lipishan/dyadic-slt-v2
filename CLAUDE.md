@@ -53,6 +53,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Main model trained again with the corrected lists (user, 14:13):** `main_model_fixedlists_qwen` = the 1.959
+  run, only the lists differ (`data-bin/dyadasl/lists_fixed/`), same seed, start, recipe and patience 5. If its results
+  compare with the 1.959 run, the existing results are kept and the paper does not mention the lists (user). Result of
+  the 1.959 run scored on the corrected TEST lists, no retraining, vs no memory: BLEU-1 +0.53 [-0.18, +1.24], BLEU-4 15.86
+  -> 16.14 (+0.29 [-0.20, +0.75]), chrF 42.19 (+0.31), ROUGE-L 40.66 (+0.74 [+0.10, +1.23]), BLEURT +0.01 [+0.00, +0.02],
+  NLL/word 2.82 (-0.08 [-0.10, -0.07]): better on every metric, as with the old lists.
 - 2026-12-28 **Fix: the partner's previous turn was missing from the dyadic memory lists (approved by the user, 13:31).**
   `data/build_lists.py` took an earlier turn only if end < start of the current turn; turns placed end to end by the
   annotation (end == start) were left out. Now end <= start, as `build_corpus_lists.py` (OpenASL) already had. Counted on
