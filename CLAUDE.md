@@ -53,6 +53,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Next (user, 15:50): finish OpenASL, then all dyadic leftovers except seeds 2-3 (run 11: decided after).**
+  Built in `eval/run_steps.py`: group 4 = OpenASL test (9.3-9.6: eval of memory run with per-word scores, eval of no-
+  memory run, metrics, gains dialogue vs monologue, cxmi, needed words, mentions, both shuffles); group 5 = persistent-
+  token attention again (first run skipped 73 of 223 targets, before the 12-26 fix) + Titans surprise (7.4: test NLL
+  pass on `abl_summary_titans_qwen_s1`, then `analyses.py surprise`). Fix in `eval/older_words.py`: needed words and
+  older turns use only the nearest `max_history` entries the model sees (OpenASL 64; dyadic null, so dyadic results
+  unchanged). By hand, not in the driver: 6.5 visual-tag check, 6.7 reading outputs. Not built: 9.8 (OpenASL nearest
+  2, ~17 h training); OpenASL nearest-4 on test not included (optional).
 - 2026-12-28 **Result: OpenASL memory vs no memory (user, 15:46), best valid NLL, all best at epoch 1, patience 3:**
   `openasl_main_qwen` 1.745 (memory_gap 0.061, older_gap +0.005, older_swap_gap 0.009, far_gap +0.011, far_swap_gap
   0.018); `openasl_nomem_qwen` 1.813; `openasl_nearest4_k0_qwen` 1.752; 2a (start) 1.775. Memory - no memory = -0.068

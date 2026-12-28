@@ -257,3 +257,20 @@ def test_run_steps_plan_resume_and_failures(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         run_steps.main(args)
     assert "1.a: prints\n    done before, skipped" in capsys.readouterr().out
+
+
+def test_run_steps_has_the_openasl_and_leftover_groups(tmp_path, capsys):
+    """2026-12-28: group 4 = OpenASL test evaluation (tracker 9.3-9.6), group 5 = dyadic leftovers."""
+    from eval import run_steps
+    a = run_steps.main.__globals__["argparse"].Namespace(
+        main="M", nomem="N", no_persistent="NP", nearest5="N5", nearest8="N8", tags="t", kin="k", labels="l",
+        length_by="words", length_cuts=[5, 15, 30], results=str(tmp_path), openasl_main="OM", openasl_nomem="ON",
+        titans="TI")
+    plan = {st["id"]: st for st in run_steps.steps(a)}
+    g4 = [k for k, st in plan.items() if st["group"] == 4]
+    g5 = [k for k, st in plan.items() if st["group"] == 5]
+    assert g4[0] == "4.eval_main" and "4.metrics" in g4 and "4.older_words" in g4 and "4.mentions" in g4
+    assert plan["4.eval_main"]["cmd"][-1] == "--tokens" and "OM" in plan["4.eval_main"]["cmd"]
+    assert plan["4.gains"]["cmd"][-2:] == ["dialogue=M/eval_test", "monologue=OM/eval_test"]
+    assert g5 == ["5.persistent_attention", "5.persistent_attention_none", "5.titans_eval", "5.surprise"]
+    assert "--no_translate" in plan["5.titans_eval"]["cmd"] and "TI" in plan["5.titans_eval"]["cmd"]

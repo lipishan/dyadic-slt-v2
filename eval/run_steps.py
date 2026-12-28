@@ -8,6 +8,8 @@ also saved in runs/after_ablations/<step>.txt. A finished step is skipped next t
     python eval/run_steps.py --group 2                    # RQ2 analyses (step 6.1-6.6, persistent tokens 6.11)
     python eval/run_steps.py --group 3                    # why nearest 2 wins (checks A, B, C: 6.8-6.10)
     python eval/run_steps.py --group 1 2 3                # all, in order
+    python eval/run_steps.py --group 4                    # OpenASL test evaluation (tracker 9.3-9.6, 2026-12-28)
+    python eval/run_steps.py --group 5                    # dyadic leftovers: persistent attention again, Titans surprise
     python eval/run_steps.py --only 1.self 1.partner      # some steps only
 
 Length groups (5.7, user 2026-12-26 option B): 1-5 / 6-15 / 16-30 / 31+ reference words (--length_cuts 5 15 30).
@@ -124,6 +126,44 @@ def steps(a):
             done=os.path.join(a.results, f"retrieval_check_valid_k{k}.json"))
     add(3, "3.nearest_compare", "check C: nearest 2 / 5 / 8 on the same valid targets and the same needed words",
         [PY, "eval/nearest_compare.py", "--runs", M, a.nearest5, a.nearest8], done=f"{M}/nearest_compare_valid.json")
+
+    # ---------------------------------------------------------------- 4: OpenASL test evaluation (tracker 9.3-9.6)
+    OM, ON = a.openasl_main, a.openasl_nomem
+    OE = f"{OM}/eval_test"
+    oev = [PY, "eval/evaluate.py", "--run", OM, "--split", "test"]
+    add(4, "4.eval_main", "9.3 OpenASL memory run on test: translations, NLL own / no / another video's memory, swapped "
+        "video, per-word log-probs", oev + ["--tokens"], done=f"{OE}/summary.json")
+    add(4, "4.eval_nomem", "9.3 OpenASL no-memory run on test: translations, NLL",
+        [PY, "eval/evaluate.py", "--run", ON, "--split", "test"], done=f"{ON}/eval_test/summary.json")
+    add(4, "4.metrics", "9.3 OpenASL scores: no memory vs memory (intervals over videos)",
+        met + ["--a", f"{ON}/eval_test", "--b", OE])
+    add(4, "4.gains", "9.3 memory gain per word: dialogue (dyadic main model) and monologue (OpenASL), each with its "
+        "own interval", an + ["gains", "--eval", f"dialogue={E}", f"monologue={OE}"])
+    add(4, "4.cxmi", "9.3 OpenASL video gap and memory gain by number of earlier sentences", an + ["cxmi", "--eval", OE])
+    add(4, "4.older_words", "9.4 OpenASL needed words: do the picked older sentences help the words only they hold?",
+        [PY, "eval/older_words.py", "--run", OM, "--split", "test"], done=f"{OM}/older_words_test.json")
+    add(4, "4.mentions", "9.5 OpenASL gain by mention number (1st / 2nd / 3rd+), regression, term recall",
+        an + ["mentions", "--eval", OE, "--baseline", f"{ON}/eval_test"])
+    add(4, "4.shuffle_order", "9.6 OpenASL kept memory sentences in a random order, own markers (NLL only)",
+        oev + ["--no_translate", "--shuffle_order", "order"], done=f"{OE}_shuffle-order/summary.json")
+    add(4, "4.shuffle_markers", "9.6 OpenASL random order, markers stay with the positions (NLL only)",
+        oev + ["--no_translate", "--shuffle_order", "order_markers"], done=f"{OE}_shuffle-order-markers/summary.json")
+    add(4, "4.gains_shuffle", "9.6 OpenASL memory gain: true order vs the two shuffles (paired differences)",
+        an + ["gains", "--eval", f"true_order={OE}", f"shuffled={OE}_shuffle-order",
+              f"shuffled_markers={OE}_shuffle-order-markers"])
+
+    # ---------------------------------------------------------------- 5: dyadic leftovers (user 2026-12-28)
+    add(5, "5.persistent_attention", "6.11 (c) again after the GPU-memory fix of 2026-12-26 (the first run skipped "
+        "73 of 223 valid targets), main model",
+        [PY, "eval/persistent_tokens.py", "attention", "--run", M], done=f"{M}/persistent_attention_best_valid.json")
+    add(5, "5.persistent_attention_none", "6.11 (c) again, the run without persistent tokens",
+        [PY, "eval/persistent_tokens.py", "attention", "--run", NP], done=f"{NP}/persistent_attention_best_valid.json")
+    TI = a.titans
+    add(5, "5.titans_eval", "7.4 Titans summary run on test: NLL passes with the surprise per earlier turn (no "
+        "translation)", [PY, "eval/evaluate.py", "--run", TI, "--split", "test", "--no_translate"],
+        done=f"{TI}/eval_test/summary.json")
+    add(5, "5.surprise", "7.4 Titans surprise per earlier turn: link to repeated content and seconds per word",
+        an + ["surprise", "--eval", f"{TI}/eval_test"])
     return s
 
 
@@ -152,7 +192,7 @@ def run(st, results):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--group", type=int, nargs="+", default=[], choices=[1, 2, 3])
+    ap.add_argument("--group", type=int, nargs="+", default=[], choices=[1, 2, 3, 4, 5])
     ap.add_argument("--only", nargs="+", default=[])
     ap.add_argument("--redo", nargs="+", default=[], help="run these steps again even if done")
     ap.add_argument("--list", action="store_true")
@@ -162,6 +202,9 @@ def main(argv=None):
     ap.add_argument("--no_persistent", default="runs/abl_no_persistent_qwen_s1")
     ap.add_argument("--nearest5", default="runs/abl_nearest5_k2_qwen_s1")
     ap.add_argument("--nearest8", default="runs/abl_nearest8_k2_qwen_s1")
+    ap.add_argument("--openasl_main", default="runs/openasl_main_qwen_s1")
+    ap.add_argument("--openasl_nomem", default="runs/openasl_nomem_qwen_s1")
+    ap.add_argument("--titans", default="runs/abl_summary_titans_qwen_s1")
     ap.add_argument("--tags", default="data-bin/dyadasl/tags/tags.csv")
     ap.add_argument("--kin", default="data-bin/dyadasl/kinematics.csv")
     ap.add_argument("--labels", default="data-bin/dyadasl/lists/labels_test.csv")
@@ -177,7 +220,7 @@ def main(argv=None):
             print(f"[{'done' if is_done(st, a.results) else '    '}] {st['id']:30s} {st['what']}")
         return
     if not a.group and not a.only:
-        raise SystemExit("choose --group 1 2 3 and/or --only STEP (see --list)")
+        raise SystemExit("choose --group 1 2 3 4 5 and/or --only STEP (see --list)")
     chosen = [st for st in plan if st["group"] in a.group or st["id"] in a.only]
     unknown = set(a.only + a.redo) - {st["id"] for st in plan}
     if unknown:

@@ -107,6 +107,8 @@ def main(argv=None):
     items = []
     for r in read_list(d[a.split]):
         r.setdefault("parts", [r["id"]])
+        if d.get("max_history"):          # the model sees only the nearest max_history entries (OpenASL: 64): needed
+            r["history"] = r.get("history", [])[:d["max_history"]]     # words are defined on those only (2026-12-28)
         if all(p in index for p in r["parts"]) and float(r["end"]) - float(r["start"]) <= a.max_seconds:
             items.append(r)
     items = [it for it in items if has_older(it, raw)]

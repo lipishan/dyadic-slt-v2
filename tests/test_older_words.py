@@ -54,3 +54,25 @@ def test_older_words_runs_end_to_end(tmp_path):
     assert set(g["all"]["nll"]) == {"own", "drop", "swap", "none"} and g["all"]["targets"] == r["targets"]
     assert g["all"]["tokens"] == g["other"]["tokens"] + g["needed"]["tokens"]
     assert g["all"]["older_gap"]["lo"] <= g["all"]["older_gap"]["hi"]
+
+
+def test_older_words_needed_words_use_only_the_history_the_model_sees(tmp_path, monkeypatch):
+    """2026-12-28 (OpenASL, max_history 64): an earlier entry beyond data.max_history is never in the model's input, so
+    it can neither give a needed word nor count as an older turn."""
+    import json
+    import pytest
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    sys.path.insert(0, os.path.dirname(__file__))
+    from helpers_pipeline import load_train, make_data, write_config
+    import eval.older_words as ow
+    root = make_data(str(tmp_path))
+    cfg = write_config(root, "m", extra=dict(train=dict(epochs=1), data=dict(max_history=3)))
+    load_train().main([cfg, "--seed", "1"])
+    seen = []
+    real = ow.needed_words
+    monkeypatch.setattr(ow, "needed_words", lambda it, texts, raw: seen.append(len(it["history"])) or real(it, texts, raw))
+    out = f"{root}/ow.json"
+    ow.main(["--run", f"{root}/runs/m_s1", "--split", "valid", "--out", out])
+    assert seen and max(seen) <= 3
+    assert json.load(open(out))["targets"] == len(seen)
