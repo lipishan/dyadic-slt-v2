@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Result `main_model_fixedlists_qwen` (user, 15:25):** best valid NLL 1.985 (main model 1.959, no memory 2.076).
+  The main model stays the 1.959 run, as decided at 14:56.
 - 2026-12-28 **Paper: no claim about shorter or reduced signs (user, 14:59):** left out of the introduction and RQ2. Paper RQs
   approved: RQ1 = does conversational memory improve ASL dialogue translation vs translating each turn alone; RQ2 = which
   content benefits, and does the benefit differ between dialogue and narrative.
