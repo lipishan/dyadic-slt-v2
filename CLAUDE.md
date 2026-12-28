@@ -53,6 +53,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-28 **Memory lists closed (user, 14:56):** the paper keeps the previous main model (1.959, old lists) and all existing
+  results, 2 nearest turns as short-term memory; the corrected lists are not used. Do not raise or ask about this again.
 - 2026-12-28 **Main model trained again with the corrected lists (user, 14:13):** `main_model_fixedlists_qwen` = the 1.959
   run, only the lists differ (`data-bin/dyadasl/lists_fixed/`), same seed, start, recipe and patience 5. If its results
   compare with the 1.959 run, the existing results are kept and the paper does not mention the lists (user). Result of
