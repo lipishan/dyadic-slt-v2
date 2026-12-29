@@ -8,3 +8,4 @@ archive/
 *.html
 yolo11n-pose.pt
 third_party/
+plots/figures/
