@@ -86,6 +86,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   NLL 1.752 (2a 1.775). Stopped after epoch 4 (patience 3): train nll 1.017, valid 1.886, video_gap 2.169, memory_gap
   0.051 (older/far gaps 0: no older sentences by design); ~254 min per epoch (1,017 min for 4 epochs). Persistent tokens
   moved 0.55 from their start, markers 0.007. Results of `openasl_main_qwen` / `openasl_nomem_qwen` not pasted yet.
+- 2026-12-28 **Paper wording for the data (user, 17:09-17:30):** only two words, turn and segment. A turn has one or more
+  segments; a segment belongs to one turn, never the other way around. 2,088 turns, 393 of them with several segments,
+  3,308 segments to translate (3,326 with the 18 context-only ones). No 'target', 'piece' or 'row' in the paper.
+  Segments follow the entries of the published transcripts; entries that cut a sentence are joined.
+- 2026-12-28 **One output per turn on the test set (user, 16:43):** the outputs of a turn's segments are joined, as is their
+  English, and scored as one (496 turns). No retraining: training examples are segments, memory uses whole turns.
 - 2026-12-28 **Paper introduction: first pass done (user, 15:27).** Paragraph 2 keeps the narrative comparison (it lays the
   groundwork). The focus is dialogue (user, 15:18), so RQ2 is now: which content benefits from conversational memory, and
   how does each signer's history contribute? OpenASL is one analysis later in the paper, not part of the RQs.
