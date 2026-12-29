@@ -564,14 +564,27 @@ def cmd_kinematics(a):
 
 
 # ---------------------------------------------------------------------------------------------------------- attention
+def frame_counts(eval_dir, path=None):
+    """{unit id: number of frames} from the run's streams.csv (data.features) or --frames; {} if there is none"""
+    path = path or yaml.safe_load(open(os.path.join(run_of(eval_dir), "config.yaml")))["data"].get("features")
+    if not path or not os.path.exists(path):
+        return {}
+    return {r["id"]: int(r["frames"]) for r in csv.DictReader(open(path, encoding="utf-8")) if r.get("frames")}
+
+
 def cmd_attention(a):
     """Retrieval memory (attn.jsonl has 'picks'): only the kept entries are in memory, so chance = 1 / kept entries,
     and a repeated word whose first-mention turn was NOT kept cannot look at it: those words are counted (how often
-    the first-mention turn was in memory) and left out of the share."""
+    the first-mention turn was in memory) and left out of the share.
+    Two versions of chance (user, 2026-12-29): 1 / remembered turns (as before), and the turn's share of the remembered
+    FRAMES (a long turn holds more frames, so it gets more attention even when attention is spread evenly); the
+    second needs the frame counts of the run's streams.csv (--frames)."""
     rows = defaultdict(lambda: defaultdict(list))
+    by_frames = defaultdict(lambda: defaultdict(list))
     kept_first = defaultdict(lambda: defaultdict(list))
     for d in a.eval:
         units, items = context(d, a.units, a.list)
+        frames = frame_counts(d, a.frames)
         att, picks_of = {}, {}
         for l in open(os.path.join(d, "attn.jsonl")):
             r = json.loads(l)
@@ -585,6 +598,10 @@ def cmd_attention(a):
                 continue
             picks = picks_of.get(rec["id"])
             ment = earlier_mentions(items[rec["id"]], units)
+            hist = items[rec["id"]].get("history", [])
+            # frames of each remembered turn; units without a stream file are not in memory (as the loader)
+            nf = {k: sum(frames.get(u, 0) for u in hist[k]["units"])
+                  for k in (picks if picks is not None else range(len(hist)))} if frames else {}
             ws = words(rec["text"])
             for ti, (s, e) in enumerate(rec["offsets"]):
                 if e <= s or ti >= len(A):
@@ -607,12 +624,19 @@ def cmd_attention(a):
                 share, chance = bank[j] / total, 1.0 / max(n_kept, 1)
                 for grp in groups:
                     rows[grp][rec["video"]].append(share - chance)
+                    if nf.get(j):
+                        by_frames[grp][rec["video"]].append(share - nf[j] / sum(nf.values()))
     if kept_first:
         show("Retrieval memory: share of repeated-word tokens whose first-mention turn was in memory (kept)",
              [(k, sum(len(v) for v in kept_first[k].values()), boot(kept_first[k])) for k in sorted(kept_first)])
     show("Bank attention on the first-mention turn minus chance (1/entries in memory); > 0 = looks back at the first "
          "mention" + (" (only tokens whose first-mention turn was kept)" if kept_first else ""),
          [(k, sum(len(v) for v in rows[k].values()), boot(rows[k])) for k in sorted(rows)])
+    if by_frames:
+        show("The same, with chance = the turn's share of the remembered FRAMES (corrected for turn length)",
+             [(k, sum(len(v) for v in by_frames[k].values()), boot(by_frames[k])) for k in sorted(by_frames)])
+    else:
+        print("\nno frame counts found (streams.csv; --frames): attention not corrected for turn length")
 
 
 # ---------------------------------------------------------------------------------------------------------- surprise
@@ -682,6 +706,7 @@ def main(argv=None):
     ap.add_argument("--n", type=int, default=1000, help="bootstrap samples")
     ap.add_argument("--eval", nargs="+", required=True)
     ap.add_argument("--units")
+    ap.add_argument("--frames", default=None, help="attention: streams.csv with frame counts (default: the run's)")
     ap.add_argument("--list")
     ap.add_argument("--vs", default="lp_nomem", choices=["lp_nomem", "lp_swapmem"], help="pcxmi: compare against")
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])

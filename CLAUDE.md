@@ -53,6 +53,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-29 **Attention to the first mention, corrected for turn length (user, 14:22: "we can try"; appendix).** A long
+  turn holds more frames and so gets more attention even without any preference. `eval/analyses.py attention` now also
+  prints chance = the turn's share of the remembered frames (from streams.csv), next to the old 1 / remembered turns.
+  CPU only, on the saved attn.jsonl. Do not use the old 0.098 in the paper before this result.
 - 2026-12-29 **Seeds on the main model (user, 11:23; run 11).** Seeds 2 and 3 of the main model config
   `dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen` (the 1.959 run), unchanged, both starting from seed 1's 2a
   checkpoint (only seed 1 of 2a exists). New `train.py --init_seed N`: {seed} in init_from uses N (saved as init_seed in
