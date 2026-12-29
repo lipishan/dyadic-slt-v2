@@ -53,6 +53,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-29 **Where each experiment goes in the paper (user, 14:49; numbers = the list of 30 experiments):** MAIN: 1 THREAD vs
+  segment-level baseline, 2 history removed, 3 unrelated history, 7 repeated mentions and names, 8 long-distance words, 9
+  retrieved vs recent / random, 10 + 11 self vs partner history (at test, trained), 12 stream masking, 18 four recent turns
+  (brief), 20 video vs text memory, 24 persistent embeddings (brief), 30 seeds (+ appendix). APPENDIX: 4 shuffled, 5
+  history length, 6 wrong video, 13 question-response, 15 signing dynamics, 16 + 17 number of recent / retrieved turns, 19
+  fixed intervals, 21 compressed, 22 recurrent summaries, 23 role embeddings, 25 trained on unrelated history, 26 memory
+  dropout + ranking loss, 27 OpenASL, 28 annotation reliability, 29 segment length. OMIT: 14 attention.
 - 2026-12-29 **Attention to the first mention, corrected for turn length (user, 14:22: "we can try"; appendix).** A long
   turn holds more frames and so gets more attention even without any preference. `eval/analyses.py attention` now also
   prints chance = the turn's share of the remembered frames (from streams.csv), next to the old 1 / remembered turns.
