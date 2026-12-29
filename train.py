@@ -315,6 +315,9 @@ def main(argv=None):
     ap.add_argument("config")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--resume", action="store_true", help="continue from runs/<name>_s<seed>/last")
+    ap.add_argument("--init_seed", type=int, default=None,
+                    help="seed of the run to start from ({seed} in train.init_from); default = --seed. Seeds 2-3 of a "
+                         "stage-3 run all start from seed 1's 2a checkpoint: --seed 2 --init_seed 1 (2026-12-29)")
     ap.add_argument("--max_steps", type=int, default=None, help="stop after this many steps (smoke tests only)")
     ap.add_argument("--gap_every", type=int, default=None,
                     help="every N steps: video_gap on the fixed gap set (log.jsonl 'gap' lines). Short test runs: with "
@@ -336,7 +339,8 @@ def main(argv=None):
         print(f"time pieces: {d['time_pieces']} frames each (median turn length in training)", flush=True)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "config.yaml"), "w") as f:
-        yaml.safe_dump(dict(cfg, seed=a.seed), f, sort_keys=False)
+        yaml.safe_dump(dict(cfg, seed=a.seed, **({"init_seed": a.init_seed} if a.init_seed is not None else {})), f,
+                       sort_keys=False)
     random.seed(a.seed)
     np.random.seed(a.seed)
     torch.manual_seed(a.seed)
@@ -353,7 +357,7 @@ def main(argv=None):
 
     model = make_model(cfg)
     if t["init_from"]:
-        t["init_from"] = t["init_from"].format(seed=a.seed)
+        t["init_from"] = t["init_from"].format(seed=a.seed if a.init_seed is None else a.init_seed)
         if not os.path.exists(t["init_from"]):
             raise SystemExit(f"init_from {t['init_from']} not found: train that stage first")
         loaded, skipped = model.load(t["init_from"])
