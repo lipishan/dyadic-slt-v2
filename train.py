@@ -318,6 +318,9 @@ def main(argv=None):
     ap.add_argument("--init_seed", type=int, default=None,
                     help="seed of the run to start from ({seed} in train.init_from); default = --seed. Seeds 2-3 of a "
                          "stage-3 run all start from seed 1's 2a checkpoint: --seed 2 --init_seed 1 (2026-12-29)")
+    ap.add_argument("--patience", type=int, default=None,
+                    help="stop after this many validations without improvement; overrides train.patience of the "
+                         "config and is saved in the run's config.yaml (seed 3 of the main model: 3, user 2026-12-29)")
     ap.add_argument("--max_steps", type=int, default=None, help="stop after this many steps (smoke tests only)")
     ap.add_argument("--gap_every", type=int, default=None,
                     help="every N steps: video_gap on the fixed gap set (log.jsonl 'gap' lines). Short test runs: with "
@@ -327,6 +330,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cfg = load_config(a.config)
     t = {**TRAIN_DEFAULTS, **cfg.get("train", {})}
+    if a.patience is not None:
+        t["patience"] = a.patience
+        cfg.setdefault("train", {})["patience"] = a.patience     # saved in config.yaml below
     d = data_cfg(cfg)
     out = os.path.join(t["runs_dir"], f"{cfg['name']}_s{a.seed}")
     if os.path.exists(os.path.join(out, "log.jsonl")) and not (a.resume or a.check_memory):

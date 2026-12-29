@@ -63,6 +63,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   the run's config.yaml); runs go to `..._s2`, `..._s3`. The seed changes only stage 3: new-part init, batch order,
   dropout; stages 1 and 2a stay seed 1. Whether the no-memory baseline also gets seeds 2-3: asked (not yet decided).
   GPU memory check for seeds 2 and 3: both fit (user, 11:39).
+  Seed 3 with patience 3 (user, 14:27; seed 2 keeps 5, already running): new `train.py --patience N` overrides
+  train.patience and is saved in the run's config.yaml; the main config itself is unchanged (still 5).
 - 2026-12-29 **Result: OpenASL test (groups 4 + 5, all ok; user 11:18).** 962 sentences, 452 videos, `openasl_main_qwen`
   vs `openasl_nomem_qwen` (B-A [95% CI over videos], P(B better)): BLEU-1 52.97/52.69 -0.28 [-1.06,+0.78]; BLEU-4
   26.00/26.16 +0.16 [-0.74,+1.15] 0.66; chrF 49.54/50.39 +0.85 [+0.23,+1.52] 1.00; ROUGE-L 49.12/49.59 +0.47 [-0.39,+1.24]

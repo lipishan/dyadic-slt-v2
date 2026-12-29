@@ -27,3 +27,16 @@ def test_seed2_starts_from_seed1_checkpoint(tmp_path, capsys):
     saved = yaml.safe_load(open(f"{root}/runs/next_s2/config.yaml"))
     assert saved["seed"] == 2 and saved["init_seed"] == 1
     assert os.path.exists(f"{root}/runs/next_s2/best")
+
+
+def test_patience_override_is_used_and_saved(tmp_path, capsys):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    import yaml
+    from helpers_pipeline import load_train, make_data, write_config
+    root = make_data(str(tmp_path))
+    train = load_train()
+    cfg = write_config(root, "pat", extra=dict(train=dict(epochs=1, patience=5)))
+    train.main([cfg, "--seed", "3", "--patience", "3"])
+    saved = yaml.safe_load(open(f"{root}/runs/pat_s3/config.yaml"))
+    assert saved["train"]["patience"] == 3 and saved["seed"] == 3
