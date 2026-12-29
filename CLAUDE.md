@@ -54,8 +54,16 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 21. **Everything that is run is recorded in a log file** (user, 2026-12-29): every script that prints results saves its
     output by itself (`eval/runlog.py`: `logged(main)` -> `runs/logs/<date>_<time>_<script>.txt` with the command, the
     code version and everything printed). Every new script must use it.
+22. **It is the user's paper: ask first, or at least say what is happening** (user, 2026-12-29). Never decide on the user's
+    behalf (which set a result is reported on, what is left out, what is not run). A missing result, a step not planned
+    or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-29 **The ablation tables report the TEST set (user, 16:11).** Until now they held valid NLL only: Claude's
+  choice, never approved by the user. `eval/run_ablations_test.py` runs every saved ablation model on test (no
+  training): evaluate -> one output per turn -> same metrics as the main table, each vs THREAD; main-paper models first;
+  table in `runs/ablations_test/`. THREAD stays the model picked on valid; nothing is chosen from the test numbers. The
+  text-memory models now translate with the memory of the split's lists, as every other model (`eval/evaluate.py`).
 - 2026-12-29 **Where each experiment goes in the paper (user, 14:49; numbers = the list of 30 experiments):** MAIN: 1 THREAD vs
   segment-level baseline, 2 history removed, 3 unrelated history, 7 repeated mentions and names, 8 long-distance words, 9
   retrieved vs recent / random, 10 + 11 self vs partner history (at test, trained), 12 stream masking, 18 four recent turns

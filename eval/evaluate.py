@@ -412,6 +412,8 @@ def main(argv=None):
             raise SystemExit("video-text memory: own translations are needed (no --no_translate); --list, "
                              "--memory_from and --hide_streams are not built for it yet")
         conv = conversation_items(cfg, a.split, index)
+        listed = {r["id"]: r["history"] for r in items}       # targets: the memory of the split's list, as every other
+        conv = [dict(r, history=listed.get(r["id"], r["history"])) for r in conv]      # model (2026-12-29)
         print(f"video-text memory: {len(conv)} units of the {a.split} conversations translated turn by turn; "
               f"memory English = the model's own translations", flush=True)
         own = translate_in_order(model, cfg, conv, index, device, a.window_seconds, a.body_dir, a.k, a.beams,

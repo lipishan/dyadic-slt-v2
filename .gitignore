@@ -9,3 +9,4 @@ archive/
 yolo11n-pose.pt
 third_party/
 plots/figures/
+runs/
