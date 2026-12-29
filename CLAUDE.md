@@ -56,7 +56,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 - 2026-12-29 **Attention to the first mention, corrected for turn length (user, 14:22: "we can try"; appendix).** A long
   turn holds more frames and so gets more attention even without any preference. `eval/analyses.py attention` now also
   prints chance = the turn's share of the remembered frames (from streams.csv), next to the old 1 / remembered turns.
-  CPU only, on the saved attn.jsonl. Do not use the old 0.098 in the paper before this result.
+  CPU only, on the saved attn.jsonl. **Result (user, 14:31):** 0.098 -> 0.006 [-0.011, 0.023]: no preference for the
+  first-mention turn beyond its length (same turn +0.108, 1 turn ago +0.089, 2-3 -0.024, 4-7 -0.050, 8+ -0.040: attention
+  goes to the most recent turns). Left out of the paper, as agreed beforehand; the 0.098 is not used.
 - 2026-12-29 **Seeds on the main model (user, 11:23; run 11).** Seeds 2 and 3 of the main model config
   `dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen` (the 1.959 run), unchanged, both starting from seed 1's 2a
   checkpoint (only seed 1 of 2a exists). New `train.py --init_seed N`: {seed} in init_from uses N (saved as init_seed in
