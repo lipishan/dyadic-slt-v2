@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 import numpy as np
 import pandas as pd
@@ -49,12 +50,15 @@ def bleurt_scores(eval_dir, ids, hyps, refs, hyp_col, batch=32, checkpoint="luca
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     tok = BleurtTokenizer.from_pretrained(checkpoint)
     model = BleurtForSequenceClassification.from_pretrained(checkpoint).to(dev).eval()
-    out = []
+    out, t0 = [], time.time()
     with torch.no_grad():
         for i in range(0, len(hyps), batch):
             t = tok(refs[i:i + batch], hyps[i:i + batch], padding="longest", truncation=True, max_length=512,
                     return_tensors="pt").to(dev)
             out += model(**t).logits.flatten().float().cpu().tolist()
+            done, el = min(i + batch, len(hyps)), time.time() - t0
+            print(f"  BLEURT ({dev}) [{done}/{len(hyps)}] {el / 60:.1f} min so far, about "
+                  f"{el / done * (len(hyps) - done) / 60:.1f} min left", file=sys.stderr, flush=True)
     pd.DataFrame(dict(id=ids, bleurt=out)).to_csv(cache, index=False)
     return np.array(out)
 
