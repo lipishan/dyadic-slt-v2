@@ -53,6 +53,21 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     plan. Give opinions or suggestions ONLY when the user asks for them.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-29 **Result: OpenASL test (groups 4 + 5, all ok; user 11:18).** 962 sentences, 452 videos, `openasl_main_qwen`
+  vs `openasl_nomem_qwen` (B-A [95% CI over videos], P(B better)): BLEU-1 52.97/52.69 -0.28 [-1.06,+0.78]; BLEU-4
+  26.00/26.16 +0.16 [-0.74,+1.15] 0.66; chrF 49.54/50.39 +0.85 [+0.23,+1.52] 1.00; ROUGE-L 49.12/49.59 +0.47 [-0.39,+1.24]
+  0.86; BLEURT 0.65/0.66 +0.01 [-0.00,+0.01] 0.97; NLL/word 2.36/2.27 -0.09 [-0.10,-0.07]. Same model memory on vs off,
+  gain per word: dialogue 0.069 [0.055,0.083] vs monologue 0.054 [0.043,0.068] (intervals overlap; no test of the
+  difference). OpenASL CXMI 0.042 per token; another video's memory worse by 0.070 [0.060,0.080] (dyadic 0.101); by
+  earlier sentences 0: -0.001, 1-3: 0.051, 4-10: 0.038, 11+: 0.043. Needed words (561 targets, 1,541 of 16,078 tokens):
+  older_gap +0.030 [+0.010,+0.053] (dyadic +0.121), swap +0.048 (dyadic +0.156); other words +0.004. Mentions: 1st 0.033,
+  2nd 0.149, 3rd+ 0.270 (dyadic 0.019 / 0.260 / 0.343); regression mention index +0.158 [+0.122,+0.196] (dyadic +0.230);
+  names 2nd 0.275, 3rd+ 0.594. Shuffled order: gain 0.054 -> 0.044 (-0.010 [-0.016,-0.005]); markers kept with positions
+  -0.008 [-0.014,-0.004]. Persistent attention again (296 valid targets, 0 skipped): persistent tokens get 0.422 of the
+  target words' attention, almost all of it on position 0 (0.421); without persistent tokens position 0 (the first
+  memory position) takes the same share (0.413) and memory rises 0.159 -> 0.562. Titans surprise (660 earlier test turns):
+  Spearman with repeated-content share +0.161, with seconds per word +0.129 (no intervals); mostly-repeated turns 1.262
+  [1.157,1.341] vs mostly-first 1.157 [1.071,1.220].
 - 2026-12-28 **Next (user, 15:50): finish OpenASL, then all dyadic leftovers except seeds 2-3 (run 11: decided after).**
   Built in `eval/run_steps.py`: group 4 = OpenASL test (9.3-9.6: eval of memory run with per-word scores, eval of no-
   memory run, metrics, gains dialogue vs monologue, cxmi, needed words, mentions, both shuffles); group 5 = persistent-
