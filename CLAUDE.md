@@ -51,6 +51,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
 20. **Do exactly what the user says, nothing more (user, 2026-12-20, after an unapproved compressor change cost runs):**
     build and run exactly what the user specified. No own changes, additions or "improvements" to a method, design or
     plan. Give opinions or suggestions ONLY when the user asks for them.
+21. **Everything that is run is recorded in a log file** (user, 2026-12-29): every script that prints results saves its
+    output by itself (`eval/runlog.py`: `logged(main)` -> `runs/logs/<date>_<time>_<script>.txt` with the command, the
+    code version and everything printed). Every new script must use it.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
 - 2026-12-29 **Where each experiment goes in the paper (user, 14:49; numbers = the list of 30 experiments):** MAIN: 1 THREAD vs

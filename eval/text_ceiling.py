@@ -140,4 +140,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    from runlog import logged              # saves everything printed in runs/logs/
+    logged(main)
