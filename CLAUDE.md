@@ -59,6 +59,8 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Persistent-token control (user, 12:51):** only `dyadic_nomem_persistent_qwen` is run (memory check, training,
+  test); `dyadic_nohistory_samebatches_qwen` is not run.
 - 2026-12-30 **Both reruns done (user, 12:48).** Gain/word for words mentioned only in earlier turns: all 0.292 [0.221, 0.362],
   names 0.980 [0.637, 1.323], content 0.174 [0.140, 0.205]; regression without same-turn repeats 0.220 [0.160, 0.297]. Text
   memory: 22.79% repeated = 0.11 also in the reference + 22.69 not (video + text 7.30 = 0.10 + 7.20; without the 8 run-on
