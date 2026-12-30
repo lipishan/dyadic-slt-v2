@@ -59,6 +59,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Results of the reruns (user, 12:32).** Names corrected, gain/word 1st / 2nd / 3rd+: SignDyad 0.064 / 1.075 / 0.969,
+  content 0.014 / 0.156 / 0.203; OpenASL names 0.007 / 0.285 / 0.614. Word recovery, names: +0.2 / +9.9 [4.2, 16.0] / +8.3
+  [1.6, 14.0]; content +0.0 / +1.8 [-0.6, 4.1] / +3.3 [0.6, 5.9]. Masking with the SAME turns: none 0.069, face 0.099, body
+  0.135, hands 0.243 (picked again: 0.097 / 0.131 / 0.219; only hands differs, -0.024 [-0.036, -0.013]). Text memory: 22.8% of
+  its 4-word sequences repeat its own earlier translations (THREAD 1.1, reference 0.3), 120 words per 100; BLEU-4 vs THREAD by
+  earlier turns 0: 31.05/30.46, 1-3: 13.91/14.93, 4-10: 13.98/16.50, 11+: 11.73/15.58. Titans test: BLEU-4 16.32, chrF 43.00,
+  ROUGE-L 38.62, BLEURT 0.519, NLL/word 2.871 (vs THREAD BLEU-4 -0.43 [-0.77, -0.04]).
 - 2026-12-30 **Paper: only numbers that are used (user, 12:29).** 8 pages, not a report: no annotated-but-unused counts. The 740
   / 484 are not in the paper; usable segments are train 2,239 / valid 317 / test 730 (3,286). Evaluation text = 496 test
   outputs and NLL for segments up to 60 s, no chain of counts. Same rule for every section.
