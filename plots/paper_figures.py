@@ -76,7 +76,7 @@ def mentions(runs):
     p = os.path.join(runs, "after_ablations", "2.mentions.txt")
     keys, labels = ["1st mention", "2nd mention", "3rd+ mention"], ["First", "Second", "Third or later"]
     fig, ax = plt.subplots(figsize=(COLUMN, 1.95))
-    for k, (name, title, color) in enumerate((("Content words", "(content words)", BLUE), ("Names", "(name words)", ORANGE))):
+    for k, (name, title, color) in enumerate((("Content words", "(content words, corrected)", BLUE), ("Names", "(names, corrected)", ORANGE))):
         t = read_table(p, title)
         rows = [t[x] for x in keys]
         ax.bar([i + (k - 0.5) * 0.36 for i in range(3)], [r[0] for r in rows], 0.33, color=color, label=name,
