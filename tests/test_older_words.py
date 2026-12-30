@@ -35,7 +35,7 @@ def test_gaps_are_positive_when_the_removed_memory_helps():
     assert abs(r["needed"]["nearest_gap"]["diff"]) < 1e-9 and r["needed"]["older_gap"]["conversations"] == 2
 
 
-def test_older_words_runs_end_to_end(tmp_path, monkeypatch):
+def test_older_words_runs_end_to_end(tmp_path):
     import json
     import pytest
     pytest.importorskip("torch")
@@ -54,13 +54,6 @@ def test_older_words_runs_end_to_end(tmp_path, monkeypatch):
     assert set(g["all"]["nll"]) == {"own", "drop", "swap", "none"} and g["all"]["targets"] == r["targets"]
     assert g["all"]["tokens"] == g["other"]["tokens"] + g["needed"]["tokens"]
     assert g["all"]["older_gap"]["lo"] <= g["all"]["older_gap"]["hi"]
-    # --whole_turns: only the segments of the main table's turns are scored
-    from eval import whole_turns
-    ids = [json.loads(x)["id"] for x in open(f"{root}/lists/valid.jsonl")][1::2]
-    monkeypatch.setattr(whole_turns, "whole_turn_ids", lambda d, data: set(ids))
-    main(["--run", f"{root}/runs/m_s1", "--split", "valid", "--out", out + "2", "--whole_turns", "x"])
-    r2 = json.load(open(out + "2"))
-    assert 0 < r2["targets"] < r["targets"]
 
 
 def test_older_words_needed_words_use_only_the_history_the_model_sees(tmp_path, monkeypatch):

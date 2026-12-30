@@ -139,9 +139,6 @@ def main(argv=None):
     ap.add_argument("--rare_max", type=int, default=3)
     ap.add_argument("--nll_max_seconds", type=float, default=60.0)
     ap.add_argument("--max_tokens", type=int, default=None, help="scoring batch budget (default: the run's)")
-    ap.add_argument("--whole_turns", metavar="EVAL_DIR", default=None, help="only the segments of the turns scored in "
-                    "the main table (eval_test of the main model)")
-    ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv", help="with --whole_turns: the turns of the data")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
@@ -161,10 +158,6 @@ def main(argv=None):
                          f"turns; use --raw {mem.get('raw_turns')} and --k <= {mem.get('retrieve_k')} so every variant's "
                          f"turns are all kept")
     var = variants(items, feats, smean, a.raw, a.k, a.method, a.window, a.seed, own=own)
-    if a.whole_turns:                                      # after the draws above, so every segment keeps its random turns
-        from eval.whole_turns import whole_turn_ids
-        keep = whole_turn_ids(a.whole_turns, a.dataset)
-        var = {k: [it for it in v if it["id"] in keep] for k, v in var.items()}
     ids = [r["id"] for r in var["nearest"]]
     print(f"{len(ids)} targets with more than {a.k} older turns are scored {len(var)} ways ({a.method}"
           f"{'; + own: the run picks its own older turns, true markers' if own else ''})", flush=True)

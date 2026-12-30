@@ -59,12 +59,6 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
-- 2026-12-30 **One uniform test set for every result (user, 13:43).** All segment-level analyses (memory gain, mentions, retrieval,
-  hidden streams, history length, annotation reliability) use exactly the turns of the main table: 444 turns = 656 segments
-  (the 676 is no longer used). `--whole_turns EVAL_DIR` (`eval/whole_turns.py`), `run_steps.py --group 7`; figures read the
-  7.* outputs. THREAD NLL/word 2.845 everywhere. Already computed here: gain both signers 0.070 [0.055, 0.084], unrelated
-  -0.061 [-0.073, -0.047]; word recovery 1st / 2nd / 3rd+: all 0.0 / +2.4 / +4.3, names +0.4 / +8.6 / +9.1, names only in
-  earlier turns 33.3 -> 42.8 (+9.5 [3.9, 14.3], n 432). BLEU etc. stay on the 496 outputs. OpenASL unchanged (sentences).
 - 2026-12-30 **Result: no history + persistent tokens (user, 13:22), test:** BLEU-1..4 49.47 / 32.60 / 22.68 / 16.39, chrF 43.61,
   ROUGE-L 39.16, BLEURT 0.517, NLL/word 2.910; vs THREAD BLEU-4 -0.36 [-0.71, +0.01], BLEURT -0.007 [-0.011, -0.003],
   NLL/word +0.065 [+0.046, +0.085]. NLL/word: no memory 2.920, persistent only 2.910, history only 2.878, both 2.845.

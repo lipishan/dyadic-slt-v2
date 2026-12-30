@@ -34,7 +34,7 @@ def test_variants_score_the_same_targets_with_the_same_entry_count():
     assert [h["units"][0] for h in v["recency"][0]["history"]] == ["n1", "n2", "o1", "o2"]
 
 
-def test_retrieval_eval_runs_end_to_end(tmp_path, monkeypatch):
+def test_retrieval_eval_runs_end_to_end(tmp_path):
     pytest.importorskip("torch")
     pytest.importorskip("transformers")
     from helpers_pipeline import load_train, make_data, write_config
@@ -49,14 +49,6 @@ def test_retrieval_eval_runs_end_to_end(tmp_path, monkeypatch):
     assert r["all"]["targets"] > 0 and set(r["all"]["nll"]) == {"nearest", "recency", "retrieved", "random"}
     assert r["all"]["retrieved_minus_recency"]["lo"] <= r["all"]["retrieved_minus_recency"]["hi"]
     assert r["needed_words"]["tokenisation_mismatch_skipped"] == 0 and {"any", "rare"} <= set(r["needed_words"])
-    # --whole_turns: only the segments of the main table's turns are scored
-    from eval import whole_turns
-    ids = [json.loads(x)["id"] for x in open(f"{root}/lists/valid.jsonl")][1::2]
-    monkeypatch.setattr(whole_turns, "whole_turn_ids", lambda d, data: set(ids))
-    main(["--run", f"{root}/runs/m_s1", "--split", "valid", "--features", f"{root}/shubert/features.csv",
-          "--raw", "2", "--k", "1", "--out", out + "2", "--whole_turns", "x"])
-    r2 = json.load(open(out + "2"))
-    assert 0 < r2["all"]["targets"] < r["all"]["targets"]
 
 
 def test_needed_word_tokens_are_found_and_scored():

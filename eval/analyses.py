@@ -133,7 +133,6 @@ def show(title, rows):
 def cmd_cxmi(a):
     import pandas as pd
     frames = [pd.read_csv(os.path.join(d, "units.csv")) for d in a.eval]
-    frames = [f[f["id"].map(kept)] for f in frames]
     out = {}
     for name, col, what in (("CXMI (no memory - real)", "logp_nomem", "memory"),
                             ("content gain (swapped - real)", "logp_swapmem", "memory"),
@@ -157,23 +156,14 @@ def cmd_cxmi(a):
 
 
 # ---------------------------------------------------------------------------------------------------------- gains
-KEEP = None          # --whole_turns: ids of the segments of the main table's turns (main() sets it); None = all segments
-
-
-def kept(uid):
-    return KEEP is None or uid in KEEP
-
-
 def load_gains(eval_dir):
-    """DIR or DIR@swapmem (the memory of another conversation in place of the real one). units.csv -> {id: (video, nll_real, nll_nomem, words)}: summed NLL with and without memory, reference words
+    """units.csv -> {id: (video, nll_real, nll_nomem, words)}: summed NLL with and without memory, reference words
     (whitespace words, as metrics.py's NLL/word). Targets without both likelihoods are left out."""
     out = {}
-    eval_dir, _, which = eval_dir.partition("@")
-    col = f"logp_{which}" if which else "logp"
     for r in csv.DictReader(open(os.path.join(eval_dir, "units.csv"), encoding="utf-8")):
-        if r[col] == "" or r.get("logp_nomem", "") == "" or not kept(r["id"]):
+        if r["logp"] == "" or r.get("logp_nomem", "") == "":
             continue
-        out[r["id"]] = (r["video"], -float(r[col]), -float(r["logp_nomem"]), max(len(r["ref"].split()), 1))
+        out[r["id"]] = (r["video"], -float(r["logp"]), -float(r["logp_nomem"]), max(len(r["ref"].split()), 1))
     return out
 
 
@@ -281,8 +271,6 @@ def cmd_pcxmi(a):
             rec = json.loads(line)
             if a.vs not in rec:
                 raise SystemExit("tokens.jsonl has no memory comparisons: was the run a memory model?")
-            if not kept(rec["id"]):
-                continue
             ment = earlier_mentions(items[rec["id"]], units)
             for (w, _, _, initial), g in word_gains(rec, a.vs):
                 for grp in classify(w, initial, ment, names):
@@ -423,8 +411,6 @@ def cmd_mentions(a):
             rec = json.loads(line)
             if "lp_nomem" not in rec:
                 raise SystemExit("tokens.jsonl has no memory comparison: score a memory model with evaluate.py --tokens")
-            if not kept(rec["id"]):
-                continue
             item = items[rec["id"]]
             counts, places = earlier_counts(item, units), earlier_places(item, units)
             turn = len(item.get("history", []))
@@ -835,10 +821,6 @@ def main(argv=None):
     ap.add_argument("--sheet", help="tags: the filled check sheet (your yes / no for the three visual tags)")
     ap.add_argument("--baseline", help="mentions: eval dir of the no-memory model on the same targets (term recall)")
     ap.add_argument("--n", type=int, default=1000, help="bootstrap samples")
-    ap.add_argument("--whole_turns", metavar="EVAL_DIR", default=None,
-                    help="cxmi, pcxmi, gains, mentions, tags, kinematics: only the segments of "
-                    "the turns scored in the main table (eval_test of the main model)")
-    ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv", help="with --whole_turns: the turns of the data")
     ap.add_argument("--eval", nargs="+", required=True)
     ap.add_argument("--units")
     ap.add_argument("--frames", default=None, help="attention: streams.csv with frame counts (default: the run's)")
@@ -846,14 +828,6 @@ def main(argv=None):
     ap.add_argument("--vs", default="lp_nomem", choices=["lp_nomem", "lp_swapmem"], help="pcxmi: compare against")
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])
     a = ap.parse_args(argv)
-    global KEEP
-    KEEP = None
-    if a.whole_turns:
-        if a.what in ("attention", "surprise", "picks"):
-            raise SystemExit(f"--whole_turns is not used by {a.what}")
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-        from eval.whole_turns import whole_turn_ids
-        KEEP = whole_turn_ids(a.whole_turns, a.dataset)
     return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise,
                 gains=cmd_gains, mentions=cmd_mentions, tags=cmd_tags, kinematics=cmd_kinematics, picks=cmd_picks)[a.what](a)
 

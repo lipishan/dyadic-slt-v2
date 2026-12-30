@@ -1,13 +1,13 @@
 """Figures of the paper (user, 2026-12-29), drawn from the saved results; no numbers are typed in here and no GPU is used.
 
   mentions              main paper: memory gain at the 1st / 2nd / 3rd+ mention, content words and names
-                        (runs/after_ablations/7.mentions.txt)
+                        (runs/after_ablations/2.mentions.txt)
   mention_recovery      main paper, two panels: (a) memory gain and (b) gain in word recovery at the 1st / 2nd / 3rd+
                         mention, content words and names, "Deaf" and ordinary words not counted as names
-                        (runs/after_ablations/7.mentions.txt, made after 2026-12-30)
+                        (runs/after_ablations/2.mentions.txt, made after 2026-12-30)
   masked_streams        main paper: memory gain when the face, body or hands of the current segment are hidden
-                        (runs/after_ablations/7.gains_hide.txt)
-  history_length        appendix: memory gain by number of earlier turns (runs/after_ablations/7.cxmi.txt)
+                        (runs/after_ablations/6.gains_hide_same.txt)
+  history_length        appendix: memory gain by number of earlier turns (runs/after_ablations/1.cxmi.txt)
   memory_size           appendix: development NLL by number of recent / retrieved turns (log.jsonl of the 6 runs)
   persistent_attention  appendix: where the generated words look, per decoder layer, with and without persistent
                         memory (persistent_attention_best_valid.json of the 2 runs; segments with memory only)
@@ -73,7 +73,7 @@ def best_nll(runs, name):
 
 
 def mentions(runs):
-    p = os.path.join(runs, "after_ablations", "7.mentions.txt")
+    p = os.path.join(runs, "after_ablations", "2.mentions.txt")
     keys, labels = ["1st mention", "2nd mention", "3rd+ mention"], ["First", "Second", "Third or later"]
     fig, ax = plt.subplots(figsize=(COLUMN, 1.95))
     for k, (name, title, color) in enumerate((("Content words", "(content words, corrected)", BLUE), ("Names", "(names, corrected)", ORANGE))):
@@ -91,7 +91,7 @@ def mentions(runs):
 
 
 def mention_recovery(runs):
-    p = os.path.join(runs, "after_ablations", "7.mentions.txt")
+    p = os.path.join(runs, "after_ablations", "2.mentions.txt")
     keys, labels = ["1st mention", "2nd mention", "3rd+ mention"], ["First", "Second", "Third or later"]
     fig, axes = plt.subplots(1, 2, figsize=(PAGE, 1.95))
     panels = [("memory gain per word by mention number", "Memory gain (nats per word)", "(a) Reference likelihood"),
@@ -115,7 +115,7 @@ def mention_recovery(runs):
 
 
 def masked_streams(runs):
-    p, t = os.path.join(runs, "after_ablations", "7.gains_hide.txt"), {}
+    p, t = os.path.join(runs, "after_ablations", "6.gains_hide_same.txt"), {}
     for line in open(p, encoding="utf-8"):                    # name, segments, NLL with, NLL without, gain [low, high]
         m = re.match(r"(\w+)\s+\d+\s+[\d.]+\s+[\d.]+\s+(-?[\d.]+)\s+\[(-?[\d.]+), (-?[\d.]+)\]", line)
         if m:
@@ -132,7 +132,7 @@ def masked_streams(runs):
 
 
 def history_length(runs):
-    t = read_table(os.path.join(runs, "after_ablations", "7.cxmi.txt"), "CXMI (no memory - real)")
+    t = read_table(os.path.join(runs, "after_ablations", "1.cxmi.txt"), "CXMI (no memory - real)")
     keys = ["0", "1-3", "4-10", "11+"]
     rows = [t[f"earlier turns {k}"] for k in keys]
     fig, ax = plt.subplots(figsize=(COLUMN, 1.8))
