@@ -56,6 +56,26 @@ def copied(d, col):
     return 100 * hit / max(tot, 1)
 
 
+def copy_split(d):
+    """the generated 4-word sequences (every occurrence) that already occur in the model's own earlier outputs, split by
+    whether the current reference also has them: % of all generated 4-word sequences (copied, in reference, not in it);
+    then the reference's own rate: its 4-word sequences that already occur in the REFERENCES of earlier turns"""
+    n = good = bad = rn = rhit = 0
+    for _, g in d.groupby("video", sort=False):
+        seen, seen_ref = set(), set()
+        for r in g.itertuples():
+            h, ref = grams(r.hyp), grams(r.ref)
+            own = set(ref)
+            n, rn = n + len(h), rn + len(ref)
+            good += sum(y in seen and y in own for y in h)
+            bad += sum(y in seen and y not in own for y in h)
+            rhit += sum(y in seen_ref for y in ref)
+            seen |= set(h)
+            seen_ref |= own
+    n, rn = max(n, 1), max(rn, 1)
+    return 100 * (good + bad) / n, 100 * good / n, 100 * bad / n, 100 * rhit / rn
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("runs", nargs="+", help="NAME=RUN")
@@ -78,6 +98,12 @@ def main(argv=None):
         inside = 100 * sum(len(x) - len(set(x)) for x in g) / max(sum(map(len, g)), 1)
         print(f"{n:22s}{loops[n].sum():14d}{d['hyp'][loops[n]].str.split().str.len().sum():13d}{inside:19.1f}"
               f"{copied(d, 'hyp'):23.1f}{copied(d, 'ref'):15.1f}")
+    print("\n2b. copied 4-word sequences: also in the current reference or not (% of all generated; run-on turns kept / left out)")
+    print(f"{'':22s}{'copied':>8s}{'in reference':>14s}{'not in it':>11s}   |{'copied':>8s}{'in reference':>14s}{'not in it':>11s}")
+    for n, d in D.items():
+        x, y = copy_split(d), copy_split(d[~loops[n]])
+        print(f"{n:22s}{x[0]:8.2f}{x[1]:14.2f}{x[2]:11.2f}   |{y[0]:8.2f}{y[1]:14.2f}{y[2]:11.2f}")
+    print(f"references themselves: {copy_split(first)[3]:.2f}% of their 4-word sequences already occur in the references of earlier turns")
     any_loop = pd.concat(loops, axis=1).any(axis=1)
     rows = [("all turns", first.index == first.index), ("without run-on turns (of any model)", ~any_loop.to_numpy()),
             ("turns that have an NLL", first["has_nll"].to_numpy()), ("turns without an NLL (longer)", ~first["has_nll"].to_numpy())]

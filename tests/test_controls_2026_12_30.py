@@ -136,3 +136,16 @@ def test_output_checks(tmp_path, capsys):
     lines = [l for l in out.splitlines() if l.startswith("loops")]
     assert lines[0].split()[-1] == "1" and lines[1].split()[1:3] == ["1", "24"]
     assert o.copied(o.load(str(tmp_path / "good")), "hyp") == pytest.approx(100 / 3)
+
+
+def test_copy_split_separates_what_the_reference_also_repeats():
+    import pandas as pd
+    from eval.output_checks import copy_split
+    d = pd.DataFrame(dict(video=["a", "a", "b"], hyp=["i like the red car", "i like the red bus", "i like the red car"],
+                          ref=["i like the red car", "we like the red bus", "x y z w"]))
+    # turn 2 repeats 'i like the red' from turn 1 and its reference does not; 'like the red bus' is new; video b starts fresh
+    c, good, bad, refs = copy_split(d)
+    assert (round(c, 2), good, round(bad, 2), refs) == (16.67, 0, 16.67, 0)
+    d.loc[1, "ref"] = "i like the red bus"
+    c, good, bad, refs = copy_split(d)
+    assert round(good, 2) == 16.67 and bad == 0 and round(refs, 2) == 20.0
