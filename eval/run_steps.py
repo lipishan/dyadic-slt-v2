@@ -10,6 +10,7 @@ also saved in runs/after_ablations/<step>.txt. A finished step is skipped next t
     python eval/run_steps.py --group 1 2 3                # all, in order
     python eval/run_steps.py --group 4                    # OpenASL test evaluation (tracker 9.3-9.6, 2026-12-28)
     python eval/run_steps.py --group 5                    # dyadic leftovers: persistent attention again, Titans surprise
+    python eval/run_steps.py --group 7                    # all segment-level results on the main table's turns
     python eval/run_steps.py --only 1.self 1.partner      # some steps only
 
 Length groups (5.7, user 2026-12-26 option B): 1-5 / 6-15 / 16-30 / 31+ reference words (--length_cuts 5 15 30).
@@ -178,6 +179,34 @@ def steps(a):
             "--eval", f"same_turns={E}_hide-{st}_same-turns", f"picked_again={E}_hide-{st}"])
     add(6, "6.picks", "how often hiding a stream changes the retrieved turns", an + ["picks", "--eval", T, f"{E}_hide-face",
         f"{E}_hide-body", f"{E}_hide-hands"])
+
+    # ------- 7: every segment-level result of the paper on the SAME turns as the main table (user 2026-12-30 13:43)
+    W = ["--whole_turns", E]
+    R = lambda name: os.path.join(a.results, name)
+    add(7, "7.gains_history", "memory gain by history given at test: all, another conversation, shuffled, own, partner",
+        an + ["gains", "--eval", f"both_signers={E}", f"unrelated={E}@swapmem", f"shuffled={E}_shuffle-order",
+              f"shuffled_markers={E}_shuffle-order-markers", f"current_signer={E}_mem-self", f"partner={E}_mem-partner"] + W)
+    add(7, "7.mentions", "gain and word recovery by mention number and place, regression",
+        an + ["mentions", "--eval", T, "--baseline", f"{N}/eval_test"] + W)
+    add(7, "7.older_words", "words found only in older turns: gain of the retrieved turns (GPU)",
+        [PY, "eval/older_words.py", "--run", M, "--split", "test", "--out", R("older_words_test_whole_turns.json")] + W,
+        done=R("older_words_test_whole_turns.json"))
+    add(7, "7.retrieval_eval", "retrieved vs next most recent vs random older turns (GPU)",
+        [PY, "eval/retrieval_eval.py", "--run", M, "--split", "test", "--out",
+         R("retrieval_eval_test_whole_turns.json")] + W, done=R("retrieval_eval_test_whole_turns.json"))
+    add(7, "7.gains_hide", "memory gain with the face, body or hands hidden, same remembered turns", an + ["gains", "--eval",
+        f"all_streams={E}", f"no_face={E}_hide-face_same-turns", f"no_body={E}_hide-body_same-turns",
+        f"no_hands={E}_hide-hands_same-turns"] + W)
+    add(7, "7.cxmi", "memory gain by number of earlier turns, wrong video", an + ["cxmi", "--eval", E] + W)
+    add(7, "7.pcxmi", "memory gain per word group", an + ["pcxmi", "--eval", T] + W)
+    add(7, "7.kinematics", "memory gain vs signing movement", an + ["kinematics", "--eval", E, "--kin", kin] + W)
+    add(7, "7.tags", "memory gain with vs without each tag", an + ["tags", "--eval", E, "--tags", tags] + W)
+    lw = R("labels_test_whole_turns.csv")
+    add(7, "7.labels", "annotation labels + which segments belong to the main table's turns",
+        [PY, "eval/whole_turns.py", "--eval", E, "--labels", labels, "--out", lw])
+    for sid, c in (("7.confirmed", "confirmed"), ("7.history_clean", "history_clean")):
+        add(7, sid, f"annotation reliability, {c}: no memory vs memory (use the NLL rows)", [PY, "eval/metrics.py", "--a",
+            f"{N}/eval_test", "--b", E, "--tags", lw, "--where", f"whole_turn == 1 and {c} == 1"])
     return s
 
 
@@ -206,7 +235,7 @@ def run(st, results):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--group", type=int, nargs="+", default=[], choices=[1, 2, 3, 4, 5, 6])
+    ap.add_argument("--group", type=int, nargs="+", default=[], choices=[1, 2, 3, 4, 5, 6, 7])
     ap.add_argument("--only", nargs="+", default=[])
     ap.add_argument("--redo", nargs="+", default=[], help="run these steps again even if done")
     ap.add_argument("--list", action="store_true")
@@ -234,7 +263,7 @@ def main(argv=None):
             print(f"[{'done' if is_done(st, a.results) else '    '}] {st['id']:30s} {st['what']}")
         return
     if not a.group and not a.only:
-        raise SystemExit("choose --group 1 2 3 4 5 6 and/or --only STEP (see --list)")
+        raise SystemExit("choose --group 1 2 3 4 5 6 7 and/or --only STEP (see --list)")
     chosen = [st for st in plan if st["group"] in a.group or st["id"] in a.only]
     unknown = set(a.only + a.redo) - {st["id"] for st in plan}
     if unknown:

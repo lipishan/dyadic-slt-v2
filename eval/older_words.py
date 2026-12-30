@@ -93,6 +93,9 @@ def main(argv=None):
     ap.add_argument("--ckpt", default="best")
     ap.add_argument("--split", default="valid", choices=["train", "valid", "test"])
     ap.add_argument("--max_seconds", type=float, default=60.0, help="targets longer than this are left out")
+    ap.add_argument("--whole_turns", metavar="EVAL_DIR", default=None, help="only the segments of the turns scored in "
+                    "the main table (eval_test of the main model)")
+    ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv", help="with --whole_turns: the turns of the data")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
@@ -114,6 +117,11 @@ def main(argv=None):
     items = [it for it in items if has_older(it, raw)]
     var = dict(own=items, drop=[drop_older(it, raw) for it in items], swap=swap_older(items, raw, a.seed),
                none=[dict(it, history=[]) for it in items])
+    if a.whole_turns:                                      # after the draws above, so every segment keeps its random turns
+        from eval.whole_turns import whole_turn_ids
+        keep = whole_turn_ids(a.whole_turns, a.dataset)
+        var = {k: [it for it in v if it["id"] in keep] for k, v in var.items()}
+        items = var["own"]
     print(f"{a.split}: {len(items)} targets with older turns (raw {raw}), scored 4 ways", flush=True)
     batch = dict(max_tokens=d["max_tokens"])
     tok, ids_of = {}, {}
