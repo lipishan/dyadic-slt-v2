@@ -59,6 +59,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Paper: only numbers that are used (user, 12:29).** 8 pages, not a report: no annotated-but-unused counts. The 740
+  / 484 are not in the paper; usable segments are train 2,239 / valid 317 / test 730 (3,286). Evaluation text = 496 test
+  outputs and NLL for segments up to 60 s, no chain of counts. Same rule for every section.
 - 2026-12-30 **Six points of the user before the results section is final (11:55).** (1) Dataset section: test 740 segments /
   484 turns (the 484 include 2 turns with only context segments; a back-channel inside a turn is not its own turn). Scored:
   730 segments (4 hidden signing, 4 no usable crop, 2 empty features left out) = 480 turns, 496 outputs (16 back-channels
