@@ -360,6 +360,10 @@ PLACES = ("not mentioned before", "in 1 earlier turn", "in 2+ earlier turns", "e
           "same turn and earlier turns")
 
 
+# rows of the tables by place: "only in earlier turns" = the next two groups together (2026-12-30)
+PLACE_ROWS = [("not mentioned before", PLACES[:1]), ("only in earlier turns", PLACES[1:3])] + [(p, (p,)) for p in PLACES[1:]]
+
+
 def mention_bucket(m):
     return "1st mention" if m == 1 else "2nd mention" if m == 2 else "3rd+ mention"
 
@@ -444,9 +448,11 @@ def cmd_mentions(a):
         by = defaultdict(lambda: defaultdict(list))
         for r in recs:
             if keep(r):
-                by[r["place"]][r["video"]].append(r["gain"])
+                for b, group in PLACE_ROWS:
+                    if r["place"] in group:
+                        by[b][r["video"]].append(r["gain"])
         show(f"memory gain per word by place of the earlier mentions ({title}), nats (log-prob with - without memory)",
-             [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b in PLACES if by[b]])
+             [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b, _ in PLACE_ROWS if by[b]])
     # regression with conversation bootstrap
     vids = sorted({r["video"] for r in recs})
     byv = defaultdict(list)
@@ -506,8 +512,8 @@ def cmd_mentions(a):
         for title, keep in groups:
             print(f"\nword recovery by place of the earlier mentions ({title}): % of reference words in the translation")
             print(f"  {'group':34s} {'n':>6s} {'with - without':>14s}  95% CI")
-            for b in PLACES:
-                sel = [r for r in recs if keep(r) and r["place"] == b and r["hit_base"] is not None]
+            for b, group in PLACE_ROWS:
+                sel = [r for r in recs if keep(r) and r["place"] in group and r["hit_base"] is not None]
                 if sel:
                     by = defaultdict(list)
                     for r in sel:
