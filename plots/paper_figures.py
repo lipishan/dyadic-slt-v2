@@ -6,7 +6,7 @@
                         mention, content words and names, "Deaf" and ordinary words not counted as names
                         (runs/after_ablations/2.mentions.txt, made after 2026-12-30)
   masked_streams        main paper: memory gain when the face, body or hands of the current segment are hidden
-                        (runs/after_ablations/2.gains_hide.txt)
+                        (runs/after_ablations/6.gains_hide_same.txt)
   history_length        appendix: memory gain by number of earlier turns (runs/after_ablations/1.cxmi.txt)
   memory_size           appendix: development NLL by number of recent / retrieved turns (log.jsonl of the 6 runs)
   persistent_attention  appendix: where the generated words look, per decoder layer, with and without persistent
@@ -115,7 +115,7 @@ def mention_recovery(runs):
 
 
 def masked_streams(runs):
-    p, t = os.path.join(runs, "after_ablations", "2.gains_hide.txt"), {}
+    p, t = os.path.join(runs, "after_ablations", "6.gains_hide_same.txt"), {}
     for line in open(p, encoding="utf-8"):                    # name, segments, NLL with, NLL without, gain [low, high]
         m = re.match(r"(\w+)\s+\d+\s+[\d.]+\s+[\d.]+\s+(-?[\d.]+)\s+\[(-?[\d.]+), (-?[\d.]+)\]", line)
         if m:

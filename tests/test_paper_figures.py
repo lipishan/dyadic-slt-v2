@@ -37,7 +37,7 @@ def test_two_panel_figure_needs_the_new_tables_and_masked_streams_reads_the_gain
     d = tmp_path / "runs" / "after_ablations"
     d.mkdir(parents=True)
     (d / "2.mentions.txt").write_text(TEXT)
-    (d / "2.gains_hide.txt").write_text("""
+    (d / "6.gains_hide_same.txt").write_text("""
 system                       targets NLL/word mem   no mem     gain  95% CI (by conversation)
 all_streams                      676       2.8325   2.9018   0.0693  [0.0548, 0.0828]
 no_face                          676       3.0034   3.1004   0.0970  [0.0785, 0.1158]
