@@ -59,6 +59,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Result: no history + persistent tokens (user, 13:22), test:** BLEU-1..4 49.47 / 32.60 / 22.68 / 16.39, chrF 43.61,
+  ROUGE-L 39.16, BLEURT 0.517, NLL/word 2.910; vs THREAD BLEU-4 -0.36 [-0.71, +0.01], BLEURT -0.007 [-0.011, -0.003],
+  NLL/word +0.065 [+0.046, +0.085]. NLL/word: no memory 2.920, persistent only 2.910, history only 2.878, both 2.845.
 - 2026-12-30 **Persistent-token control (user, 12:51):** only `dyadic_nomem_persistent_qwen` is run (memory check, training,
   test); `dyadic_nohistory_samebatches_qwen` is not run.
 - 2026-12-30 **Both reruns done (user, 12:48).** Gain/word for words mentioned only in earlier turns: all 0.292 [0.221, 0.362],
