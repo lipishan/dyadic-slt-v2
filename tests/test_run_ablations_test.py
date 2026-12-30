@@ -47,6 +47,27 @@ def test_scores_done_models_reports_missing_ones_and_writes_the_table(tmp_path, 
         r.main(a + ["--only", "nonsense"])
 
 
+def test_a_run_without_translations_is_not_done_and_its_old_bleurt_is_dropped(tmp_path, monkeypatch):
+    from eval import run_ablations_test as r
+    d = tmp_path / "abl_summary_titans_qwen_s1"
+    fake_run(d, [""] * 4)
+    assert not r.evaluated(str(d))                                              # was scored as 0 on 2026-12-30
+    os.makedirs(d / "eval_test_turns")
+    (d / "eval_test_turns" / "bleurt_hyp.csv").write_text("id,bleurt\n")
+    calls = []
+    monkeypatch.setattr(r, "call", lambda c, cpu=False: calls.append(c[1]) or (1 if "join" in c[1] else 0))
+    r.process("summary_titans", str(d), None, "x")
+    assert calls[0] == "eval/evaluate.py" and not (d / "eval_test_turns" / "bleurt_hyp.csv").exists()
+
+
+def test_length_counts_words_and_run_on_outputs(tmp_path):
+    from eval import run_ablations_test as r
+    os.makedirs(tmp_path / "eval_test_turns")
+    pd.DataFrame(dict(id=["a", "b"], ref=["one two three four five"] * 2, hyp=["one two three four five", "a b c d " * 5])
+                 ).to_csv(tmp_path / "eval_test_turns" / "units.csv", index=False)
+    assert r.lengths(str(tmp_path)) == (250.0, 1)
+
+
 def test_the_video_text_folder_with_the_trained_model_is_used(tmp_path):
     from eval import run_ablations_test as r
     fs = next(m[3] for m in r.MODELS if m[0] == "video_text")

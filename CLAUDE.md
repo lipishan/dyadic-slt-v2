@@ -59,6 +59,19 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Result: all ablation models on TEST (user, 11:14; one output per turn, 496 turns; difference from THREAD
+  [95% CI over conversations]).** THREAD BLEU-4 16.75, chrF 43.66, ROUGE-L 38.70, BLEURT 0.524, NLL/word 2.845; no memory
+  16.30 / 43.28 / 38.10 / 0.510 / 2.920 (THREAD - no memory: BLEURT +0.014 [0.008, 0.021]). BLEU-4 and NLL/word:
+  text only 14.13 (-2.62 [-3.68, -1.29]), 2.814 (-0.031 [-0.050, -0.014], better); video + text 16.90, 2.850 (no clear
+  difference); four recent 16.66, 2.844 (none); no persistent 16.17 (-0.58 [-1.05, -0.09]), 2.878 (+0.033 [0.025, 0.041]);
+  own trained 16.30 (-0.45 [-0.88, -0.04]), 2.888; partner trained 16.11 (-0.63 [-1.25, -0.05]), 2.885; other
+  conversation in training 15.89 (-0.85 [-1.13, -0.56]), 2.885; 2 + 0 16.69, 2.865; 2 + 5 15.28, 2.862; 2 + 8 16.25, 2.846;
+  5 + 2 16.18, 2.873; 8 + 2 16.87, 2.848; 5 + 0 15.97, 2.860; fixed intervals 16.48, 2.854; compressed 15.00, 2.891; Mamba
+  16.84, 2.898; MTS 16.65, 2.872; GRU 16.16, 2.876; no signer 16.69, 2.846; dropout kept 16.39, 2.860; dropout recent 16.72,
+  2.851; frozen adapter 16.58, 2.858; + ranking 15.64, 2.902. Full table: runs/ablations_test/table.txt (server).
+  **Titans' 0.00 is not a result:** its eval_test came from an earlier NLL-only run without translations and the script took
+  it as done; fixed (such a run is now evaluated again). Also new in the table: output length and run-on outputs, because
+  several models drop in BLEU-1 but not in ROUGE-L / BLEURT.
 - 2026-12-29 **The ablation tables report the TEST set (user, 16:11).** Until now they held valid NLL only: Claude's
   choice, never approved by the user. `eval/run_ablations_test.py` runs every saved ablation model on test (no
   training): evaluate -> one output per turn -> same metrics as the main table, each vs THREAD; main-paper models first;

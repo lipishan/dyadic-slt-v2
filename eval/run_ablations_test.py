@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import Counter
 
 PY = sys.executable
 P = "dyadic_retrieval_raw2_"
@@ -82,13 +83,40 @@ def call(cmd, cpu=False):
 
 
 def evaluated(run):
-    return all(os.path.exists(os.path.join(run, "eval_test", f)) for f in ("units.csv", "summary.json"))
+    """test run finished AND it holds translations (an earlier run with --no_translate has empty ones: Titans, 2026-12-30)"""
+    u, s = (os.path.join(run, "eval_test", f) for f in ("units.csv", "summary.json"))
+    if not (os.path.exists(u) and os.path.exists(s)):
+        return False
+    return any(r["hyp"].strip() for r in csv.DictReader(open(u, encoding="utf-8")))
+
+
+def forget_scores(run):
+    """BLEURT scores saved for older translations of this run"""
+    for d in ("eval_test", "eval_test_turns"):
+        f = os.path.join(run, d, "bleurt_hyp.csv")
+        if os.path.exists(f):
+            os.remove(f)
+
+
+def lengths(run):
+    """turns: words written per 100 reference words, and turns with a run-on output (a 4-word sequence 4 or more times)"""
+    f = os.path.join(run, "eval_test_turns", "units.csv")
+    if not os.path.exists(f):
+        return None
+    hyp = ref = loops = 0
+    for r in csv.DictReader(open(f, encoding="utf-8")):
+        w = r["hyp"].lower().split()
+        grams = Counter(tuple(w[i:i + 4]) for i in range(len(w) - 3))
+        hyp, ref, loops = hyp + len(w), ref + len(r["ref"].split()), loops + (max(grams.values(), default=0) >= 4)
+    return 100 * hyp / max(ref, 1), loops
 
 
 def process(name, run, a, reference):
     """evaluate, join, score one model against THREAD -> None, or the step that failed"""
-    if not evaluated(run) and call([PY, "eval/evaluate.py", "--run", run, "--split", "test"]):
-        return "evaluate"
+    if not evaluated(run):
+        if call([PY, "eval/evaluate.py", "--run", run, "--split", "test"]):
+            return "evaluate"
+        forget_scores(run)
     if call([PY, "eval/join_turns.py", os.path.join(run, "eval_test")], cpu=True):
         return "join turns"
     out = os.path.join(a.out, f"{name}.json")
@@ -108,6 +136,8 @@ def table(a):
     base = load("segment_level")
     if base is None:
         return
+    folder = {n: find(a.runs, fs) for n, _, _, fs in MODELS}
+    folder.update(THREAD=os.path.join(a.runs, THREAD), segment_level=os.path.join(a.runs, NOMEM))
     rows = [("THREAD", "THREAD", {m: dict(score=x["a"]) for m, x in base.items()}),
             ("segment_level", "segment-level (no memory)", {m: dict(x, score=x["b"]) for m, x in base.items()})]
     for n, _, what, _ in MODELS:
@@ -118,6 +148,11 @@ def table(a):
     f = lambda c, v, s="": format(v, s + (".3f" if c in ("BLEURT", "NLL/word") else ".2f"))
     lines = ["Test set, one output per turn. Scores:", f"{'':52s}" + "".join(f"{c:>10s}" for c in cols)]
     lines += [f"{w[:51]:52s}" + "".join(f"{f(c, r[c]['score']):>10s}" for c in cols) for _, w, r in rows]
+    lines += ["", "Length of the outputs: words written per 100 reference words | turns with a run-on output (the same 4 "
+              "words 4 or more times)"]
+    for n, w, _ in rows:
+        x = lengths(folder[n]) if folder[n] else None
+        lines.append(f"{w[:51]:52s}" + (f"{x[0]:8.1f} | {x[1]:4d}" if x else "       -"))
     lines += ["", "Difference from THREAD [95% interval over conversations] (NLL/word: plus = worse than THREAD):"]
     for _, w, r in rows[1:]:
         lines.append(w)
