@@ -315,6 +315,16 @@ def mention_kind(word, initial, names):
     return "content"
 
 
+def corrected_kind(word, initial, names, lower):
+    """as mention_kind, but "Deaf" and ordinary words are not names (2026-12-30): a word inside a sentence is a name if
+    it has a capital and is not "Deaf"; a word that starts a sentence only if it is a signer's name that the
+    conversations never write in lower case (`lower`), so not "Right" from a label such as "person on the right"."""
+    kind, lw = mention_kind(word, False, set()), word.lower()
+    if kind == "name" and (lw == "deaf" or (initial and (lw not in names or lw in lower))):
+        return "content"
+    return kind
+
+
 def earlier_counts(item, units):
     """lemma -> number of EARLIER units of the conversation that contain it (all of the target's history, which
     follows the causality rule: only units that ended before the target starts)"""
@@ -361,6 +371,7 @@ def cmd_mentions(a):
                     for w, *_ in words(json.loads(l)["text"]):
                         freq[lemma(w)] += 1
         names = {w.lower() for u in units.values() for w in WORD.findall(u.get("signer", "")) if len(w) >= 3}
+        lower = {w for u in units.values() for w, *_ in words(u.get("text", "")) if w == w.lower()}
         hyps = {}
         for r in csv.DictReader(open(os.path.join(d, "units.csv"), encoding="utf-8")):
             hyps[r["id"]] = {lemma(w) for w, *_ in words(r.get("hyp", ""))}
@@ -380,7 +391,7 @@ def cmd_mentions(a):
                 if kind is None:
                     continue
                 lm = lemma(w)
-                recs.append(dict(video=rec["video"], kind=kind, m=1 + counts.get(lm, 0), turn=turn,
+                recs.append(dict(video=rec["video"], kind=kind, kind2=corrected_kind(w, initial, names, lower), m=1 + counts.get(lm, 0), turn=turn,
                                  logf=float(np.log1p(freq.get(lm, 0))), gain=g, hit=lm in hyps.get(rec["id"], set()),
                                  hit_base=(lm in base[rec["id"]]) if rec["id"] in base else None))
     if not recs:
@@ -393,6 +404,16 @@ def cmd_mentions(a):
         show(f"memory gain per word by mention number ({kind} words), nats (log-prob with - without memory)",
              [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b in
               ("1st mention", "2nd mention", "3rd+ mention") if by[b]])
+    buckets = ("1st mention", "2nd mention", "3rd+ mention")
+    groups = [("all words", lambda r: True), ("content words, corrected", lambda r: r["kind2"] == "content"),
+              ("names, corrected", lambda r: r["kind2"] == "name")]
+    for title, keep in groups[1:]:                                 # "Deaf" and ordinary words not counted as names
+        by = defaultdict(lambda: defaultdict(list))
+        for r in recs:
+            if keep(r):
+                by[mention_bucket(r["m"])][r["video"]].append(r["gain"])
+        show(f"memory gain per word by mention number ({title}), nats (log-prob with - without memory)",
+             [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b in buckets if by[b]])
     # regression with conversation bootstrap
     vids = sorted({r["video"] for r in recs})
     byv = defaultdict(list)
@@ -422,6 +443,18 @@ def cmd_mentions(a):
             if sel:
                 print(f"  {b:14s} n {len(sel):5d}  with memory {np.mean([r['hit'] for r in sel]):.3f}  "
                       f"without {np.mean([r['hit_base'] for r in sel]):.3f}")
+        for title, keep in groups:
+            print(f"\nword recovery by mention number ({title}): % of reference words found in the translation")
+            print(f"  {'group':34s} {'n':>6s} {'with - without':>14s}  95% CI")
+            for b in buckets:
+                sel = [r for r in recs if keep(r) and mention_bucket(r["m"]) == b and r["hit_base"] is not None]
+                if sel:
+                    by = defaultdict(list)
+                    for r in sel:
+                        by[r["video"]].append(100.0 * (float(r["hit"]) - float(r["hit_base"])))
+                    m, lo, hi = boot(by)
+                    print(f"  {b:34s} {len(sel):6d} {m:8.4f}  [{lo:.4f}, {hi:.4f}]  without "
+                          f"{100 * np.mean([r['hit_base'] for r in sel]):.1f}  with {100 * np.mean([r['hit'] for r in sel]):.1f}")
     return dict(coef=full.tolist(), n=len(recs))
 
 

@@ -2,6 +2,11 @@
 
   mentions              main paper: memory gain at the 1st / 2nd / 3rd+ mention, content words and names
                         (runs/after_ablations/2.mentions.txt)
+  mention_recovery      main paper, two panels: (a) memory gain and (b) gain in word recovery at the 1st / 2nd / 3rd+
+                        mention, content words and names, "Deaf" and ordinary words not counted as names
+                        (runs/after_ablations/2.mentions.txt, made after 2026-12-30)
+  masked_streams        main paper: memory gain when the face, body or hands of the current segment are hidden
+                        (runs/after_ablations/2.gains_hide.txt)
   history_length        appendix: memory gain by number of earlier turns (runs/after_ablations/1.cxmi.txt)
   memory_size           appendix: development NLL by number of recent / retrieved turns (log.jsonl of the 6 runs)
   persistent_attention  appendix: where the generated words look, per decoder layer, with and without persistent
@@ -85,6 +90,47 @@ def mentions(runs):
     return fig
 
 
+def mention_recovery(runs):
+    p = os.path.join(runs, "after_ablations", "2.mentions.txt")
+    keys, labels = ["1st mention", "2nd mention", "3rd+ mention"], ["First", "Second", "Third or later"]
+    fig, axes = plt.subplots(1, 2, figsize=(PAGE, 1.95))
+    panels = [("memory gain per word by mention number", "Memory gain (nats per word)", "(a) Reference likelihood"),
+              ("word recovery by mention number", "Gain in word recovery (points)", "(b) Generated translations")]
+    for ax, (table, ylabel, title) in zip(axes, panels):
+        for k, (name, group, color) in enumerate((("Content words", "content words, corrected", BLUE),
+                                                  ("Names", "names, corrected", ORANGE))):
+            t = read_table(p, f"{table} ({group})")
+            rows = [t[x] for x in keys]
+            ax.bar([i + (k - 0.5) * 0.36 for i in range(3)], [r[0] for r in rows], 0.33, color=color, label=name,
+                   yerr=errors(rows), error_kw=dict(ecolor=INK, elinewidth=0.8, capsize=2, capthick=0.8))
+        ax.axhline(0, color="#8a8a8a", linewidth=0.6)
+        ax.set_xticks(range(3), labels)
+        ax.tick_params(axis="x", length=0)
+        ax.set_xlabel("Mention in the conversation")
+        ax.set_ylabel(ylabel)
+        ax.set_title(title)
+    axes[0].legend(loc="upper left", handlelength=1, handleheight=0.9)
+    fig.subplots_adjust(wspace=0.25)
+    return fig
+
+
+def masked_streams(runs):
+    p, t = os.path.join(runs, "after_ablations", "2.gains_hide.txt"), {}
+    for line in open(p, encoding="utf-8"):                    # name, segments, NLL with, NLL without, gain [low, high]
+        m = re.match(r"(\w+)\s+\d+\s+[\d.]+\s+[\d.]+\s+(-?[\d.]+)\s+\[(-?[\d.]+), (-?[\d.]+)\]", line)
+        if m:
+            t[m.group(1)] = tuple(float(x) for x in m.groups()[1:])
+    rows = [t[k] for k in ("all_streams", "no_face", "no_body", "no_hands")]
+    fig, ax = plt.subplots(figsize=(COLUMN, 1.8))
+    ax.bar(range(4), [r[0] for r in rows], 0.5, color=BLUE, yerr=errors(rows),
+           error_kw=dict(ecolor=INK, elinewidth=0.8, capsize=2, capthick=0.8))
+    ax.set_xticks(range(4), ["None", "Face", "Body", "Hands"])
+    ax.tick_params(axis="x", length=0)
+    ax.set_xlabel("Masked stream of the current segment")
+    ax.set_ylabel("Memory gain (nats per word)")
+    return fig
+
+
 def history_length(runs):
     t = read_table(os.path.join(runs, "after_ablations", "1.cxmi.txt"), "CXMI (no memory - real)")
     keys = ["0", "1-3", "4-10", "11+"]
@@ -162,7 +208,8 @@ def persistent_training(runs):
     return fig
 
 
-FIGURES = dict(mentions=mentions, history_length=history_length, memory_size=memory_size,
+FIGURES = dict(mentions=mentions, mention_recovery=mention_recovery, masked_streams=masked_streams,
+               history_length=history_length, memory_size=memory_size,
                persistent_attention=persistent_attention, persistent_training=persistent_training)
 
 
@@ -180,6 +227,9 @@ def main(argv=None):
             fig = FIGURES[name](a.runs)
         except FileNotFoundError as e:
             print(f"  skipped, file not found: {e.filename}", flush=True)
+            continue
+        except ValueError as e:                               # the file was made before the table existed
+            print(f"  skipped, {e}: run the analysis again", flush=True)
             continue
         for ext in ("pdf", "png"):
             fig.savefig(os.path.join(a.out, f"{name}.{ext}"), dpi=300, bbox_inches="tight", pad_inches=0.02)

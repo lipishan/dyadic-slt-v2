@@ -59,6 +59,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Two-panel figure (user, 11:40: "can we do this?"):** (a) memory gain and (b) gain in word recovery by mention,
+  content words and names: `plots/paper_figures.py --only mention_recovery` (needs `2.mentions` run again, CPU). It uses the
+  CORRECTED names (`corrected_kind`: "Deaf" and ordinary words are content words); the old name tables are still printed, all
+  words and the regression do not change. Told to the user; whether the paper uses the corrected names: the user confirms.
+  Also `masked_streams` (the user's Figure 4). Proposed, not built: a figure for long-distance retrieval (Table 7).
 - 2026-12-30 **Paper wording: the baseline is "no memory", never "segment-level" (user, 11:23).** Few turns have several
   segments, and "segment-level" suggests a discourse-level claim the paper does not make. Persistent tokens stay in the main
   paper (user, 11:23; test: BLEU-4 -0.58 [-1.05, -0.09] without them). New section structure 5.1-5.4 with the user's tables;

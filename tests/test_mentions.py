@@ -89,3 +89,26 @@ def test_mentions_warns_for_text_memory(tmp_path, capsys):
     ev = build(tmp_path, content="video_text")
     analyses.main(["mentions", "--eval", str(ev), "--n", "50"])
     assert "WARNING" in capsys.readouterr().out
+
+
+def test_deaf_and_ordinary_words_are_not_names():
+    names, lower = {"right", "alex", "deaf"}, {"right", "deaf"}
+    f = lambda w, first: analyses.corrected_kind(w, first, names, lower)
+    assert [f("Deaf", False), f("deaf", False), f("right", False), f("Right", True), f("Cooking", True)] == ["content"] * 5
+    assert [f("Maine", False), f("Alex", True), f("Alex", False)] == ["name"] * 3
+    assert analyses.mention_kind("deaf", False, names) == "name"                 # the first rule, kept for comparison
+
+
+def test_word_recovery_table(tmp_path, capsys):
+    ev = build(tmp_path)                                                         # u3 is translated perfectly, u2 is empty
+    base = tmp_path / "base"
+    base.mkdir()
+    rows = list(csv.DictReader(open(ev / "units.csv")))
+    with open(base / "units.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows([dict(r, hyp="") for r in rows])
+    analyses.main(["mentions", "--eval", str(ev), "--baseline", str(base), "--n", "50"])
+    out = capsys.readouterr().out.split("word recovery by mention number (all words)")[1].splitlines()
+    third = next(l for l in out if l.strip().startswith("3rd+"))
+    assert "100.0000" in third and "without 0.0  with 100.0" in third
