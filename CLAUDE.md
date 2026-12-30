@@ -59,6 +59,12 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Paper wording: the baseline is "no memory", never "segment-level" (user, 11:23).** Few turns have several
+  segments, and "segment-level" suggests a discourse-level claim the paper does not make. Persistent tokens stay in the main
+  paper (user, 11:23; test: BLEU-4 -0.58 [-1.05, -0.09] without them). New section structure 5.1-5.4 with the user's tables;
+  filled in the project doc `RESULTS_tables_for_paper.md`. **Open: names rule.** `mention_kind` counts "Deaf/deaf" (235 of
+  1,371 words) and ordinary words from signer labels ("right", "long", "small") as names; gains for names need a rerun of
+  `analyses.py mentions` once the user approves the change.
 - 2026-12-30 **Result: all ablation models on TEST (user, 11:14; one output per turn, 496 turns; difference from THREAD
   [95% CI over conversations]).** THREAD BLEU-4 16.75, chrF 43.66, ROUGE-L 38.70, BLEURT 0.524, NLL/word 2.845; no memory
   16.30 / 43.28 / 38.10 / 0.510 / 2.920 (THREAD - no memory: BLEURT +0.014 [0.008, 0.021]). BLEU-4 and NLL/word:

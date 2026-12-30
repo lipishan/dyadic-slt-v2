@@ -139,7 +139,7 @@ def table(a):
     folder = {n: find(a.runs, fs) for n, _, _, fs in MODELS}
     folder.update(THREAD=os.path.join(a.runs, THREAD), segment_level=os.path.join(a.runs, NOMEM))
     rows = [("THREAD", "THREAD", {m: dict(score=x["a"]) for m, x in base.items()}),
-            ("segment_level", "segment-level (no memory)", {m: dict(x, score=x["b"]) for m, x in base.items()})]
+            ("segment_level", "no memory", {m: dict(x, score=x["b"]) for m, x in base.items()})]
     for n, _, what, _ in MODELS:
         r = load(n)
         if r is not None:
@@ -194,7 +194,7 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     if call([PY, "eval/join_turns.py", os.path.join(thread, "eval_test")], cpu=True):
         raise SystemExit("joining THREAD's turns failed")
-    todo = [("segment_level", "-", "segment-level (no memory)", nomem, [])] + chosen
+    todo = [("segment_level", "-", "no memory", nomem, [])] + chosen
     report, t0 = [], time.time()
     for k, (n, _, w, run, fs) in enumerate(todo, 1):
         print(f"\n=== [{k}/{len(todo)}] {n}: {w}", flush=True)
