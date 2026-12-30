@@ -78,8 +78,8 @@ def test_the_video_text_folder_with_the_trained_model_is_used(tmp_path):
 
 def test_every_model_is_listed_once():
     from eval import run_ablations_test as r
-    assert len({m[0] for m in r.MODELS}) == len(r.MODELS) == 24
-    assert len({f for m in r.MODELS for f in m[3]}) == 25
+    assert len({m[0] for m in r.MODELS}) == len(r.MODELS) == 26
+    assert len({f for m in r.MODELS for f in m[3]}) == 27
 
 
 KINDS = dict(
@@ -91,7 +91,8 @@ KINDS = dict(
     compressed=dict(memory=dict(entry_mode="slots", slot_tokens=3)), mamba=dict(memory=dict(state="mamba")),
     mts=dict(memory=dict(state="mts")), gru=dict(memory=dict(state="gru")), titans=dict(memory=dict(state="titans")),
     no_signer=dict(memory=dict(rel_marker=False)), dropout_turns=dict(memory=dict(pick_drop=0.2)),
-    dropout_recent=dict(memory=dict(raw_drop=0.5)))
+    dropout_recent=dict(memory=dict(raw_drop=0.5)), persistent_only=dict(data=dict(memory_from="none")),
+    same_batches=dict(data=dict(hide_history=True)))
 
 
 @pytest.mark.parametrize("kind", list(KINDS))

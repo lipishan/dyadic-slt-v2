@@ -59,10 +59,22 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Six points of the user before the results section is final (11:55).** (1) Dataset section: test 740 segments /
+  484 turns (the 484 include 2 turns with only context segments; a back-channel inside a turn is not its own turn). Scored:
+  730 segments (4 hidden signing, 4 no usable crop, 2 empty features left out) = 480 turns, 496 outputs (16 back-channels
+  scored apart); NLL on 444 outputs / 676 segments (<= 60 s). The dataset did not change. (2) Text memory: own translations,
+  turn by turn, in NLL and generation; `eval/output_checks.py` looks at length, brevity penalty, repetition, copying, scores by
+  number of earlier turns; no claim about error propagation before that. (3) **The paper uses the CORRECTED names**: 1,054
+  (524 / 182 / 348; first count 525 came from a by-hand filter); removed words become content words, so the 9,064 stay.
+  (4) Control to run: `dyadic_nomem_persistent_qwen` (no history + 4 persistent tokens, batches as no memory). Proposed by
+  Claude, user decides: `dyadic_nohistory_samebatches_qwen` (same, with THREAD's batches: ~892 updates per epoch instead of
+  ~138). (5) `analyses.py mentions` now also splits by place: of 3,499 repeated words 3,042 only in earlier turns, 245 only
+  earlier in the same turn, 212 both; repeats inside the current segment (1,115) are not counted as mentions. (6) Hidden
+  streams: retrieval was done AGAIN with the hidden streams; `run_steps.py --group 6` keeps the turns of the full video.
 - 2026-12-30 **Two-panel figure (user, 11:40: "can we do this?"):** (a) memory gain and (b) gain in word recovery by mention,
   content words and names: `plots/paper_figures.py --only mention_recovery` (needs `2.mentions` run again, CPU). It uses the
   CORRECTED names (`corrected_kind`: "Deaf" and ordinary words are content words); the old name tables are still printed, all
-  words and the regression do not change. Told to the user; whether the paper uses the corrected names: the user confirms.
+  words and the regression do not change. The paper uses the corrected names (user, 11:55).
   Also `masked_streams` (the user's Figure 4). Proposed, not built: a figure for long-distance retrieval (Table 7).
 - 2026-12-30 **Paper wording: the baseline is "no memory", never "segment-level" (user, 11:23).** Few turns have several
   segments, and "segment-level" suggests a discourse-level claim the paper does not make. Persistent tokens stay in the main

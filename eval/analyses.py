@@ -336,6 +336,30 @@ def earlier_counts(item, units):
     return out
 
 
+def earlier_places(item, units):
+    """lemma -> [in an earlier segment of the SAME turn?, set of earlier TURNS that contain it] (2026-12-30)"""
+    out = defaultdict(lambda: [False, set()])
+    for h in item.get("history", []):
+        for u in h["units"]:
+            for lm in {lemma(w) for w, *_ in words(units.get(u, {}).get("text", ""))}:
+                if h.get("same_turn") or h["dist"] == 0:
+                    out[lm][0] = True
+                else:
+                    out[lm][1].add(h["dist"])
+    return out
+
+
+def place_group(same, turns):
+    """where the earlier mentions are: new / only in earlier turns (one, or two and more) / only earlier in this turn / both"""
+    if same:
+        return "same turn and earlier turns" if turns else "earlier in the same turn only"
+    return "not mentioned before" if not turns else ("in 1 earlier turn" if turns == 1 else "in 2+ earlier turns")
+
+
+PLACES = ("not mentioned before", "in 1 earlier turn", "in 2+ earlier turns", "earlier in the same turn only",
+          "same turn and earlier turns")
+
+
 def mention_bucket(m):
     return "1st mention" if m == 1 else "2nd mention" if m == 2 else "3rd+ mention"
 
@@ -384,14 +408,16 @@ def cmd_mentions(a):
             if "lp_nomem" not in rec:
                 raise SystemExit("tokens.jsonl has no memory comparison: score a memory model with evaluate.py --tokens")
             item = items[rec["id"]]
-            counts = earlier_counts(item, units)
+            counts, places = earlier_counts(item, units), earlier_places(item, units)
             turn = len(item.get("history", []))
             for (w, _, _, initial), g in word_gains(rec, "lp_nomem"):
                 kind = mention_kind(w, initial, names)
                 if kind is None:
                     continue
                 lm = lemma(w)
-                recs.append(dict(video=rec["video"], kind=kind, kind2=corrected_kind(w, initial, names, lower), m=1 + counts.get(lm, 0), turn=turn,
+                here, in_turns = places.get(lm, (False, ()))
+                recs.append(dict(video=rec["video"], kind=kind, place=place_group(here, len(in_turns)),
+                                 across=1 + len(in_turns), same=here, kind2=corrected_kind(w, initial, names, lower), m=1 + counts.get(lm, 0), turn=turn,
                                  logf=float(np.log1p(freq.get(lm, 0))), gain=g, hit=lm in hyps.get(rec["id"], set()),
                                  hit_base=(lm in base[rec["id"]]) if rec["id"] in base else None))
     if not recs:
@@ -414,6 +440,13 @@ def cmd_mentions(a):
                 by[mention_bucket(r["m"])][r["video"]].append(r["gain"])
         show(f"memory gain per word by mention number ({title}), nats (log-prob with - without memory)",
              [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b in buckets if by[b]])
+    for title, keep in groups:                                      # repeated ACROSS turns vs within the turn (2026-12-30)
+        by = defaultdict(lambda: defaultdict(list))
+        for r in recs:
+            if keep(r):
+                by[r["place"]][r["video"]].append(r["gain"])
+        show(f"memory gain per word by place of the earlier mentions ({title}), nats (log-prob with - without memory)",
+             [(b, sum(len(v) for v in by[b].values()), boot(by[b])) for b in PLACES if by[b]])
     # regression with conversation bootstrap
     vids = sorted({r["video"] for r in recs})
     byv = defaultdict(list)
@@ -436,6 +469,21 @@ def cmd_mentions(a):
     for k, name in enumerate(["intercept", "mention index", "turn index", "log frequency"]):
         lo, hi = np.nanpercentile(bs[:, k], [2.5, 97.5]) if len(bs) else (float("nan"), float("nan"))
         print(f"  {name:16s} {full[k]:+.4f}  [{lo:+.4f}, {hi:+.4f}]")
+    only = [r for r in recs if not r["same"]]                       # same regression, mentions counted in earlier turns
+    if len(only) > 4:
+        fit2 = lambda rs: ols(np.array([[1.0, min(r["across"], 3), r["turn"], r["logf"]] for r in rs]),
+                              np.array([r["gain"] for r in rs]))
+        ov, rng = defaultdict(list), random.Random(0)
+        for r in only:
+            ov[r["video"]].append(r)
+        ks, b2 = sorted(ov), []
+        for _ in range(a.n):
+            rs = [r for v in (rng.choice(ks) for _ in ks) for r in ov[v]]
+            if len(rs) > 4:
+                b2.append(fit2(rs))
+        lo, hi = np.nanpercentile(np.array(b2)[:, 1], [2.5, 97.5]) if b2 else (float("nan"), float("nan"))
+        print(f"  the same without words already mentioned in the same turn, mentions = earlier turns + 1 ({len(only)} "
+              f"words): mention index {fit2(only)[1]:+.4f}  [{lo:+.4f}, {hi:+.4f}]")
     if any(r["hit_base"] is not None for r in recs):
         print("\nterm recall (word appears in the translation), by mention number")
         for b in ("1st mention", "2nd mention", "3rd+ mention"):
@@ -455,7 +503,37 @@ def cmd_mentions(a):
                     m, lo, hi = boot(by)
                     print(f"  {b:34s} {len(sel):6d} {m:8.4f}  [{lo:.4f}, {hi:.4f}]  without "
                           f"{100 * np.mean([r['hit_base'] for r in sel]):.1f}  with {100 * np.mean([r['hit'] for r in sel]):.1f}")
+        for title, keep in groups:
+            print(f"\nword recovery by place of the earlier mentions ({title}): % of reference words in the translation")
+            print(f"  {'group':34s} {'n':>6s} {'with - without':>14s}  95% CI")
+            for b in PLACES:
+                sel = [r for r in recs if keep(r) and r["place"] == b and r["hit_base"] is not None]
+                if sel:
+                    by = defaultdict(list)
+                    for r in sel:
+                        by[r["video"]].append(100.0 * (float(r["hit"]) - float(r["hit_base"])))
+                    m, lo, hi = boot(by)
+                    print(f"  {b:34s} {len(sel):6d} {m:8.4f}  [{lo:.4f}, {hi:.4f}]  without "
+                          f"{100 * np.mean([r['hit_base'] for r in sel]):.1f}  with {100 * np.mean([r['hit'] for r in sel]):.1f}")
     return dict(coef=full.tolist(), n=len(recs))
+
+
+# --------------------------------------------------------------------------------------------------------- picks
+def cmd_picks(a):
+    """How often a test-time change (hidden streams) changes the turns that retrieval keeps: every --eval dir after the
+    first is compared with the first. Only segments where retrieval has a choice (more than 2 older turns)."""
+    def load(d):
+        return {r["id"]: r for r in map(json.loads, open(os.path.join(d, "memory.jsonl"), encoding="utf-8")) if "picks" in r}
+    ref = load(a.eval[0])
+    print(f"{'compared with ' + a.eval[0]}")
+    for d in a.eval[1:]:
+        other = load(d)
+        ids = [i for i in ref if i in other and len(ref[i]["entries"]) > 4]
+        old = lambda r: {p for p in r["picks"] if p >= 2}
+        same = [2 if old(ref[i]) == old(other[i]) else min(len(old(ref[i]) & old(other[i])), 1) for i in ids]
+        print(f"  {os.path.basename(os.path.normpath(d)):28s} {len(ids)} segments with a choice: both retrieved turns the same "
+              f"{100 * np.mean([s == 2 for s in same]):.1f}%, one {100 * np.mean([s == 1 for s in same]):.1f}%, none "
+              f"{100 * np.mean([s == 0 for s in same]):.1f}%")
 
 
 # ---------------------------------------------------------------------------------------------------------- tags
@@ -731,7 +809,7 @@ def cmd_surprise(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["cxmi", "pcxmi", "attention", "surprise", "gains", "mentions", "tags",
-                                     "kinematics"])
+                                     "kinematics", "picks"])
     ap.add_argument("--kin", help="kinematics: kinematics.csv from features/kinematics.py")
     ap.add_argument("--tags", help="tags: tags.csv from data/make_tags.py")
     ap.add_argument("--sheet", help="tags: the filled check sheet (your yes / no for the three visual tags)")
@@ -745,7 +823,7 @@ def main(argv=None):
     ap.add_argument("--measure", default="surprise", choices=["surprise", "novelty"])
     a = ap.parse_args(argv)
     return dict(cxmi=cmd_cxmi, pcxmi=cmd_pcxmi, attention=cmd_attention, surprise=cmd_surprise,
-                gains=cmd_gains, mentions=cmd_mentions, tags=cmd_tags, kinematics=cmd_kinematics)[a.what](a)
+                gains=cmd_gains, mentions=cmd_mentions, tags=cmd_tags, kinematics=cmd_kinematics, picks=cmd_picks)[a.what](a)
 
 
 if __name__ == "__main__":

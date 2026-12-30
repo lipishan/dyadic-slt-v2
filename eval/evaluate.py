@@ -131,8 +131,9 @@ def novelty(vecs):
 
 @torch.no_grad()
 def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_attn=False, want_info=False,
-               batch=None, **ds_kw):
-    """-> {id: dict(logp, ntok, [tok_lp], [attn], [info])} for the given dataset variant."""
+               batch=None, given_picks=None, **ds_kw):
+    """-> {id: dict(logp, ntok, [tok_lp], [attn], [info])} for the given dataset variant. given_picks {id: kept history
+    entries}: the retrieval memory keeps these turns instead of picking them again."""
     ds = make_dataset(cfg, None, items=list_items, **ds_kw)
     batch = dict(batch or {})
     if want_attn:
@@ -140,8 +141,12 @@ def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_at
     loader = make_loader(cfg, ds, shuffle=False, **batch)
     out, prog = {}, Progress(len(ds), label)
     for b in loader:
+        if given_picks is not None:
+            model.memory.given_picks = [given_picks[u] for u in b["ids"]]
         with autocast(device):
             r = model.score(b, attentions=want_attn)
+        if given_picks is not None:
+            model.memory.given_picks = None
         for k, uid in enumerate(b["ids"]):
             rec = dict(logp=float(r["logp"][k]), ntok=int(r["ntok"][k]))
             n_tok = int(r["idmask"][k].sum())
@@ -189,7 +194,7 @@ def translate_long(model, ds, i, device, window, body_dir, k_pieces, beams):
                      **{k: ex[k][a:z] for k in ("face", "left_hand", "right_hand", "body")})
         else:
             e = dict(ex, target=ex["target"][:, a:z], memory=[dict(x) for x in ex["memory"]])
-        if model.memory is not None and earlier:              # earlier pieces = same-turn memory (dist 0)
+        if model.memory is not None and earlier and not getattr(ds, "no_history", False):   # earlier pieces = same-turn memory (dist 0)
             same = next((x for x in e["memory"] if x["same_turn"]), None)
             if same is None:                                  # no earlier unit of this turn: a new same-turn entry
                 same = dict(rel=0, dist=0, same_turn=True, text="")
@@ -327,6 +332,10 @@ def main(argv=None):
                     help="5.3 (retrieval memory only): the kept memory turns in a random order; 'order' = each keeps "
                          "its own markers, 'order_markers' = markers stay with the positions (wrong distances). Output "
                          "folder gets a _shuffle-... suffix")
+    ap.add_argument("--picks_from", default=None,
+                    help="retrieval memory, with --hide_streams and --no_translate: keep the turns that this earlier eval "
+                         "dir (its memory.jsonl) picked from the full video, instead of picking with the hidden streams. "
+                         "Output folder gets a _same-turns suffix")
     ap.add_argument("--hyps_from", default=None,
                     help="reuse the translations of this earlier eval dir (its units.csv: same targets, same model "
                          "and memory) instead of translating again, e.g. to add --tokens / --attention")
@@ -336,6 +345,11 @@ def main(argv=None):
         if model.memory is None or model.memory.entry_mode != "retrieve":
             raise SystemExit("--shuffle_order is built for the retrieval memory (entry_mode retrieve)")
         model.memory.shuffle_order = a.shuffle_order
+    given_picks = None
+    if a.picks_from:
+        if model.memory is None or model.memory.entry_mode != "retrieve" or not a.hide_streams or not a.no_translate:
+            raise SystemExit("--picks_from needs a retrieval memory, --hide_streams and --no_translate")
+        given_picks = {r["id"]: r["picks"] for r in read_list(os.path.join(a.picks_from, "memory.jsonl")) if "picks" in r}
     if a.data_config:
         if not a.all_units:
             raise SystemExit("--data_config is only for --all_units")
@@ -382,6 +396,8 @@ def main(argv=None):
     suffix = (f"_hide-{'-'.join(a.hide_streams)}" if a.hide_streams else "") + \
         (f"_mem-{a.memory_from}" if a.memory_from != "all" else "") + \
         (f"_shuffle-{a.shuffle_order.replace('_', '-')}" if a.shuffle_order else "")
+    if a.picks_from:
+        suffix += "_same-turns"
     if a.hide_streams:                                        # read by the dataset for every pass (RQ2-E)
         if d["mode"] != "streams":
             raise SystemExit("--hide_streams needs a run that reads the stream files (data mode: streams)")
@@ -424,7 +440,11 @@ def main(argv=None):
             w.writerow(["id", "hyp"])
             for r in conv:
                 w.writerow([r["id"], own[r["id"]]["hyp"]])
-    real = score_pass(model, cfg, nll_items, device, "NLL real", want_tokens=a.tokens, want_info=mem, batch=sb, **tx)
+    lost = [r["id"] for r in nll_items if given_picks is not None and r.get("history") and r["id"] not in given_picks]
+    if lost:
+        raise SystemExit(f"{len(lost)} segments with a history have no picks in {a.picks_from}, e.g. {lost[:3]}")
+    real = score_pass(model, cfg, nll_items, device, "NLL real", want_tokens=a.tokens, want_info=mem, batch=sb,
+                      given_picks=given_picks and {r["id"]: given_picks.get(r["id"], []) for r in nll_items}, **tx)
     swapvid = score_pass(model, cfg, nll_items, device, "NLL swapped video", swap_video=True, batch=sb, **tx)
     nomem = swapmem = {}
     if mem:
@@ -513,7 +533,7 @@ def main(argv=None):
     summ = dict(run=a.run, split=a.split, targets=len(items), no_features_left_out=len(no_feat),
                 memory_text="own translations, turn by turn" if text_mem else None,
                 hide_streams=list(a.hide_streams), memory_from=a.memory_from, shuffle_order=a.shuffle_order,
-                hyps_from=a.hyps_from,
+                hyps_from=a.hyps_from, picks_from=a.picks_from,
                 nll_targets=len(nll_items), nll=tot(real),
                 nll_swapvid=tot(swapvid), video_gap=tot(swapvid) - tot(real))
     if mem:

@@ -1,0 +1,7 @@
+# Control (user 2026-12-30 11:55): the no-memory model WITH the 4 persistent tokens. As the main model (from 2a's best,
+# SHuBERT frozen, patience 5), but no segment ever gets any history, in training, validation and test. With no history
+# the batches are as large as the no-memory model's (~138 steps per epoch), so the only difference from
+# dyadic_nomem_from2a_frozenshubert_qwen is the 4 persistent tokens.
+base: main_model_qwen.yaml
+data:
+  memory_from: none

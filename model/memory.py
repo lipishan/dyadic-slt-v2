@@ -513,8 +513,10 @@ class Memory(nn.Module):
         else:
             layers = self.unit_layers(units) if units else []
             q_layers = self.unit_layers(query_units)
-            picks = self.retrieve_picks(mem_mask, rel, [l.float().mean(0) for l in layers], unit_entry,
-                                        [l.float().mean(0) for l in q_layers])
+            given = getattr(self, "given_picks", None)         # evaluation: the picks of another pass (2026-12-30)
+            picks = [list(p) for p in given] if given is not None and not self.training else \
+                self.retrieve_picks(mem_mask, rel, [l.float().mean(0) for l in layers], unit_entry,
+                                    [l.float().mean(0) for l in q_layers])
             if getattr(self, "_keep_layers", False) and self.training:   # only for the training ranking loss
                 self._layer_cache = layers
         if drop_raw is not None:                         # raw_drop: these targets keep only their retrieved older turns

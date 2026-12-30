@@ -164,6 +164,20 @@ def steps(a):
         done=f"{TI}/eval_test/summary.json")
     add(5, "5.surprise", "7.4 Titans surprise per earlier turn: link to repeated content and seconds per word",
         an + ["surprise", "--eval", f"{TI}/eval_test"])
+
+    # ------------------------------------ 6: hidden streams with the SAME remembered turns (user 2026-12-30, point 6)
+    for st in ("face", "body", "hands"):
+        add(6, f"6.hide_{st}_same", f"current segment's {st} hidden, remembered turns as picked from the full video (NLL only)",
+            ev + ["--no_translate", "--hide_streams", st, "--picks_from", T],
+            done=f"{E}_hide-{st}_same-turns/summary.json")
+    add(6, "6.gains_hide_same", "memory gain with each stream hidden, same remembered turns", an + ["gains", "--eval",
+        f"all_streams={E}", f"no_face={E}_hide-face_same-turns", f"no_body={E}_hide-body_same-turns",
+        f"no_hands={E}_hide-hands_same-turns"])
+    for st in ("face", "body", "hands"):
+        add(6, f"6.repicked_{st}", f"{st} hidden: turns picked again vs the same turns (paired difference)", an + ["gains",
+            "--eval", f"same_turns={E}_hide-{st}_same-turns", f"picked_again={E}_hide-{st}"])
+    add(6, "6.picks", "how often hiding a stream changes the retrieved turns", an + ["picks", "--eval", T, f"{E}_hide-face",
+        f"{E}_hide-body", f"{E}_hide-hands"])
     return s
 
 
@@ -192,7 +206,7 @@ def run(st, results):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--group", type=int, nargs="+", default=[], choices=[1, 2, 3, 4, 5])
+    ap.add_argument("--group", type=int, nargs="+", default=[], choices=[1, 2, 3, 4, 5, 6])
     ap.add_argument("--only", nargs="+", default=[])
     ap.add_argument("--redo", nargs="+", default=[], help="run these steps again even if done")
     ap.add_argument("--list", action="store_true")
@@ -220,7 +234,7 @@ def main(argv=None):
             print(f"[{'done' if is_done(st, a.results) else '    '}] {st['id']:30s} {st['what']}")
         return
     if not a.group and not a.only:
-        raise SystemExit("choose --group 1 2 3 4 5 and/or --only STEP (see --list)")
+        raise SystemExit("choose --group 1 2 3 4 5 6 and/or --only STEP (see --list)")
     chosen = [st for st in plan if st["group"] in a.group or st["id"] in a.only]
     unknown = set(a.only + a.redo) - {st["id"] for st in plan}
     if unknown:

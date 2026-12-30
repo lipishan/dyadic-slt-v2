@@ -92,13 +92,17 @@ def other_conversation_pick(items, key, rng):
 class DyadDataset(torch.utils.data.Dataset):
     def __init__(self, list_path, features_csv, memory_dir=None, mode="features", max_seconds=None, max_history=None,
                  memory=True, mem_texts=None, swap_memory=False, swap_video=False, seed=0, items=None,
-                 gold_texts=None, gold_share=0.0, memory_from="all", time_pieces=None):
+                 gold_texts=None, gold_share=0.0, memory_from="all", time_pieces=None, hide_history=False):
         self.mode = mode
         if time_pieces is not None and (mode != "streams" or int(time_pieces) < 1):
             raise ValueError("time_pieces needs streams mode and a piece length of at least 1 frame")
         self.time_pieces = int(time_pieces) if time_pieces is not None else None
-        if memory_from not in ("all", "self", "partner"):
-            raise ValueError(f"memory_from must be all, self or partner, not {memory_from!r}")
+        if memory_from not in ("all", "self", "partner", "none"):
+            raise ValueError(f"memory_from must be all, self, partner or none, not {memory_from!r}")
+        # controls without any history but with the persistent tokens (2026-12-30): memory_from "none" = no history at
+        # all; hide_history = the history still counts when the batches are made (so they are THREAD's batches), but the
+        # model never gets it. no_history: a long segment's own earlier parts are not added as memory either (evaluation)
+        self.hide_history, self.no_history = bool(hide_history), bool(hide_history) or memory_from == "none"
         self.memory_from = memory_from
         self.index = read_index(features_csv)
         self.memory_dir, self.max_history, self.memory, self.mem_texts = memory_dir, max_history, memory, mem_texts
@@ -212,6 +216,8 @@ class DyadDataset(torch.utils.data.Dataset):
                   **self._target(r["parts"], r.get("hide_streams", ())))
         if r.get("next_text"):                       # slot pretraining, "continue" task: the next unit's English
             ex["next_text"] = r["next_text"]
+        if self.hide_history:
+            return ex
         if self.memory and self.time_pieces:
             ex["memory"] = self._time_pieces(i)
             return ex

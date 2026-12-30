@@ -1,0 +1,7 @@
+# Control (proposed 2026-12-30, the user decides): THREAD without its history and nothing else changed. The history still
+# counts when the batches are made, so batches and number of updates are THREAD's own (~892 steps per epoch; the
+# no-memory model has ~138), but the model never sees it, in training, validation and test. THREAD minus this model = the
+# conversational history alone.
+base: main_model_qwen.yaml
+data:
+  hide_history: true
