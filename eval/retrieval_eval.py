@@ -34,7 +34,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from eval.analyses import lemma, words  # noqa: E402
-from eval.evaluate import load_run, score_pass, token_offsets  # noqa: E402
+from eval.evaluate import load_run, score_pass, score_tokens, token_offsets, within  # noqa: E402
 from eval.metrics import draws  # noqa: E402
 from eval.retrieval_check import (hit_lists, load_inputs, pick, rare_words_of, signer_means, usable_older,  # noqa: E402
                                   video_word_counts)
@@ -137,7 +137,8 @@ def main(argv=None):
                     choices=["retrieve-turn", "retrieve-window", "retrieve-turn-signer", "retrieve-window-signer"])
     ap.add_argument("--window", type=int, default=60)
     ap.add_argument("--rare_max", type=int, default=3)
-    ap.add_argument("--nll_max_seconds", type=float, default=60.0)
+    ap.add_argument("--nll_max_seconds", type=float, default=None,
+                    help="targets longer than this are left out (default: no limit)")
     ap.add_argument("--max_tokens", type=int, default=None, help="scoring batch budget (default: the run's)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
@@ -150,7 +151,7 @@ def main(argv=None):
     d, items, texts, signer_of, rows, feats = load_inputs(os.path.join(a.run, "config.yaml"), a.split, a.features, None)
     index = make_dataset(cfg, None, items=[]).index                  # the run's own feature / stream index
     items = [r for r in items if all(p in index for p in r["parts"])
-             and float(r["end"]) - float(r["start"]) <= a.nll_max_seconds]
+             and within(r, a.nll_max_seconds)]
     smean = signer_means(feats, signer_of)
     own = mem.get("entry_mode") == "retrieve"
     if own and (mem.get("raw_turns", 2) != a.raw or mem.get("retrieve_k", 2) < a.k):
@@ -183,7 +184,7 @@ def main(argv=None):
         full = next(r for r in items if r["id"] == it["id"])
         older = usable_older(full, feats, a.raw)
         spans, rare_spans = needed_spans(full, older, texts, a.raw, rare_words_of(wc, full["video"], a.rare_max))
-        ids_tok, offs = token_offsets(model.decoder, full["text"], model.cfg["max_target_tokens"])
+        ids_tok, offs = token_offsets(model.decoder, full["text"], score_tokens(model))
         if list(ids_tok) != list(scores["nearest"][it["id"]]["ids"]):
             mismatch += 1                                            # tokenisation differs from the scored one: skip
             continue

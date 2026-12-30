@@ -16,7 +16,8 @@ Test-time checks: --memory_from self|partner (5.1), --hide_streams (RQ2-E), --sh
 retrieval memory: kept turns in a random order); --hyps_from DIR reuses DIR's translations (e.g. to add --tokens).
 Translation: units up to --window_seconds (30) in one go; longer units are cut at pauses (eval/windows.py) into
 pieces of <= 30 s, translated in order with the earlier pieces added to the same-turn memory entry, and joined.
-Likelihoods (CXMI etc.) are computed on whole units up to --nll_max_seconds (60); longer units get no NLL (reported).
+Likelihoods (CXMI etc.) are computed on every unit, whole, with its full reference text (user, 2026-12-30: all 730 test
+segments; before, units over 60 s had no NLL and texts were cut at 256 tokens). --nll_max_seconds sets a limit again.
 --all_units (no-memory runs only): translates every unit in data.units (all splits, targets or not) -> pred.csv.
 """
 import argparse
@@ -89,6 +90,19 @@ def byte_offsets(tok, text, ids):
     return out
 
 
+SCORE_TOKENS = 4096      # scoring only: reference texts are never cut (longest test text: 661 words); training keeps its own
+
+
+def score_tokens(model):
+    """longest reference text (tokens) when scoring; training and translation keep the run's own settings"""
+    return max(SCORE_TOKENS, model.cfg["max_target_tokens"])
+
+
+def within(r, max_seconds):
+    """a target is scored if there is no length limit or it is not longer than the limit"""
+    return max_seconds is None or float(r["end"]) - float(r["start"]) <= max_seconds
+
+
 def token_offsets(dec, text, max_len):
     if not dec.tok.is_fast:                                   # ByT5: bytes
         ids = dec.tok(text, truncation=True, max_length=max_len)["input_ids"]
@@ -133,7 +147,19 @@ def novelty(vecs):
 def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_attn=False, want_info=False,
                batch=None, given_picks=None, **ds_kw):
     """-> {id: dict(logp, ntok, [tok_lp], [attn], [info])} for the given dataset variant. given_picks {id: kept history
-    entries}: the retrieval memory keeps these turns instead of picking them again."""
+    entries}: the retrieval memory keeps these turns instead of picking them again. The reference text is scored in full."""
+    cap, own_cap = score_tokens(model), model.cfg["max_target_tokens"]
+    cfg = {**cfg, "model": {**cfg.get("model", {}), "max_target_tokens": cap}}          # batch sizes count the full text
+    model.cfg["max_target_tokens"] = cap
+    try:
+        return _score_pass(model, cfg, list_items, device, label, cap, want_tokens, want_attn, want_info, batch,
+                           given_picks, **ds_kw)
+    finally:
+        model.cfg["max_target_tokens"] = own_cap
+
+
+def _score_pass(model, cfg, list_items, device, label, cap, want_tokens, want_attn, want_info, batch, given_picks,
+                **ds_kw):
     ds = make_dataset(cfg, None, items=list_items, **ds_kw)
     batch = dict(batch or {})
     if want_attn:
@@ -150,6 +176,8 @@ def score_pass(model, cfg, list_items, device, label, want_tokens=False, want_at
         for k, uid in enumerate(b["ids"]):
             rec = dict(logp=float(r["logp"][k]), ntok=int(r["ntok"][k]))
             n_tok = int(r["idmask"][k].sum())
+            if n_tok >= cap:
+                raise SystemExit(f"{uid}: the reference text reaches {cap} tokens and would be cut; raise SCORE_TOKENS")
             if want_tokens:
                 rec["tok_lp"] = r["tok_logp"][k, :n_tok].float().cpu().tolist()
                 rec["ids"] = r["ids"][k, :n_tok].cpu().tolist()
@@ -314,7 +342,8 @@ def main(argv=None):
     ap.add_argument("--attention", action="store_true", help="attention per memory entry (slow: batch size 1)")
     ap.add_argument("--bank_curve", nargs="*", default=None, help="bank sizes, e.g. 1 2 4 8 16 32 all")
     ap.add_argument("--window_seconds", type=float, default=30.0)
-    ap.add_argument("--nll_max_seconds", type=float, default=60.0)
+    ap.add_argument("--nll_max_seconds", type=float, default=None,
+                    help="no NLL for longer units (default: no limit, every unit is scored)")
     ap.add_argument("--body_dir", default="data-bin/dyadasl/shubert/body_feats",
                     help="SHuBERT body features (wrists) for pause cuts; missing -> equal pieces")
     ap.add_argument("--k", type=int, default=16, help="pieces per earlier window piece in memory (as memory_k16)")
@@ -416,8 +445,8 @@ def main(argv=None):
               f"start with it, so give it --list there", flush=True)
     os.makedirs(out, exist_ok=True)
     mem = uses_memory(cfg)
-    nll_items = [r for r in items if float(r["end"]) - float(r["start"]) <= a.nll_max_seconds]
-    print(f"{len(items)} targets ({len(items) - len(nll_items)} longer than {a.nll_max_seconds:.0f} s: no NLL); "
+    nll_items = [r for r in items if within(r, a.nll_max_seconds)]
+    print(f"{len(items)} targets (NLL on {len(nll_items)}, {len(items) - len(nll_items)} left out for length); "
           f"memory: {'yes' if mem else 'no'}", flush=True)
 
     sb = score_batch
@@ -485,7 +514,7 @@ def main(argv=None):
         with open(os.path.join(out, "tokens.jsonl"), "w", encoding="utf-8") as f:
             for r in nll_items:
                 u = r["id"]
-                ids, offs = token_offsets(model.decoder, r["text"], model.cfg["max_target_tokens"])
+                ids, offs = token_offsets(model.decoder, r["text"], score_tokens(model))
                 if ids != real[u]["ids"]:
                     raise SystemExit(f"token mismatch for {u}")
                 rec = dict(id=u, video=r["video"], text=r["text"], tokens=model.decoder.tok.convert_ids_to_tokens(ids),

@@ -92,11 +92,12 @@ def main(argv=None):
     ap.add_argument("--run", required=True)
     ap.add_argument("--ckpt", default="best")
     ap.add_argument("--split", default="valid", choices=["train", "valid", "test"])
-    ap.add_argument("--max_seconds", type=float, default=60.0, help="targets longer than this are left out")
+    ap.add_argument("--max_seconds", type=float, default=None,
+                    help="targets longer than this are left out (default: no limit)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
-    from eval.evaluate import load_run, read_list, score_pass, token_offsets
+    from eval.evaluate import load_run, read_list, score_pass, score_tokens, token_offsets, within
     from model.build import data_cfg, make_dataset
     cfg, model = load_run(a.run, a.ckpt)
     mem = (cfg.get("model") or {}).get("memory") or {}
@@ -109,7 +110,7 @@ def main(argv=None):
         r.setdefault("parts", [r["id"]])
         if d.get("max_history"):          # the model sees only the nearest max_history entries (OpenASL: 64): needed
             r["history"] = r.get("history", [])[:d["max_history"]]     # words are defined on those only (2026-12-28)
-        if all(p in index for p in r["parts"]) and float(r["end"]) - float(r["start"]) <= a.max_seconds:
+        if all(p in index for p in r["parts"]) and within(r, a.max_seconds):
             items.append(r)
     items = [it for it in items if has_older(it, raw)]
     var = dict(own=items, drop=[drop_older(it, raw) for it in items], swap=swap_older(items, raw, a.seed),
@@ -127,7 +128,7 @@ def main(argv=None):
     for it in items:
         if it["id"] not in ids_of:
             continue
-        t_ids, offs = token_offsets(model.decoder, it["text"], model.cfg["max_target_tokens"])
+        t_ids, offs = token_offsets(model.decoder, it["text"], score_tokens(model))
         if list(t_ids) != list(ids_of[it["id"]]):
             mismatch += 1
             continue

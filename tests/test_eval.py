@@ -1,6 +1,7 @@
 import csv
 import json
 import os
+import shutil
 import sys
 
 import pytest
@@ -320,3 +321,28 @@ def test_metrics_subset_by_tag(tmp_path):
     import json
     r = json.load(open(tmp_path / "r.json"))
     assert r["units"] == 6 and abs(r["metrics"]["chrF"]["a"] - 100.0) < 1e-6 and r["metrics"]["chrF"]["diff"] == 0
+
+
+def test_every_segment_is_scored_with_its_full_text(trained):
+    """user, 2026-12-30: no test segment is left out for its length and no reference is cut; training limits stay"""
+    import torch
+    import yaml
+    from eval import evaluate
+    src, run = f"{trained}/runs/mem_s1", f"{trained}/runs/short_cap_s1"
+    if not os.path.exists(run):
+        shutil.copytree(src, run, ignore=shutil.ignore_patterns("eval_*"))
+    cfg = yaml.safe_load(open(f"{run}/config.yaml"))
+    cfg["model"]["max_target_tokens"] = 2                                   # the run itself reads 2 tokens per text
+    yaml.safe_dump(cfg, open(f"{run}/config.yaml", "w"))
+    c, model = evaluate.load_run(run, "best", device=torch.device("cpu"))
+    items = evaluate.read_list(c["data"]["test"])
+    r = evaluate.score_pass(model, c, items, model.device, "x", want_tokens=True)
+    full = {i["id"]: evaluate.token_offsets(model.decoder, i["text"], 10 ** 4)[0] for i in items}
+    assert set(r) == set(full) and all(list(r[u]["ids"]) == list(full[u]) and r[u]["ntok"] == len(full[u]) for u in full)
+    assert max(len(x) for x in full.values()) > 2
+    assert model.cfg["max_target_tokens"] == 2 and c["model"]["max_target_tokens"] == 2      # put back
+    evaluate.main(["--run", run, "--split", "test", "--no_translate", "--tokens", "--body_dir", "none"])
+    u = read(f"{run}/eval_test/units.csv")
+    assert len(u) == len(items) and all(x["logp"] != "" for x in u)
+    assert any(float(x["seconds"]) > 3 for x in u)                          # longer than the training limit of 3 s
+    assert json.load(open(f"{run}/eval_test/summary.json"))["nll_targets"] == len(items)

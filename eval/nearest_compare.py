@@ -62,7 +62,7 @@ def main(argv=None):
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     import torch
-    from eval.evaluate import load_run, read_list, score_pass, token_offsets
+    from eval.evaluate import load_run, read_list, score_pass, score_tokens, token_offsets
     from model.build import data_cfg, make_dataset
     tok, raw_of, pos, ids_of, videos, n_items = {}, {}, None, None, None, 0
     for run in a.runs:
@@ -80,7 +80,7 @@ def main(argv=None):
                     items.append(r)
             n_items = len(items)
             pos, ids_of = targets_and_groups(
-                items, texts, lambda t: token_offsets(m.decoder, t, m.cfg["max_target_tokens"]))
+                items, texts, lambda t: token_offsets(m.decoder, t, score_tokens(m)))
             videos = {it["id"]: it["video"] for it in items}
             list_path = d[a.split]
             print(f"{a.split}: {n_items} targets with older turns beyond the 2 nearest; {len(pos['needed'])} with "
