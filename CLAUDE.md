@@ -59,6 +59,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-30 **Reporting details (user, 12:38-12:40).** (1) The 22.8% counts every generated 4-word sequence, incl. those the
+  reference also has; `output_checks.py` now splits it (THREAD 1.09 = 0.09 in reference + 1.00 not; no memory 0.07 + 0.50;
+  references 0.50 against earlier references; text memory: rerun needed). (2) Names mentioned only in earlier turns +9.2 [3.7,
+  13.9] (n 446) already used the corrected names; the gain/word for such words needs `2.mentions` again (12:04 run used older
+  code). (3) Confirmed 373 / clean history 586 are of the 730; with an NLL 328 / 539 of 676. (4) 130 segments > 30 s are
+  generated in parts, THREAD remembers the earlier parts (76 of them among the 676); without them the recovery result holds
+  (names +11.5 / +7.5, only earlier turns +9.9 [3.2, 16.0]). To be stated in the paper.
 - 2026-12-30 **Results of the reruns (user, 12:32).** Names corrected, gain/word 1st / 2nd / 3rd+: SignDyad 0.064 / 1.075 / 0.969,
   content 0.014 / 0.156 / 0.203; OpenASL names 0.007 / 0.285 / 0.614. Word recovery, names: +0.2 / +9.9 [4.2, 16.0] / +8.3
   [1.6, 14.0]; content +0.0 / +1.8 [-0.6, 4.1] / +3.3 [0.6, 5.9]. Masking with the SAME turns: none 0.069, face 0.099, body
