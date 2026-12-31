@@ -55,3 +55,20 @@ paired differences in memory gain (same targets), nats per word
         "memory gain per word by mention number", "word recovery by mention number")
         for g in ("content words, corrected", "names, corrected")))
     assert pf.main(a) == 0 and "mention_recovery.pdf" in os.listdir(tmp_path / "out")
+
+
+def test_whose_history_uses_the_saved_likelihoods_of_the_same_segments(tmp_path, capsys):
+    head = "id,video,ref,logp,logp_nomem,logp_swapmem\n"
+    a = ["--runs", str(tmp_path / "runs"), "--out", str(tmp_path / "out"), "--only", "whose_history"]
+    for name, better in (("", 4), ("_mem-self", 3), ("_mem-partner", 2)):   # 2 words per segment, no history = -20
+        d = tmp_path / "runs" / pf.MAIN / f"eval_test{name}"
+        d.mkdir(parents=True)
+        (d / "units.csv").write_text(head + "".join(f"s{i},v{i % 3},two words,{-20 + better},-20,-22\n" for i in range(6)))
+    assert pf.main(a) == 0
+    out = capsys.readouterr().out
+    for x in ("6 segments", "Unrelated conversation   -1.000", "Current signer only      +1.500", "Partner only             +1.000",
+              "Both signers             +2.000", "both - unrelated conversation   +3.000", "both - current signer only      +0.500"):
+        assert x in out, out
+    assert "whose_history.pdf" in os.listdir(tmp_path / "out")
+    (d / "units.csv").write_text(head + "s0,v0,two words,-18,-20,-22\n")    # a run that scored fewer segments is refused
+    assert pf.main(a) == 1 and "not scored on the same segments" in capsys.readouterr().out

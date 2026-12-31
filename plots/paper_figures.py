@@ -5,6 +5,9 @@
   mention_recovery      main paper, two panels: (a) memory gain and (b) gain in word recovery at the 1st / 2nd / 3rd+
                         mention, content words and names, "Deaf" and ordinary words not counted as names
                         (runs/after_ablations/2.mentions.txt, made after 2026-12-30)
+  whose_history         main paper: THREAD's memory gain with an unrelated conversation, the current signer's history,
+                        the partner's history or both (units.csv of THREAD's test runs); also prints the numbers and the
+                        direct comparisons for the caption
   masked_streams        main paper: memory gain when the face, body or hands of the current segment are hidden
                         (runs/after_ablations/6.gains_hide_same.txt)
   history_length        appendix: memory gain by number of earlier turns (runs/after_ablations/1.cxmi.txt)
@@ -30,6 +33,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 BLUE, ORANGE, AQUA, INK, GRID = "#257de0", "#f47230", "#00b894", "#333333", "#e3e3e3"
+PURPLE, GRAY = "#8e44ad", "#8a8a8a"
 COLUMN, PAGE = 3.03, 6.3                                    # ACL column and page width in inches
 MAIN = "dyadic_retrieval_raw2_k2_from2a_frozenshubert_qwen_s1"
 NO_PERSISTENT = "abl_no_persistent_qwen_s1"
@@ -95,7 +99,7 @@ def mention_recovery(runs):
     keys, labels = ["1st mention", "2nd mention", "3rd+ mention"], ["First", "Second", "Third or later"]
     fig, axes = plt.subplots(1, 2, figsize=(PAGE, 1.95))
     panels = [("memory gain per word by mention number", "Memory gain (nats per word)", "(a) Reference likelihood"),
-              ("word recovery by mention number", "Gain in word recovery (points)", "(b) Generated translations")]
+              ("word recovery by mention number", "Improvement in recovery (points)", "(b) Generated translations")]
     for ax, (table, ylabel, title) in zip(axes, panels):
         for k, (name, group, color) in enumerate((("Content words", "content words, corrected", BLUE),
                                                   ("Names", "names, corrected", ORANGE))):
@@ -109,8 +113,48 @@ def mention_recovery(runs):
         ax.set_xlabel("Mention in the conversation")
         ax.set_ylabel(ylabel)
         ax.set_title(title)
-    axes[0].legend(loc="upper left", handlelength=1, handleheight=0.9)
+    axes[0].legend(loc="upper left", handlelength=1, handleheight=0.9, frameon=True, facecolor="white", edgecolor="none",
+                   framealpha=1)
     fig.subplots_adjust(wspace=0.25)
+    return fig
+
+
+def whose_history(runs):
+    """memory gain per word of one THREAD model given four histories; intervals over conversations as in eval/analyses.py
+    gains. An unrelated conversation's likelihood is in the same units.csv (logp_swapmem)."""
+    import csv
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    from eval.analyses import boot_gain, load_gains
+    d = os.path.join(runs, MAIN, "eval_test")
+    both, own, partner = (load_gains(x) for x in (d, d + "_mem-self", d + "_mem-partner"))
+    with open(os.path.join(d, "units.csv"), encoding="utf-8") as f:
+        swap = {r["id"]: r["logp_swapmem"] for r in csv.DictReader(f)}
+    unrelated = {i: (v, -float(swap[i]), none, w) for i, (v, _, none, w) in both.items()}
+    if not set(both) == set(own) == set(partner):
+        raise ValueError(f"the histories are not scored on the same segments ({len(both)}, {len(own)}, {len(partner)})")
+    data = [("Unrelated conversation", unrelated, GRAY), ("Current signer only", own, PURPLE),
+            ("Partner only", partner, AQUA), ("Both signers", both, INK)]
+    rows = [boot_gain(x) for _, x, _ in data]
+    print(f"  {len(both)} segments, memory gain in nats per word")
+    for (name, _, _), (m, lo, hi, _) in zip(data, rows):
+        print(f"    {name:24s} {m:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+    print("  direct comparisons (same segments)")
+    for name, x, _ in data[:3]:
+        m, lo, hi, _ = boot_gain(both, x)
+        print(f"    both - {name.lower():24s} {m:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+    fig, ax = plt.subplots(figsize=(COLUMN, 1.45))
+    ax.axvline(0, color="#8a8a8a", linewidth=0.8)
+    for y, ((_, _, color), (m, lo, hi, _)) in enumerate(zip(data, rows)):
+        ax.errorbar([m], [y], xerr=[[m - lo], [hi - m]], fmt="o", color=color, markersize=5, elinewidth=1.3, capsize=2.5,
+                    capthick=1.0)
+    ax.set_yticks(range(4), [name for name, _, _ in data])
+    ax.xaxis.set_major_locator(plt.MaxNLocator(5))
+    ax.set_ylim(3.5, -0.5)                                    # first row on top
+    ax.tick_params(axis="y", length=0)
+    ax.grid(False, axis="y")
+    ax.grid(True, axis="x")
+    ax.spines["left"].set_visible(False)
+    ax.set_xlabel("Memory gain (nats per word)")
     return fig
 
 
@@ -208,7 +252,7 @@ def persistent_training(runs):
     return fig
 
 
-FIGURES = dict(mentions=mentions, mention_recovery=mention_recovery, masked_streams=masked_streams,
+FIGURES = dict(mentions=mentions, mention_recovery=mention_recovery, whose_history=whose_history, masked_streams=masked_streams,
                history_length=history_length, memory_size=memory_size,
                persistent_attention=persistent_attention, persistent_training=persistent_training)
 
