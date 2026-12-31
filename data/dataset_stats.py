@@ -16,6 +16,10 @@ Definitions (one place, so the tables agree with each other and with the analyse
                   (dist 0) are not counted
   question / overlap / back-channel   data/make_tags.py tags on the turn: answers_partner of its FIRST segment (the
                   partner's previous unit ends with "?"); overlaps_partner / backchannel of ANY of its segments
+  signer          a PERSON, not a label: the labels are mapped to person ids with signer_names.csv, as the split
+                  (make_split.py) does ("Renca Dunn" = "RENCA DUNN" = Renca); labels for several people ("Claudia and
+                  Isidore", "All") are not counted as signers. Hosts / guests / other participants are counted over
+                  the signers of the segments.
   recurrence      words of the turn's English that are content words or names by eval/analyses.corrected_kind (the
                   corrected names the paper uses) and whose lemma appears in a PRECEDING turn (dist >= 1) of the memory
                   list; repeats only inside the current turn do not count. Each occurrence is counted. Who said it
@@ -37,10 +41,31 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from data.build_lists import unit_id  # noqa: E402
 from data.make_tags import tag_units  # noqa: E402
 from eval.analyses import WORD, corrected_kind, lemma, words  # noqa: E402
+from data.signer_names import SEVERAL, read_names  # noqa: E402
 from model.data import read_index  # noqa: E402
 
 SPLITS = ("train", "valid", "test")
 NOT_PERSON = {"interpreter_for", "unnamed_interpreter", "several", "context_clip"}
+
+
+def person_of(names_rows):
+    """signer_names.csv rows -> person(video, label) exactly as make_split.conversations: a per-video person id where
+    the row lists videos, else the label's single id; a label without a row stays its own person (video:label)."""
+    pid = {}
+    for r in names_rows:
+        pid.setdefault(r["name"], {})
+        for v in (r.get("videos") or "").split() or ["*"]:
+            pid[r["name"]][v] = r["person_id"]
+
+    def person(video, name):
+        m = pid.get(name, {})
+        return m.get(video) or m.get("*") or (next(iter(m.values())) if m else f"{video}:{name}")
+    return person
+
+
+def signer_set(items, person):
+    """distinct persons among the segments' signers; labels for several people are left out"""
+    return {person(it["video"], it["signer"]) for it in items if it["signer"] and not SEVERAL.search(it["signer"])}
 
 
 def segments(items, index):
@@ -90,7 +115,7 @@ def pct(a, b):
     return 100.0 * a / b if b else float("nan")
 
 
-def split_stats(items, units, tags, names, lower):
+def split_stats(items, units, tags, names, lower, person=None):
     T = turns_of(items)
     conv = {it["video"] for it in items}
     annotated = {(it["video"], str(it["turn_id"])) for it in items}
@@ -105,7 +130,7 @@ def split_stats(items, units, tags, names, lower):
     vocab = {w.lower() for it in items for w in WORD.findall(it["text"])}
     missing_tags = sum(it["id"] not in tags for it in items)
     return dict(
-        conversations=len(conv), signers=len({it["signer"] for it in items}), turns=len(T),
+        conversations=len(conv), signers=len(signer_set(items, person or (lambda v, n: n))), turns=len(T),
         annotated_turns=len(annotated), multi=sum(len(v) > 1 for v in T.values()), segments=len(items),
         hours=sum(it["end"] - it["start"] for it in items) / 3600, words=sum(n_words(it["text"]) for it in items),
         vocab=len(vocab), mean_turns=len(T) / max(len(conv), 1),
@@ -117,20 +142,28 @@ def split_stats(items, units, tags, names, lower):
         rec_name=pct(sum(any(p is not None for p in r["name"]) for r in rec.values()), len(T)),
         n_rec_content=len(content),
         self_only=pct(content.count("self"), len(content)), partner_only=pct(content.count("partner"), len(content)),
-        both=pct(content.count("both"), len(content)), missing_tags=missing_tags,
-        _signers={it["signer"] for it in items}, _vocab=vocab)
+        both=pct(content.count("both"), len(content)), missing_tags=missing_tags)
 
 
-def people(rows, keep_videos, hosts):
-    """hosts / guests / other participants among the signers of the kept conversations (dataset rows)."""
-    role = defaultdict(set)
-    for r in rows:
-        if r["video"] in keep_videos and r.get("signer"):
-            role[r["signer"]].add(r.get("signer_role", ""))
-    host = sorted(s for s in role if s in hosts)
-    other = sorted(s for s, rs in role.items() if s not in hosts and rs & NOT_PERSON)
-    guest = sorted(s for s in role if s not in hosts and s not in other)
-    return host, guest, other, role
+def people(items, rows, hosts, person):
+    """hosts / guests / other participants among the PERSONS who sign the segments. other = a person whose labels
+    carry a non-guest role (interpreter, context clip); labels for several people are not persons.
+    -> host, guest, other ({person: set of labels}), several-people labels"""
+    role = {unit_id(r["video"], r["lines"]): r.get("signer_role", "") for r in rows}
+    labels, roles, groups = defaultdict(set), defaultdict(set), set()
+    for it in items:
+        if not it["signer"]:
+            continue
+        if SEVERAL.search(it["signer"]):
+            groups.add(it["signer"])
+            continue
+        p = person(it["video"], it["signer"])
+        labels[p].add(it["signer"])
+        roles[p].add(role.get(it["id"], ""))
+    host = {p: labels[p] for p in labels if p in hosts}
+    other = {p: labels[p] for p in labels if p not in hosts and roles[p] & NOT_PERSON}
+    guest = {p: labels[p] for p in labels if p not in host and p not in other}
+    return host, guest, other, groups
 
 
 def durations(rows, keep_videos):
@@ -173,7 +206,14 @@ def main(argv=None):
     ap.add_argument("--data_config", default="configs/data_dyadic.yaml")
     ap.add_argument("--dataset", default="dataset/dyadasl_v1.1.csv")
     ap.add_argument("--split_meta", default="splits/dyadic_split_v1.meta.json", help="hosts of the split")
+    ap.add_argument("--names", default="data-bin/dyadasl/annotations/signer_names.csv",
+                    help="signer label -> person id (the table the split used)")
     a = ap.parse_args(argv)
+    if not os.path.exists(a.names):
+        raise SystemExit(f"{a.names} not found: give the signer_names.csv the split used with --names")
+    names_rows = read_names(a.names)
+    person = person_of(names_rows)
+    unchecked = sorted({r["name"] for r in names_rows if r.get("status") and r["status"] != "auto"})
     d = yaml.safe_load(open(a.data_config))["data"]
     index = read_index(d["features"])
     units = {r["id"]: r for r in csv.DictReader(open(d["units"], encoding="utf-8"))}
@@ -187,8 +227,9 @@ def main(argv=None):
         items[s], dropped = segments(raw, index)
         print(f"{s}: {len(raw)} segments in the list, {len(dropped)} without stream files left out"
               + (f" ({', '.join(dropped)})" if dropped else "") + f" -> {len(items[s])}", flush=True)
-    st = {s: split_stats(items[s], units, tags, names, lower) for s in SPLITS}
-    st["total"] = split_stats([i for s in SPLITS for i in items[s]], units, tags, names, lower)
+    st = {s: split_stats(items[s], units, tags, names, lower, person) for s in SPLITS}
+    every = [i for s in SPLITS for i in items[s]]
+    st["total"] = split_stats(every, units, tags, names, lower, person)
     print(table("1. Dataset statistics", ROWS1, st))
     print(table("2. Conversational properties", ROWS2, st))
     print(table("3. Lexical recurrence", ROWS3, st))
@@ -197,21 +238,26 @@ def main(argv=None):
 
     hosts = set(json.load(open(a.split_meta)).get("hosts", []))
     vids = {i["video"] for s in SPLITS for i in items[s]}
-    host, guest, other, role = people(rows, vids, hosts)
+    host, guest, other, groups = people(every, rows, hosts, person)
     mins = durations(rows, vids)
     print("\n### 4. Additional information (from the data; topics, format and collection period are not in it)\n")
     print("| Property | Value |\n|---|---|")
-    print(f"| Number of distinct hosts | {len(host)} ({', '.join(host)}) |")
+    print(f"| Number of distinct hosts | {len(host)} ({', '.join(sorted(host))}) |")
     print(f"| Number of distinct guests | {len(guest)} |")
-    print(f"| Number of additional participants | {len(other)} (signer labels with role "
-          f"{', '.join(sorted(NOT_PERSON))}) |")
+    print(f"| Number of additional participants | {len(other)} (interpreters, people in context clips) |")
     print(f"| Average interview duration | mean {statistics.mean(mins):.1f} min, median {statistics.median(mins):.1f} "
           f"min (first to last annotated unit, {len(mins)} conversations) |")
     print("| Interview topics | not in the data |\n| Interview format | not in the data |\n"
           "| Collection period | not in the data |")
-    print("\nSigners counted as guests or additional participants (check the labels):")
-    for s in other + guest:
-        print(f"  {'other' if s in other else 'guest'}  {s}  roles: {', '.join(sorted(r or '-' for r in role[s]))}")
+    print("\nPersons and the labels they sign under (check):")
+    for kind, grp in (("host", host), ("other", other), ("guest", guest)):
+        for p in sorted(grp):
+            print(f"  {kind:5s}  {p}  <- {' | '.join(sorted(grp[p]))}")
+    print(f"\nLabels for several people, not counted as signers ({len(groups)}): {' | '.join(sorted(groups))}")
+    used = {it['signer'] for it in every}
+    todo = [n for n in unchecked if n in used]
+    print(f"Labels whose person id in {os.path.basename(a.names)} is not marked 'auto' (to confirm): "
+          f"{len(todo)}" + (f": {' | '.join(todo)}" if todo else ""))
     print(f"\nTurns = (video, turn_id, signer), the unit scored on test; test {st['test']['turns']} turns, "
           f"{st['test']['annotated_turns']} annotated turns.", flush=True)
     return 0

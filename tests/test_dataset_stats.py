@@ -90,7 +90,28 @@ def test_main_runs_on_files(tmp_path, capsys):
     yaml.safe_dump(dict(data=dict(lists, units=str(tmp_path / "units.csv"), features=str(tmp_path / "streams.csv"))),
                    open(tmp_path / "d.yaml", "w"))
     json.dump(dict(hosts=["Alex"]), open(tmp_path / "meta.json", "w"))
+    with open(tmp_path / "names.csv", "w", newline="") as f:
+        f.write("person_id,name,status,videos\nAlex,Alex,auto,V\nKim,Kim,auto,V\n")
     assert main(["--data_config", str(tmp_path / "d.yaml"), "--dataset", str(tmp_path / "ds.csv"),
-                 "--split_meta", str(tmp_path / "meta.json")]) == 0
+                 "--split_meta", str(tmp_path / "meta.json"), "--names", str(tmp_path / "names.csv")]) == 0
     out = capsys.readouterr().out
     assert "| Translation segments | 2 | 1 | 1 | 4 |" in out and "Number of distinct hosts | 1 (Alex)" in out
+    assert "| Unique signers | 2 | 1 | 1 | 2 |" in out
+
+
+def test_signers_are_persons_not_labels():
+    from data.dataset_stats import people, person_of, signer_set
+    person = person_of([dict(person_id="Renca", name="Renca Dunn", videos="A B"),
+                        dict(person_id="Renca", name="RENCA DUNN", videos="C"),
+                        dict(person_id="CJ", name="CJ Jones", videos="A"), dict(person_id="CJ", name="CJ JONES",
+                                                                              videos="C"),
+                        dict(person_id="A:Interpreter", name="Interpreter", videos="A")])
+    its = [dict(id=f"{v}__{i}", video=v, signer=s) for i, (v, s) in enumerate(
+        [("A", "Renca Dunn"), ("C", "RENCA DUNN"), ("A", "CJ Jones"), ("C", "CJ JONES"), ("A", "Interpreter"),
+         ("C", "Claudia and Isidore"), ("C", "Nobody")])]
+    assert signer_set(its, person) == {"Renca", "CJ", "A:Interpreter", "C:Nobody"}     # 'and' label left out
+    rows = [dict(video=i["video"], lines=i["id"].split("__")[1],
+                 signer_role="unnamed_interpreter" if i["signer"] == "Interpreter" else "") for i in its]
+    host, guest, other, groups = people(its, rows, {"Renca"}, person)
+    assert set(host) == {"Renca"} and set(other) == {"A:Interpreter"} and set(guest) == {"CJ", "C:Nobody"}
+    assert host["Renca"] == {"Renca Dunn", "RENCA DUNN"} and groups == {"Claudia and Isidore"}

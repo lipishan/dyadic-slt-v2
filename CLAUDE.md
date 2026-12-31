@@ -67,6 +67,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   its first segment, the other two on any segment); recurrence = content words / names by corrected_kind whose lemma is
   in a preceding turn (dist >= 1), every occurrence counted; hosts from the split meta; interview duration = first to last
   annotated unit. Topics, format and collection period are not in the data.
+  Fix (18:51, first output): signers were counted by LABEL (199 'signers', 190 'guests': "Renca Dunn" / "RENCA DUNN",
+  "CJ Jones" / "CJ JONES", hosts under full names as guests). Now labels -> person ids with signer_names.csv, as the
+  split; several-people labels not counted; hosts / guests / other over the segments' signers; unconfirmed name rows
+  listed. Every other number of that output stays as it was.
 - 2026-12-31 **Retrieval check run again, centred as the model (user, 12:44).** The 12-21 check
   (`eval/retrieval_check.py`) removed each PERSON's mean over all their units in the split (later turns and other
   conversations included); the trained model removes each ROLE's mean over the target's own earlier turns only. So the
