@@ -59,6 +59,14 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-31 **Dataset tables (user, 13:22): `data/dataset_stats.py`** fills the four tables from the lists the models use
+  (configs/data_dyadic.yaml) and only segments with stream files (train 2,239 / valid 317 / test 730; never 740).
+  Choices made while building, to be confirmed by the user: turn = one signer's segments in one annotated turn (the
+  unit scored on test, so a back-channel inside another's turn is its own turn; the annotated-turn count is printed too);
+  turn duration = sum of its segments; question / overlap / back-channel = make_tags tags on the turn (answers_partner of
+  its first segment, the other two on any segment); recurrence = content words / names by corrected_kind whose lemma is
+  in a preceding turn (dist >= 1), every occurrence counted; hosts from the split meta; interview duration = first to last
+  annotated unit. Topics, format and collection period are not in the data.
 - 2026-12-31 **Retrieval check run again, centred as the model (user, 12:44).** The 12-21 check
   (`eval/retrieval_check.py`) removed each PERSON's mean over all their units in the split (later turns and other
   conversations included); the trained model removes each ROLE's mean over the target's own earlier turns only. So the
