@@ -53,9 +53,40 @@ def test_retrieval_finds_the_matching_older_turn_and_signer_mean_is_removed():
     off = 50 * rng.normal(size=d)
     feats4 = {u: x + (off if u in ("T", "o4", "n2") else 0) for u, x in feats.items()}
     signer_of = {"T": "A", "o4": "A", "n2": "A", "n1": "B", "o1": "B", "o2": "B", "o3": "B"}
-    r4 = check([_item(hist4)], texts, feats4, raw=2, k=1, signer_of=signer_of, progress=False)
-    assert r4["hit_rate"]["retrieve-turn"] == 0.0 and r4["self_share_of_picks"]["retrieve-turn"] == 1.0
-    assert r4["hit_rate"]["retrieve-turn-signer"] == 1.0 and r4["self_share_of_picks"]["retrieve-turn-signer"] == 0.0
+    for centring in ("split", "history"):         # split: each person's mean; history: each role's earlier turns
+        r4 = check([_item(hist4)], texts, feats4, raw=2, k=1, signer_of=signer_of, progress=False, centring=centring)
+        assert r4["hit_rate"]["retrieve-turn"] == 0.0 and r4["self_share_of_picks"]["retrieve-turn"] == 1.0
+        assert r4["hit_rate"]["retrieve-turn-signer"] == 1.0
+        assert r4["self_share_of_picks"]["retrieve-turn-signer"] == 0.0
+
+
+def test_history_centring_uses_no_later_or_other_units():
+    """The 'history' role means come only from the target's own history: changing a unit that is not in it (a later
+    turn, another conversation) never changes the picks; with 'split' centring it can."""
+    from eval.retrieval_check import pick
+    rng = np.random.default_rng(3)
+    d = 8
+    units = ["T", "n1", "n2", "o1", "o2", "o3", "later"]
+    feats = {u: rng.normal(size=(20, d)) for u in units}
+    hist = [dict(units=[u], rel=r, signer=s) for u, r, s in
+            (("n1", "partner", "B"), ("n2", "self", "A"), ("o1", "partner", "B"), ("o2", "self", "A"),
+             ("o3", "partner", "B"))]
+    item = _item(hist)
+    older = hist[2:]
+    base = pick(item, older, feats, {}, "retrieve-window-signer", 1, 5, "history")
+    for shift in (100.0, -100.0):
+        f2 = dict(feats, later=feats["later"] + shift)
+        assert pick(item, older, f2, {}, "retrieve-window-signer", 1, 5, "history") == base
+
+
+def test_bootstrap_interval_holds_the_mean():
+    from eval.retrieval_check import METHODS, bootstrap
+    names = METHODS + ["recency", "random"]
+    pv = {v: [{m: float((i + j) % 2) for m in names} for i in range(4)] for j, v in enumerate("abcde")}
+    ci, diff = bootstrap(pv, names)
+    for m in names:
+        assert ci[m][0] <= 0.5 <= ci[m][1]
+    assert all(abs(v[0]) < 1e-12 for v in diff.values())             # every method equal -> differences 0
 
 
 def test_rare_hits_count_only_words_rare_in_the_conversation():

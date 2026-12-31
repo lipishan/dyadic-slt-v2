@@ -12,10 +12,16 @@ For every target with older turns (history beyond the `raw` nearest ones, which 
 Methods (k picks each):
   retrieve-turn     cosine between the mean feature of the clip and of each older turn
   retrieve-window   best cosine between 2-second windows of the clip and of each older turn (a repeated sign is short)
-  *-signer          the same after subtracting each signer's mean feature (removes "who signs" from the similarity)
+  *-signer          the same after subtracting each signer's mean feature (removes "who signs" from the similarity).
+                    --centring history (default, = the trained model, model/memory.py retrieve_picks): per role (self /
+                    partner), the mean over the TARGET'S OWN EARLIER TURNS only (every history entry, nearest included;
+                    each unit counts once with its frame mean); the clip loses the self mean, each older turn its own
+                    role's mean. Nothing after the target is used. --centring split (the 2026-12-21 check): each
+                    person's mean over all their units in the split, later turns and other conversations included.
   recency           the k older turns closest in time
   random            exact expectation over all k-subsets of the older turns
 Also: how often a pick is the target's own signer (self) vs the share of self turns among the older turns.
+Intervals: 95% bootstrap over conversations (videos), 1,000 draws, seed 0; also the differences between methods.
 
     python eval/retrieval_check.py --split valid
 """
@@ -81,15 +87,33 @@ def usable_older(item, feats, raw):
     return [h for h in item.get("history", [])[raw:] if h["units"] and all(u in feats for u in h["units"])]
 
 
-def pick(item, older, feats, smean, method, k, window):
-    """Indices (into older) of the k older turns most similar to the target clip under `method`."""
+def history_role_means(item, feats):
+    """role ('self' / 'partner') -> mean feature over the target's own earlier turns of that role (every history
+    entry, nearest included; the mean of the units' frame means), as model/memory.py retrieve_picks. Units without
+    features are skipped there too."""
+    us = defaultdict(list)
+    for h in item.get("history", []):
+        us[h.get("rel")] += [feats[u].mean(0) for u in h["units"] if u in feats]
+    return {r: np.mean(v, axis=0) for r, v in us.items() if v}
+
+
+def pick(item, older, feats, smean, method, k, window, centring="history"):
+    """Indices (into older) of the k older turns most similar to the target clip under `method`. centring 'history':
+    role means from the target's own earlier turns (the trained model); 'split': smean, each person's mean over the
+    split."""
     norm = method.endswith("-signer")
     by_turn = method.startswith("retrieve-turn")
-
-    def prep(x, s):
-        return x - smean[s] if norm and s in smean else x
-    q = prep(np.concatenate([feats[p] for p in item["parts"]]), item.get("signer"))
-    xs = [prep(np.concatenate([feats[u] for u in h["units"]]), h.get("signer")) for h in older]
+    q = np.concatenate([feats[p] for p in item["parts"]])
+    xs = [np.concatenate([feats[u] for u in h["units"]]) for h in older]
+    if norm and centring == "history":
+        rm = history_role_means(item, feats)
+        q = q - rm["self"] if "self" in rm else q                      # the clip is the target's own signer
+        xs = [x - rm[h.get("rel")] if h.get("rel") in rm else x for x, h in zip(xs, older)]
+    elif norm and centring == "split":
+        q = q - smean[item.get("signer")] if item.get("signer") in smean else q
+        xs = [x - smean[h.get("signer")] if h.get("signer") in smean else x for x, h in zip(xs, older)]
+    elif norm:
+        raise ValueError(f"centring must be 'history' or 'split', not {centring!r}")
     if by_turn:
         qm = unit_norm(q.mean(0))
         s = [float(qm @ unit_norm(x.mean(0))) for x in xs]
@@ -122,11 +146,40 @@ def hit_lists(item, older, texts, raw, rare_words=None):
     return [bool(need & w) for w in words], [bool(need_rare & w) for w in words]
 
 
-def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_counts=None, rare_max=3, progress=True):
+def bootstrap(per_video, names, reps=1000, seed=0):
+    """per_video: video -> list of per-target dicts {method: hit value}. -> {method: [low, high]} of the mean over
+    targets and {'a-b': [mean, low, high]} for method differences, resampling whole conversations."""
+    vids = sorted(per_video)
+    if not vids:
+        return {}, {}
+    rng = np.random.default_rng(seed)
+    arr = {v: np.array([[t[m] for m in names] for t in per_video[v]]) for v in vids}
+    draws = []
+    for _ in range(reps):
+        pick_v = rng.integers(0, len(vids), len(vids))
+        rows = np.concatenate([arr[vids[i]] for i in pick_v])
+        draws.append(rows.mean(0))
+    draws = np.array(draws)
+    ci = {m: [float(np.percentile(draws[:, j], 2.5)), float(np.percentile(draws[:, j], 97.5))]
+          for j, m in enumerate(names)}
+    full = np.concatenate([arr[v] for v in vids]).mean(0)
+    main = names.index("retrieve-window-signer")
+    diff = {}
+    for j, m in enumerate(names):
+        if j != main:
+            d = draws[:, main] - draws[:, j]
+            diff[f"retrieve-window-signer - {m}"] = [float(full[main] - full[j]), float(np.percentile(d, 2.5)),
+                                                     float(np.percentile(d, 97.5))]
+    return ci, diff
+
+
+def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_counts=None, rare_max=3, progress=True,
+          centring="history"):
     """items: list items (id, video, signer, text, parts, history nearest first). texts: unit id -> English.
     feats: unit id -> (T, d) frames. signer_of: unit id -> signer. word_counts: video_word_counts() for rare hits."""
-    smean = signer_means(feats, signer_of)
+    smean = signer_means(feats, signer_of) if centring == "split" else {}
     tot = {kind: {m: 0.0 for m in METHODS + ["recency", "random"]} for kind in ("any", "rare")}
+    per_video = {"any": defaultdict(list), "rare": defaultdict(list)}
     possible = {"any": 0, "rare": 0}
     self_pick = {m: [0, 0] for m in METHODS}
     self_base, n_older = [0, 0], 0
@@ -140,15 +193,17 @@ def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_count
         h_any, h_rare = hit_lists(it, older, texts, raw, rare)
         if not any(h_any):
             continue
-        picks = {m: pick(it, older, feats, smean, m, k, window) for m in METHODS}
+        picks = {m: pick(it, older, feats, smean, m, k, window, centring) for m in METHODS}
         for kind, h in (("any", h_any), ("rare", h_rare)):
             if not any(h):
                 continue
             possible[kind] += 1
-            for m, top in picks.items():
-                tot[kind][m] += any(h[j] for j in top)
-            tot[kind]["recency"] += any(h[:k])
-            tot[kind]["random"] += random_hit(len(older), sum(h), k)
+            row = {m: float(any(h[j] for j in top)) for m, top in picks.items()}
+            row["recency"] = float(any(h[:k]))
+            row["random"] = random_hit(len(older), sum(h), k)
+            for m, v in row.items():
+                tot[kind][m] += v
+            per_video[kind][it.get("video")].append(row)
         for m, top in picks.items():
             self_pick[m][0] += sum(older[j].get("rel") == "self" for j in top)
             self_pick[m][1] += len(top)
@@ -158,13 +213,19 @@ def check(items, texts, feats, raw=2, k=2, window=60, signer_of=None, word_count
             el = time.time() - t0
             print(f"  {i + 1}/{len(items)} targets, {el / 60:.1f} min, ~{el / (i + 1) * (len(items) - i - 1) / 60:.1f} min left",
                   flush=True)
+    names = METHODS + ["recency", "random"]
+    ci_any, diff_any = bootstrap(per_video["any"], names)
     out = dict(targets=len(items), with_older=n_older, possible=possible["any"], k=k, raw=raw, window_frames=window,
+               centring=centring, conversations=len(per_video["any"]),
                hit_rate={m: v / max(possible["any"], 1) for m, v in tot["any"].items()},
+               hit_rate_ci=ci_any, differences=diff_any,
                self_share_of_picks={m: v[0] / max(v[1], 1) for m, v in self_pick.items()},
                self_share_of_older_turns=self_base[0] / max(self_base[1], 1))
     if word_counts is not None:
+        ci_rare, diff_rare = bootstrap(per_video["rare"], names)
         out["rare"] = dict(rare_max=rare_max, possible=possible["rare"],
-                           hit_rate={m: v / max(possible["rare"], 1) for m, v in tot["rare"].items()})
+                           hit_rate={m: v / max(possible["rare"], 1) for m, v in tot["rare"].items()},
+                           hit_rate_ci=ci_rare, differences=diff_rare)
     return out
 
 
@@ -193,6 +254,23 @@ def load_inputs(data_config, split, features, layer):
     return d, items, texts, signer_of, rows, feats
 
 
+def print_table(res):
+    """Short table: hit rate [95% CI] per method, any and rare words, + own-signer share of the picks."""
+    print(f"\n{res.get('split')}: centring {res['centring']}, k {res['k']}, window {res['window_frames']} frames, "
+          f"{res['conversations']} conversations")
+    for kind, r in (("any", res), ("rare", res.get("rare"))):
+        if not r:
+            continue
+        print(f"\n{kind} words: {r['possible']} targets where a hit is possible")
+        for m, v in r["hit_rate"].items():
+            lo, hi = r["hit_rate_ci"].get(m, [float("nan")] * 2)
+            own = res["self_share_of_picks"].get(m)
+            print(f"  {m:24s} {v:.3f} [{lo:.3f}, {hi:.3f}]" + (f"   own signer {own:.2f}" if own is not None else ""))
+        for name, (dm, lo, hi) in r["differences"].items():
+            print(f"  {name:45s} {dm:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+    print(f"\nown-signer share of all older turns: {res['self_share_of_older_turns']:.2f}", flush=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data_config", default="configs/data_dyadic.yaml")
@@ -204,14 +282,18 @@ def main(argv=None):
     ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--window", type=int, default=60, help="window length in frames (60 = 2 s at 30 fps)")
     ap.add_argument("--rare_max", type=int, default=3, help="rare word = in at most this many units of the conversation")
+    ap.add_argument("--centring", default="history", choices=["history", "split"],
+                    help="signer mean for the *-signer methods: 'history' = per role over the target's earlier turns "
+                         "only, as the trained model (default); 'split' = per person over the whole split (12-21 check)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     d, items, texts, signer_of, rows, feats = load_inputs(a.data_config, a.split, a.features, a.layer)
     res = check(items, texts, feats, raw=a.raw, k=a.k, window=a.window, signer_of=signer_of,
-                word_counts=video_word_counts(rows), rare_max=a.rare_max)
+                word_counts=video_word_counts(rows), rare_max=a.rare_max, centring=a.centring)
     res.update(split=a.split, layer=a.layer)
     print(json.dumps(res, indent=1))
-    out = a.out or os.path.join(os.path.dirname(d["units"]), f"retrieval_check_{a.split}.json")
+    print_table(res)
+    out = a.out or os.path.join(os.path.dirname(d["units"]), f"retrieval_check_{a.split}_{a.centring}.json")
     json.dump(res, open(out, "w"), indent=1)
     print(f"-> {out}")
 

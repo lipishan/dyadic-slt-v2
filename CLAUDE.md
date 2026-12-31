@@ -59,6 +59,16 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-31 **Retrieval check run again, centred as the model (user, 12:44).** The 12-21 check
+  (`eval/retrieval_check.py`) removed each PERSON's mean over all their units in the split (later turns and other
+  conversations included); the trained model removes each ROLE's mean over the target's own earlier turns only. So the
+  12-21 '-signer' numbers (window + signer 0.82, own-signer share 52-56%) are not the trained method's; the rows
+  without mean removal (window 0.81, whole turn 0.79, recency 0.64, random 0.67) were not affected. Now
+  `--centring history` (default) = the model's way; `--centring split` keeps the old way. New: 95% bootstrap over
+  conversations per method and differences vs window + signer. Test: the check picks exactly the turns of
+  model/memory.py retrieve_picks on random data (fails without the centring). Still different from the model: the check
+  uses the stored original SHuBERT features, the model picks with 2a's SHuBERT. Compared: whole turn vs 2 s windows x
+  mean removed or not, + recency and random; NOT compared: window sizes, layers, other ways to combine window scores.
 - 2026-12-30 **Result: no history + persistent tokens (user, 13:22), test:** BLEU-1..4 49.47 / 32.60 / 22.68 / 16.39, chrF 43.61,
   ROUGE-L 39.16, BLEURT 0.517, NLL/word 2.910; vs THREAD BLEU-4 -0.36 [-0.71, +0.01], BLEURT -0.007 [-0.011, -0.003],
   NLL/word +0.065 [+0.046, +0.085]. NLL/word: no memory 2.920, persistent only 2.910, history only 2.878, both 2.845.
