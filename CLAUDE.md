@@ -71,6 +71,13 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   "CJ Jones" / "CJ JONES", hosts under full names as guests). Now labels -> person ids with signer_names.csv, as the
   split; several-people labels not counted; hosts / guests / other over the segments' signers; unconfirmed name rows
   listed. Every other number of that output stays as it was.
+  **Result (user, 19:06; code 0ce595e):** conversations 86 / 12 / 28 = 126; unique signers (persons) 125 / 18 / 42 =
+  179; turns (scored unit) 1,500 / 171 / 496 = 2,167 (annotated turns 1,433 / 159 / 480 = 2,072); multi-segment 259 / 42 /
+  99 = 400; segments 2,239 / 317 / 730 = 3,286; hours 12.47 / 1.76 / 3.92 = 18.16; words 100,884 / 13,074 / 32,266 =
+  146,224; vocabulary 6,567 / 2,127 / 3,422 = 7,814; hosts 3, guests 171, other 5; interview mean 9.5 / median 8.7 min.
+  Table 2 and 3 as in the output. Open: signer_names.csv line 101 is broken ('check' -> Alex, no videos); 13 labels
+  still 'check' (incl. "Long" merged with "DCARA staff representative B"); possible same person under two ids
+  (Arturo Ruvalcaba, Nogueras / Stephanie Nogueras). Turn count for the paper (496 or 480): the user's choice.
 - 2026-12-31 **Retrieval check run again, centred as the model (user, 12:44).** The 12-21 check
   (`eval/retrieval_check.py`) removed each PERSON's mean over all their units in the split (later turns and other
   conversations included); the trained model removes each ROLE's mean over the target's own earlier turns only. So the
