@@ -59,6 +59,9 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-31 **Turn count = 496 test turns (user, 19:18):** a back-channel is its own turn, as in the main results table
+  (one output per turn). The paper uses this count everywhere: turns 1,500 / 171 / 496 = 2,167 (dataset_stats.py
+  'Conversational turns'); the annotated-turn count (480) is not used.
 - 2026-12-31 **Dataset tables (user, 13:22): `data/dataset_stats.py`** fills the four tables from the lists the models use
   (configs/data_dyadic.yaml) and only segments with stream files (train 2,239 / valid 317 / test 730; never 740).
   Choices made while building, to be confirmed by the user: turn = one signer's segments in one annotated turn (the
@@ -77,7 +80,7 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   146,224; vocabulary 6,567 / 2,127 / 3,422 = 7,814; hosts 3, guests 171, other 5; interview mean 9.5 / median 8.7 min.
   Table 2 and 3 as in the output. Open: signer_names.csv line 101 is broken ('check' -> Alex, no videos); 13 labels
   still 'check' (incl. "Long" merged with "DCARA staff representative B"); possible same person under two ids
-  (Arturo Ruvalcaba, Nogueras / Stephanie Nogueras). Turn count for the paper (496 or 480): the user's choice.
+  (Arturo Ruvalcaba, Nogueras / Stephanie Nogueras). Turn count: 496 (user, 19:18).
   Correction (19:12): the 'VIDEO:name' ids (Arturo Ruvalcaba, Stephanie Nogueras, Mindi Failing, ...) were made by
   dataset_stats.py, not by signer_names.csv: labels missing from the table (it predates the review's new spellings) each
   became a new person per video. Now matched to the table by spelling (case / spaces ignored), else one person per
