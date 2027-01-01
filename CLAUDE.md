@@ -78,6 +78,10 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
   Table 2 and 3 as in the output. Open: signer_names.csv line 101 is broken ('check' -> Alex, no videos); 13 labels
   still 'check' (incl. "Long" merged with "DCARA staff representative B"); possible same person under two ids
   (Arturo Ruvalcaba, Nogueras / Stephanie Nogueras). Turn count for the paper (496 or 480): the user's choice.
+  Correction (19:12): the 'VIDEO:name' ids (Arturo Ruvalcaba, Stephanie Nogueras, Mindi Failing, ...) were made by
+  dataset_stats.py, not by signer_names.csv: labels missing from the table (it predates the review's new spellings) each
+  became a new person per video. Now matched to the table by spelling (case / spaces ignored), else one person per
+  spelling; the script lists these labels. Signer / guest counts to be rerun.
 - 2026-12-31 **Retrieval check run again, centred as the model (user, 12:44).** The 12-21 check
   (`eval/retrieval_check.py`) removed each PERSON's mean over all their units in the split (later turns and other
   conversations included); the trained model removes each ROLE's mean over the target's own earlier turns only. So the

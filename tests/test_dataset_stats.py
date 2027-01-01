@@ -109,9 +109,18 @@ def test_signers_are_persons_not_labels():
     its = [dict(id=f"{v}__{i}", video=v, signer=s) for i, (v, s) in enumerate(
         [("A", "Renca Dunn"), ("C", "RENCA DUNN"), ("A", "CJ Jones"), ("C", "CJ JONES"), ("A", "Interpreter"),
          ("C", "Claudia and Isidore"), ("C", "Nobody")])]
-    assert signer_set(its, person) == {"Renca", "CJ", "A:Interpreter", "C:Nobody"}     # 'and' label left out
+    assert signer_set(its, person) == {"Renca", "CJ", "A:Interpreter", "nobody"}     # "and" label left out
     rows = [dict(video=i["video"], lines=i["id"].split("__")[1],
                  signer_role="unnamed_interpreter" if i["signer"] == "Interpreter" else "") for i in its]
     host, guest, other, groups = people(its, rows, {"Renca"}, person)
-    assert set(host) == {"Renca"} and set(other) == {"A:Interpreter"} and set(guest) == {"CJ", "C:Nobody"}
+    assert set(host) == {"Renca"} and set(other) == {"A:Interpreter"} and set(guest) == {"CJ", "nobody"}
     assert host["Renca"] == {"Renca Dunn", "RENCA DUNN"} and groups == {"Claudia and Isidore"}
+
+
+def test_label_missing_from_table_joins_its_spelling_twin():
+    from data.dataset_stats import person_of
+    missing = {}
+    person = person_of([dict(person_id="ARTURO RUVALCABA", name="ARTURO RUVALCABA", videos="A")], missing)
+    assert person("B", "Arturo Ruvalcaba") == "ARTURO RUVALCABA"          # not 'B:Arturo Ruvalcaba'
+    assert person("C", "Nobody Here") == person("D", "Nobody Here")      # one person in every video
+    assert missing == {"Arturo Ruvalcaba": "ARTURO RUVALCABA", "Nobody Here": "(new person)"}

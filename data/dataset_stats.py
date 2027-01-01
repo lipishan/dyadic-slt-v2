@@ -48,18 +48,28 @@ SPLITS = ("train", "valid", "test")
 NOT_PERSON = {"interpreter_for", "unnamed_interpreter", "several", "context_clip"}
 
 
-def person_of(names_rows):
-    """signer_names.csv rows -> person(video, label) exactly as make_split.conversations: a per-video person id where
-    the row lists videos, else the label's single id; a label without a row stays its own person (video:label)."""
-    pid = {}
+def person_of(names_rows, missing=None):
+    """signer_names.csv rows -> person(video, label): a per-video person id where the row lists videos, else the
+    label's single id. A label that is not in the table (the table was made from the merged annotations, before the
+    review edits gave some signers new spellings) is matched by its written form ignoring upper / lower case and spaces
+    ("Arturo Ruvalcaba" = "ARTURO RUVALCABA"); if that fails it is one person per written form, in every video.
+    Labels not in the table are collected in `missing` (label -> what it was matched to)."""
+    from data.check_annotations import norm
+    pid, by_norm = {}, {}
     for r in names_rows:
         pid.setdefault(r["name"], {})
         for v in (r.get("videos") or "").split() or ["*"]:
             pid[r["name"]][v] = r["person_id"]
+        by_norm.setdefault(norm(r["name"]), r["name"])
 
     def person(video, name):
-        m = pid.get(name, {})
-        return m.get(video) or m.get("*") or (next(iter(m.values())) if m else f"{video}:{name}")
+        m = pid.get(name)
+        if m is None:
+            twin = by_norm.get(norm(name))
+            m = pid.get(twin, {}) if twin else {}
+            if missing is not None:
+                missing[name] = twin or "(new person)"
+        return m.get(video) or m.get("*") or (next(iter(m.values())) if m else norm(name))
     return person
 
 
@@ -212,7 +222,8 @@ def main(argv=None):
     if not os.path.exists(a.names):
         raise SystemExit(f"{a.names} not found: give the signer_names.csv the split used with --names")
     names_rows = read_names(a.names)
-    person = person_of(names_rows)
+    missing = {}
+    person = person_of(names_rows, missing)
     unchecked = sorted({r["name"] for r in names_rows if r.get("status") and r["status"] != "auto"})
     d = yaml.safe_load(open(a.data_config))["data"]
     index = read_index(d["features"])
@@ -253,7 +264,12 @@ def main(argv=None):
     for kind, grp in (("host", host), ("other", other), ("guest", guest)):
         for p in sorted(grp):
             print(f"  {kind:5s}  {p}  <- {' | '.join(sorted(grp[p]))}")
+    print(f"\nRows of {os.path.basename(a.names)} that it cannot read (no name, person id or videos): see the "
+          f"'warning' lines at the top; their line number is the line in that file (line 1 = the header).")
     print(f"\nLabels for several people, not counted as signers ({len(groups)}): {' | '.join(sorted(groups))}")
+    print(f"\nLabels not in {os.path.basename(a.names)} ({len(missing)}), matched by their written form:")
+    for lab in sorted(missing):
+        print(f"  {lab}  ->  {missing[lab]}")
     used = {it['signer'] for it in every}
     todo = [n for n in unchecked if n in used]
     print(f"Labels whose person id in {os.path.basename(a.names)} is not marked 'auto' (to confirm): "
