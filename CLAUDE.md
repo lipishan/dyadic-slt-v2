@@ -59,6 +59,11 @@ The full plan is in `docs/PLAN.md`; this file is the short version plus the rule
     or a choice made while building is told to the user the same turn, before it goes into the paper.
 
 ## Decision log (user decisions, newest first; final unless the user changes them)
+- 2026-12-31 **Figure 1 example checked (user, 23:18):** `9LlNeZVUZPg__8`: both predictions match the saved test outputs of
+  the two final models word for word (no memory: "Hello, my name is Annabelle. I'm from Concord, New Hampshire."; THREAD:
+  "Hello, my name is Annabelle and I'm from Maryland. I'm a sophomore at Maryland School for the Deaf (MSD)."). Memory =
+  1 entry (the host's turn 1, four segments). Reference NLL of the 35 tokens: THREAD 79.7, THREAD without memory 111.6,
+  with another conversation's memory 102.5, no-memory model 110.0.
 - 2026-12-31 **Turn count = 496 test turns (user, 19:18):** a back-channel is its own turn, as in the main results table
   (one output per turn). The paper uses this count everywhere: turns 1,500 / 171 / 496 = 2,167 (dataset_stats.py
   'Conversational turns'); the annotated-turn count (480) is not used.
